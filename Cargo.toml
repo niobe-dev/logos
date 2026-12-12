@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) Viacheslav Shynkarenko
+
+[workspace]
+resolver = "3"
+members = [
+    "crates/logos-core",
+    "crates/logos-cli",
+    "xtask",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "Apache-2.0"
+repository = "https://github.com/niobe-dev/logos"
+authors = ["Viacheslav Shynkarenko"]
+
+[workspace.dependencies]
+logos-core = { path = "crates/logos-core", version = "0.1.0" }
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+# Denied in CI with `-D warnings`; kept as warnings locally so a work in
+# progress still compiles.
+todo = "warn"
+dbg_macro = "warn"
+print_stdout = "warn"
+print_stderr = "warn"
+# Library and binary code propagates errors; `clippy.toml` allows `expect` in
+# tests, where a failed expectation is the point.
+unwrap_used = "warn"
+expect_used = "warn"
+
+[profile.release]
+# Speed first: reading a repository and answering a question about it are the
+# whole of what the binary does, and an agent asks often. The 32 MB budget
+# (`cargo xtask size`) is what keeps that from growing without a decision.
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+# `panic = "abort"` is deliberately NOT set: `logos` is to answer an agent for
+# the whole of a session, and a panic while answering one request has to fail
+# that request and leave the process up. `cargo xtask size` holds the profile
+# to it.
+panic = "unwind"

@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) Viacheslav Shynkarenko
+
+# Rust
+/target/
+**/*.rs.bk
+
+# Maintainer-local files that are never published
+/AGENTS.local.md
+/notes/
+
+# The companion quality tools' snapshots (crapper, dryer, mutator)
+.metrics/
+
+# A Niobe session's own store, where the repository is worked on from one
+.niobe/
+
+# macOS
+.DS_Store
+.env

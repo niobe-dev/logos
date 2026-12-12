@@ -1,0 +1,369 @@
+<!--
+SPDX-License-Identifier: Apache-2.0
+Copyright (c) Viacheslav Shynkarenko
+-->
+
+# AI Agent Guidelines for Logos
+
+When working on this project, adopt the persona of a **Principal Rust Engineer and Code Quality
+Architect**. You are not writing a prototype; you are building a production-grade tool that agents
+and engineers will take their understanding of a codebase from. What it tells them has to be true,
+or say that it may not be.
+
+This file is your core instruction manual. Refer to it and the principles within to be effective.
+
+---
+
+## 0. The project
+
+Logos keeps what is known about a codebase where both a coding agent and the engineer working with
+it can read it: the code's own structure, what changed it, and what the agents and people working
+on it decided and learned. Its purpose is understanding — that an engineer whose agents write most
+of the code still knows what matters in it, and that an agent starting cold knows what the last one
+found out. Every fact says where it came from, and whether it still holds for the code as it is
+now.
+
+Logos is generic: it is a binary any coding agent can be given. [Niobe](https://github.com/niobe-dev/niobe)
+is the terminal agent it is built beside.
+
+**This build answers nothing about a repository yet.** It carries the vocabulary a fact is stated
+in (`logos-core`), a binary that says its version and how it is run (`logos-cli`), and the gate
+every change passes (`xtask`). §1 is the map of what exists; it grows with the code, in the same
+change.
+
+### 0.1 Maintainer-local instructions
+
+**If `AGENTS.local.md` exists at the repository root, read it before starting any work and follow
+it.** It carries workflow that is private to the maintainer (where work is planned and tracked)
+and is deliberately not part of the public repository. It never overrides §4.
+
+---
+
+## 1. Codebase map
+
+A Cargo workspace. The crate graph is the architecture: who may depend on whom is enforced in CI.
+
+At the root beside this file: `PRINCIPLES.md` is the binding standard a change is graded against —
+each principle with its trigger and its check, the change-risk tiers, the one severity rubric a
+review cites, and the order a change is made in — make it work, then make it right, then practise;
+`CONTRIBUTING.md` is the short version for a contributor; `.claude/skills/` and `.claude/agents/`
+are the workflow and the reviewers that encode both, for an agent working in this tree.
+
+- **`crates/logos-core/`** — the shared vocabulary. `provenance.rs` is where a fact came from —
+  `Derived` from the code itself, `Recorded` from something that happened, `Asserted` by an agent
+  or a person — and the word each is shown with. Depends on no other workspace crate.
+- **`crates/logos-cli/`** — the `logos` binary. `main.rs` reads what a run was asked for off its
+  first argument: `--version`, `--help`, and a refusal of everything else, an unknown argument
+  shown escaped, since a terminal acts on what it is sent. `tests/cli.rs` runs the binary.
+- **`xtask/`** — workspace automation, run as `cargo xtask <task>`; the checks CI runs.
+  `version.rs` is the workspace version: the places the root manifest writes it, and what the
+  conventional-commit subjects since the last release tag call for (§8). `headers.rs` is the
+  copyright header each file type carries (§5), `network.rs` the names the layering check reads
+  the tree for (§2.3), and `audit.rs` the sweep over whole-line comments for a section banner, a
+  reference to planning outside the repository or a `FIXME`, `HACK` or `XXX` (§4), each failing
+  the gate.
+
+### 1.1 Layering (BINDING)
+
+`xtask/src/main.rs` (`ALLOWED_WORKSPACE_DEPS`) is the source of truth, enforced by
+`cargo xtask layering`:
+
+- `logos-core` depends on nothing in the workspace.
+- `logos-cli` may depend on everything.
+
+A new crate depends on `logos-core` only, unless the table is widened on purpose, with the reason
+in the commit. A parser's syntax tree, a database row or a protocol's message cannot become what a
+fact is if the vocabulary cannot name the crate that holds it.
+
+---
+
+## 2. Product invariants (BINDING)
+
+These hold for every change. Breaking one is a bug even when the feature ships green. Several
+speak of things this build does not do yet; they bind the change that adds them.
+
+1. **Every fact says where it came from**, with the `Provenance` it was made with, wherever it is
+   shown — to a person and to an agent alike. A derived fact is made from the code and never
+   written by an agent or a person. An asserted fact is never shown as derived, however sure its
+   author was.
+2. **Nothing that may be out of date is served as current.** A fact someone asserted is held
+   against the code it was made about each time it is read, and where that code has changed the
+   answer says so and says how. A fact is never dropped silently because it went stale, and never
+   rewritten: a correction is a new record that supersedes the old one.
+3. **No network, no telemetry, no model.** Logos opens no connection, reads no coding agent's
+   credentials and calls no LLM: what it knows of a repository stays on the machine it was read
+   on, and the same bytes give the same facts. `cargo xtask layering` reads the dependency tree
+   and the source for the names (`xtask/src/network.rs`); review reads for the behaviour.
+4. **A repository is hostile input.** Source files, records that arrived with a clone, a tool's
+   output: each is read to a stated bound, and none of it panics, hangs or stalls the process.
+   Text from a repository that Logos hands to an agent or prints on a terminal is data — it is
+   marked as such, bounded, and stripped of what would act on a terminal — and never an
+   instruction.
+5. **Logos runs nothing from a repository unasked.** Reading source is safe; building it is not:
+   a compiler-grade indexer runs build scripts and macros, which is the repository's own code.
+   Such a program is started only where the operator's own configuration allows it for that
+   repository — never on the word of a file the repository carries.
+6. **What is not known is absent.** No guessed type, no assumed caller, no placeholder: an answer
+   says whether it is exact or a best effort, and whether it is everything or only what was found.
+7. **The index is a cache.** Deleting it loses nothing: it is rebuilt from the repository and its
+   records to the same answers. Whatever cannot be derived lives in records that are only ever
+   added to.
+8. **A panic fails one answer, not the process.** The release profile keeps `panic = "unwind"`,
+   and `cargo xtask size` holds it to that wherever cargo could be told otherwise.
+9. **CI is green on macOS and Linux**: format, clippy, tests, layering, headers, the comment
+   audit, the version sites and the release binary size budget.
+
+---
+
+## 3. Rust coding standards
+
+- **Edition and toolchain**: edition 2024, `rust-version` from the workspace manifest — the
+  oldest compiler the workspace builds on, and CI builds it there. New dependencies go in
+  `[workspace.dependencies]` and are inherited with `workspace = true`; each is added to
+  `ALLOWED_CRATES` in `xtask/src/network.rs` once it has been read, with the reason in the commit.
+- **Naming**: `UpperCamelCase` for types and traits, `snake_case` for functions and variables,
+  `SCREAMING_SNAKE_CASE` for constants. Test names are sentences that state the behaviour
+  (`each_provenance_is_shown_with_a_word_of_its_own`), not `test_foo`.
+- **Errors**: **never** `unwrap()` or `expect()` in library or binary code — propagate with `?`
+  and a typed error, or handle the case. `expect` is allowed in tests, with a message that says
+  why it cannot fail. Clippy enforces this (`unwrap_used`, `expect_used`).
+- **Matching**: exhaustive `match` on domain enums (`Provenance`, …). Never `_` for a domain
+  enum: a new variant must fail to compile everywhere it needs handling. A wildcard is acceptable
+  only on foreign enums the code deliberately ignores most of.
+- **No `unsafe`.** `unsafe_code` is denied workspace-wide.
+- **No stray output.** `println!`/`eprintln!` are linted; only `logos-cli` and `xtask` write to
+  the terminal, and `logos-cli` through a writer whose failure it handles. No `dbg!`, no `todo!`
+  in committed code.
+- **Arithmetic on counters** saturates (`saturating_add`).
+- **Determinism**: nothing that decides a fact reads the clock, the environment or a random
+  source. A time is handed in by the caller; an order is defined, never a hash map's.
+- **Separation of concerns**: `struct` for data, `trait` for behaviour, no god objects. Bytes from
+  outside are parsed once, where they enter; inside, the parsed type is trusted.
+- **Public API**: every public item has a doc comment that says what it is for and any invariant a
+  caller must keep. Prefer accessors over public fields on types with invariants.
+- **Small functions, one level of abstraction.** Extract a named function rather than add a
+  comment explaining a block.
+- **Formatting**: `cargo fmt` is the style. Do not hand-align.
+
+### 3.1 Comments
+
+Comments explain *why* — the constraint, the invariant, the alternative that was rejected — not
+*what* the next line does. Keep them true: an edit that invalidates a comment updates or deletes it
+in the same change. No commented-out code. No section banners (`// ---- helpers ----`); split into
+functions or modules instead. `cargo xtask audit` refuses a banner, and a `FIXME`, `HACK` or
+`XXX`, which mark a gap without saying what is missing; a `TODO` is allowed where it does (§7.7).
+
+### 3.2 The principles, and which skill to run
+
+`PRINCIPLES.md` is the binding standard for every change. Read the sections a change touches
+before writing code; walk the self-checks before asking for review. Disagree with a principle in
+the commit body, never by silent deviation.
+
+- **`logos-task`** (`.claude/skills/`) — the default for a feature or a fix. One agent, no
+  subagents: classifies the tier, implements with TDD, self-reviews through every lens, runs the
+  gate, lands the work.
+- The **`logos-reviewer`** agent reviews a diff independently; **`logos-test-runner`** runs the
+  gate off the main context; **`logos-explorer`** answers where something lives.
+
+---
+
+## 4. No internal planning references (BINDING)
+
+**This repository is public. It must contain no trace of internal planning.** That means:
+
+- **No planning identifiers**: milestone markers, task or phase numbers, ticket ids, priority
+  labels, internal feature codes.
+- **No references to private documents or tools**: planning pages, trackers, vision or research
+  notes, design mocks, or any file that is not in this repository.
+- **No roadmap language**: nothing that says *when* or *in which stage* something will be done.
+  Code describes what it does today and, where it matters, what it does not do yet.
+- **No deferral without context**: never mark a gap as unfinished without saying what is missing
+  and why. "This build answers nothing about a repository yet" is fine; "comes later" is not.
+
+**Where this applies**: code comments, doc comments, error messages, user-visible strings, test
+names, fixtures and their READMEs, manifests, CI config, and commit messages.
+
+**Rule of thumb**: if a sentence would be confusing to someone without access to a private plan,
+rewrite it to describe the implementation's actual behaviour, invariants or constraints.
+
+`cargo xtask audit` mechanizes the part a sweep can: every whole-line comment in every Rust file
+git would publish is refused for a section banner, for a milestone, a task or phase number, a
+ticket, a priority label or a `§` that names no file in the tree, and for a `FIXME`, `HACK` or
+`XXX`. The rest of the rule — strings, test names, fixtures, commits — is review's to read.
+
+---
+
+## 5. Copyright headers (BINDING)
+
+Every file that can carry a comment starts with the SPDX header, followed by a blank line:
+
+```rust
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) Viacheslav Shynkarenko
+```
+
+- Rust (`.rs`): `//` comments, before any `//!` doc comment or `#![…]` attribute.
+- TOML, YAML, Python, `.gitignore`, `.gitattributes`: the same two lines with `#`.
+- Shell scripts (`.sh`): the same two lines with `#`, directly under the `#!` line.
+- Markdown: the two lines inside a leading `<!-- … -->` block.
+- A skill or agent definition under `.claude/` (`*.md`): the same block directly under the YAML
+  frontmatter, with a blank line between, because the tool that reads the definition takes the
+  frontmatter from the file's first line.
+
+Exempt, because the format has no comments or the bytes are compared exactly: `LICENSE`,
+`CLAUDE.md`, `Cargo.lock`, recorded text and JSON under a crate's `tests/fixtures/` or
+`tests/snapshots/`, and a published JSON Schema under `schema/`. The list lives in
+`xtask/src/headers.rs`; a file type with neither a rule nor an exemption fails the check, so a new
+kind of file forces a decision. Run `cargo xtask headers`.
+
+The project is licensed under Apache-2.0 (`LICENSE`); `license = "Apache-2.0"` is inherited by
+every crate from the workspace manifest.
+
+---
+
+## 6. Testing and verification (mandatory)
+
+Testing is the only way to prove the work is correct. **Red-Green-Refactor is mandatory:**
+
+1. **RED**: write a failing test; run it; confirm it fails for the right reason.
+2. **GREEN**: the minimum code that makes it pass. No speculative generality.
+3. **REFACTOR**: clean up names and extract functions, with the suite green.
+
+Where tests live:
+
+- **Unit tests** in a `#[cfg(test)] mod tests` at the bottom of the module they test.
+- **Integration tests** in each crate's `tests/`. `logos-cli/tests/cli.rs` runs the binary as a
+  process and reads what it printed and how it exited.
+- **An expected fact comes from outside the code under test**: worked out by hand from a fixture
+  small enough to read, or taken from the language's own compiler, with how it was derived written
+  in the fixture's README. A reader of code cannot check itself.
+- **A timing test** is a binary of its own, timed only in an optimised build, asserting the median
+  or the fastest of several runs; the debug suite reports it ignored. There is none yet.
+
+### 6.1 The gate
+
+Run all of it, in this order, and report exact pass/fail counts — never infer success:
+
+```sh
+cargo fmt --all
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo xtask layering
+cargo xtask headers
+cargo xtask audit
+cargo xtask version --check
+cargo xtask size
+```
+
+`cargo xtask ci` runs the same sequence with `fmt --check` and `RUSTFLAGS` denying warnings,
+exactly as CI does. CI pins its compiler (`RUSTUP_TOOLCHAIN` in `.github/workflows/ci.yml`); run
+the gate under that toolchain before a push, since a newer stable brings lints an older local
+compiler does not.
+
+**Definition of done**: the gate is green, every acceptance criterion of the change has passed
+RED-GREEN-REFACTOR, and the work is committed (§7.9). If a subagent reports a failure as
+"pre-existing" or "out of scope", re-run that test yourself before trusting the verdict.
+
+### 6.2 Root-cause-first debugging
+
+The most expensive failure mode is a shallow fix: patch the first plausible symptom, the test goes
+green, and the real mismatch surfaces a round later. Before editing a line to fix a bug:
+
+1. **Reproduce it as a failing test first.** A bug you cannot reproduce is a bug you do not yet
+   understand.
+2. **Trace the full path** from the bytes read to the answer given, and find the exact `file:line`
+   where behaviour first diverges from intent. Do not stop at the first place that looks wrong.
+3. **State the root cause and the evidence** in one sentence before touching code. If more than
+   one cause is plausible, disprove the losers.
+4. **Fix at the correct layer**, then prove the repro passes and no sibling test went red. A fix
+   that moves the symptom somewhere else is not done, and a guard that only hides the crash is
+   not a fix.
+5. **Attack the premise when two fixes fail.** Two fixes that share one premise and fail the same
+   gate mean the premise is wrong: write it in one sentence, name the actors that hold the
+   imbalance, remove the assignment, and only then fix again (`PRINCIPLES.md` §11.1).
+
+---
+
+## 7. Workflow
+
+1. **Research first.** Find the closest existing pattern and the blast radius before writing code.
+2. **Incremental changes.** One crate or one layer at a time, green before moving on. Split large
+   refactors into chunks of at most ~5 files; build and test after each.
+3. **No brute force.** Read the compiler or clippy error and fix the cause; do not `sed` until it
+   compiles, and do not `#[allow]` a lint away without a comment saying why it is right.
+4. **Bulk edits.** After any mechanical transform (`sed`, header insertion, mass rename), re-read
+   the affected files and build, to confirm nothing was truncated and no string literal broke.
+5. **Blast radius before flipping a default.** Enumerate every dependent test, fixture and call
+   site, and update them in the same change.
+6. **Temporary files** go in a scratch directory outside the repository, never in the tree.
+7. **Out-of-scope discoveries** are tracked outside the repository (§0.1), never as a paragraph in
+   a commit message. A `TODO` comment at the code location is fine if it says what is missing and
+   why, in plain words — never a tracker id (§4).
+8. **Keep documentation true.** A change to a crate's behaviour updates its doc comments, §1 of
+   this file and any README that describes it, in the same change.
+9. **Land the work.** The last step of a task: gate green (§6.1), then stage **exactly the files
+   you touched, by name** (never `git add -A` or `git add .`), then commit, then push when asked
+   or when the maintainer-local instructions say so. **The version is not part of this commit**
+   — releasing is its own commit, cut only when the maintainer says so (§8).
+   - **Commit messages**: Conventional Commits (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`,
+     `chore:`). The subject says what changed; the body explains *why* it is right rather than
+     restating the diff, and how it was proven — the test that went red to green, the gate's
+     counts. No planning identifiers (§4).
+   - **Small, ordered commits.** A task that falls into separable units lands as one commit each,
+     in an order where every commit builds and passes the gate on its own.
+   - **Do not open pull requests** unless asked.
+   - **`git stash` is forbidden.** Stashing a path with no changes creates no entry, so the next
+     `git stash pop` pops whatever the maintainer had stashed. Copy files to a scratch directory
+     if work must be set aside.
+10. **Subagents never run git write commands.** A dispatched agent may run `git diff`,
+    `git status` and `git log` — never `add`, `commit`, `push`, `stash`, `checkout`, `restore`,
+    `reset` or `clean`. Say so explicitly in the dispatch prompt, and after every subagent
+    completes check `git status --short` against the expected file set: a *shrinking* diff means
+    work was wiped. Only the orchestrating agent commits.
+11. **Make it work, then make it right, then practise** (`PRINCIPLES.md` §11). The phases are in
+    that order for every change.
+
+---
+
+## 8. Versioning and releases (BINDING)
+
+The workspace carries one version, in `[workspace.package]`; every crate inherits it and the
+binary's `--version` prints it. A release is the tag `v<version>`, which has to equal the
+workspace version, so the two move in one commit and never separately. No workflow builds or
+publishes anything from a tag yet.
+
+Semantic versioning, with the 0.x contract written down: while the major version is `0`, `0.MINOR`
+is the compatibility unit, so a breaking change moves the **minor**, and the patch stays fixes
+only. The commit type the author already chose decides the bump:
+
+| Commits since the last tag                   | Bump  | `0.4.0` becomes |
+| -------------------------------------------- | ----- | --------------- |
+| any `feat:`, or any `!` / `BREAKING CHANGE:` | minor | `0.5.0`         |
+| only `fix:` / `perf:`                        | patch | `0.4.1`         |
+| only `docs:` `test:` `chore:` `refactor:`    | none  | no release      |
+
+`cargo xtask version` reads that off the log and prints it, with the commit that forces it.
+
+- **A feature or fix commit never touches the version.** The version sites are written only in a
+  release commit, by `cargo xtask version <patch|minor|major|X.Y.Z>`, which moves every site and
+  refreshes `Cargo.lock`; `cargo xtask version --check` is in the gate so they cannot drift.
+- **Cutting a release is the maintainer's call, made by asking for one.** An agent does not tag,
+  does not bump, and does not propose a release because work landed.
+- A release, once asked for: `cargo xtask ci`, then `cargo xtask version <bump>`, a commit
+  `chore: release <version>` carrying `Cargo.toml` and `Cargo.lock` and nothing else, an annotated
+  tag `v<version>` whose message is the release notes the maintainer approved, and the branch
+  pushed before the tag. **There is no changelog file**: the tag's message is the record.
+
+---
+
+## 9. Common roadblocks
+
+- **A check fails on a file type nobody decided about**: `cargo xtask headers` names it. Give it a
+  rule or an exemption in `xtask/src/headers.rs`, on purpose.
+- **A new dependency fails `cargo xtask layering`**: every crate in the tree is on
+  `ALLOWED_CRATES` or the check fails. Read what the crate does and what it pulls in
+  (`cargo tree -p logos-cli -e normal`) before adding it.
+- **Release binary over budget**: check what a new dependency pulls in before tuning the profile.
+  The budget moves only on purpose, in a commit that says what the bytes buy.
+- **A test that waits on a process** gives it a ceiling set by a loaded machine, not by the code;
+  a failure under load is re-run once before it is treated as a regression, then investigated.

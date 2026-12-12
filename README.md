@@ -1,0 +1,44 @@
+<!--
+SPDX-License-Identifier: Apache-2.0
+Copyright (c) Viacheslav Shynkarenko
+-->
+
+# Logos
+
+Logos keeps what is known about a codebase where both a coding agent and the engineer working with
+it can read it: the code's own structure, what changed it, and what the agents and people working
+on it decided and learned. Every fact says where it came from — read off the code, read off a
+record of what happened, or claimed by someone — and whether it still holds for the code as it is
+now.
+
+It is for the engineer whose agents write most of the code and who still has to know what matters
+in it, and for the agent that starts cold and should not have to find out again what the last one
+already did.
+
+Logos is a single local binary. It opens no connection, calls no model and sends nothing anywhere.
+It is built beside [Niobe](https://github.com/niobe-dev/niobe), a terminal coding agent, and is
+meant for any coding agent.
+
+## Status
+
+**Early.** This build answers nothing about a repository yet: it carries the vocabulary a fact is
+stated in, a binary that says its version and how it is run, and the checks every change passes.
+
+## Building
+
+Rust 1.88 or later.
+
+```sh
+cargo build --release
+cargo test --workspace
+cargo xtask ci        # the whole gate CI runs, in the same order
+```
+
+## Contributing
+
+`CONTRIBUTING.md` is the short version; `AGENTS.md` says how the code is laid out and how to work
+in it, and `PRINCIPLES.md` what a good change looks like.
+
+## License
+
+Apache-2.0. See `LICENSE`.
