@@ -19,13 +19,114 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt;
+use std::path::Path;
 
 use niobe_logos_core::link::{Known, LinkKind, Route, Use};
 use niobe_logos_core::node::{Node, NodeError, NodeId, NodeKind, Tree, TreeError};
 use niobe_logos_core::symbol::Descriptor;
 use niobe_logos_core::{NonEmpty, RepoPath, Sha256, Symbol};
+use niobe_logos_index::{Index, IndexError, Precise, Snapshot};
 use niobe_logos_scip::{Document, Occurrence, Role};
-use niobe_logos_syntax::{Candidate, FileItems, ReadFile, Root, resolve};
+use niobe_logos_syntax::{Candidate, FileItems, PARSER, ReadFile, Root, resolve};
+
+/// What the index holds of a repository, read back to build its graph from.
+#[derive(Debug, Clone)]
+pub struct Loaded {
+    snapshot: Snapshot,
+    items: Vec<(RepoPath, Sha256, FileItems)>,
+    documents: Vec<(RepoPath, Sha256, Document)>,
+    precise: Option<(String, Option<niobe_logos_core::CommitId>, usize)>,
+    undecodable: usize,
+}
+
+impl Loaded {
+    /// The snapshot the files were read in.
+    #[must_use]
+    pub const fn snapshot(&self) -> &Snapshot {
+        &self.snapshot
+    }
+
+    /// The compiler's last run: the indexer as it named itself, the commit
+    /// it ran at and how many files it described; `None` where it never ran.
+    #[must_use]
+    pub fn precise(&self) -> Option<(&str, Option<&niobe_logos_core::CommitId>, usize)> {
+        self.precise
+            .as_ref()
+            .map(|(tool, head, files)| (tool.as_str(), head.as_ref(), *files))
+    }
+
+    /// How many stored records could not be read back, each file's left out
+    /// or left to the syntax tier.
+    #[must_use]
+    pub const fn undecodable(&self) -> usize {
+        self.undecodable
+    }
+
+    /// The graph of what was read.
+    pub fn graph(&self) -> Result<Graph, GraphError> {
+        let files: Vec<File<'_>> = self
+            .items
+            .iter()
+            .map(|(path, content, items)| File {
+                path,
+                content: *content,
+                items,
+            })
+            .collect();
+        let compiled: HashMap<RepoPath, Compiled<'_>> = self
+            .documents
+            .iter()
+            .map(|(path, content, document)| {
+                (
+                    path.clone(),
+                    Compiled {
+                        content: *content,
+                        document,
+                    },
+                )
+            })
+            .collect();
+        build(&files, &compiled)
+    }
+}
+
+/// Reads back from `index` what it holds of the repository at `root`;
+/// `None` where it was never indexed.
+pub fn load(index: &Index, root: &Path) -> Result<Option<Loaded>, IndexError> {
+    let Some(snapshot) = index.snapshot(root)? else {
+        return Ok(None);
+    };
+    let mut undecodable = 0_usize;
+    let mut items = Vec::with_capacity(snapshot.files.len());
+    for file in &snapshot.files {
+        let decoded = index
+            .stored(&file.content, PARSER)?
+            .and_then(|facts| FileItems::decode(&facts).ok());
+        match decoded {
+            Some(decoded) => items.push((file.path.clone(), file.content, decoded)),
+            None => undecodable = undecodable.saturating_add(1),
+        }
+    }
+    let precise: Option<Precise> = index.precise(root)?;
+    let mut documents = Vec::new();
+    let described = precise.map(|precise| {
+        let count = precise.files.len();
+        for file in precise.files {
+            match Document::decode(&file.document) {
+                Ok(document) => documents.push((file.path, file.content, document)),
+                Err(_) => undecodable = undecodable.saturating_add(1),
+            }
+        }
+        (precise.tool, precise.head, count)
+    });
+    Ok(Some(Loaded {
+        snapshot,
+        items,
+        documents,
+        precise: described,
+        undecodable,
+    }))
+}
 
 /// One file the syntax tier read.
 #[derive(Debug, Clone, Copy)]

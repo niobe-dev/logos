@@ -250,7 +250,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   stores each document and reads it back, and cuts the index short at every byte, changes every
   byte and reads random bytes, none of which may panic.
 - **`crates/niobe-logos-cli/`** — the `logos` binary. `main.rs` reads what a run was asked for off
-  its first argument: `--version`, `--help`, `index`, `status`, and a refusal of everything else,
+  its first argument: `--version`, `--help`, `index` (with `--precise`), `status`, `links` (with
+  a path), and a refusal of everything else,
   an unknown argument shown through `printable.rs`, since a terminal acts on what it is sent.
   `index` builds the index of the repository the working directory is in, and `status` says what
   it covers — the commit, when it was taken, the files lying over the commit and those not read
@@ -263,7 +264,19 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   being opened; any other is read and hashed, and parsed only where no store of those bytes and
   that parser is kept, the reading and the parsing spread over the machine's processors. Nothing
   is answered from git hooks or a process left running: the index is as new as the last `logos
-  index`. `graph.rs` is the code graph: a tree of the folders and files git lists and the parts
+  index`. `index --precise` runs `precise.rs` after it: `rust-analyzer scip`, found on the
+  absolute entries of `PATH`, run in the repository with its build under the cache directory
+  (`CARGO_TARGET_DIR`), nothing on its standard input, a mebibyte of its output read and fifteen
+  minutes waited — and only when the operator types it, since the indexer builds the code and
+  runs its build scripts and macros: nothing a repository holds asks for it, and nothing on the
+  way to an answer runs it. What it wrote is read as a regular file to the SCIP reader's bound;
+  each document is kept, with only the symbols of the packages its definitions are in, for a file
+  whose content was the same before it ran and after, the syntax tier's index brought up to date
+  for each. A run that fails, an index cut short or one too large is said after what the syntax
+  tier did, which stands, as does what the compiler kept of each file before. `links` builds the
+  graph from the index (`graph::load`) and prints the links between the parts under a path: their
+  uses, how many the compiler resolved, best effort where not all, and the module a link passes
+  through. `graph.rs` is the code graph: a tree of the folders and files git lists and the parts
   each file's syntax names, a part named twice kept once and counted, and the uses between them —
   the compiler's, exact, for each file whose content is what its SCIP document was read from, and
   the syntax tier's, best effort, for every other — each compiler use's kind and way read from the
@@ -271,7 +284,11 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   own name, direct where that module holds the part, unsaid where no path is written.
   `tests/graph.rs` builds it for the scip crate's `calls` fixture and holds its callers and its
   links under `src` to the README's tables, the syntax tier's callers beside them, and a file
-  edited since the compiler read it answered by the syntax tier.
+  edited since the compiler read it answered by the syntax tier. `tests/precise.rs` runs `index
+  --precise` against a stand-in `rust-analyzer` that leaves a mark when started: none from any
+  other command, whatever files in the repository say, one from `--precise`; where it ran and
+  where it built; an index cut short and one too large said as a notice, the syntax tier still
+  answering; and a file edited while it ran left to the syntax tier.
   `tests/cli.rs` runs the binary; `tests/index.rs` indexes scratch repositories with the
   real `git` — built twice, from nothing and in a shuffled order answering the same, one file
   saved parsed alone, a file saved a moment before indexing read again, a file put back taken from

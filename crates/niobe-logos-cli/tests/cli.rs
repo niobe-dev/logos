@@ -36,7 +36,7 @@ fn the_version_asked_for_is_the_workspace_version() {
 }
 
 #[test]
-fn help_asked_for_says_how_logos_is_run_and_what_this_build_does_not_do() {
+fn help_asked_for_says_how_logos_is_run_and_when_the_compiler_runs() {
     for flag in ["--help", "-h"] {
         let output = logos(&[flag]);
         assert!(output.status.success(), "{flag}");
@@ -45,8 +45,10 @@ fn help_asked_for_says_how_logos_is_run_and_what_this_build_does_not_do() {
         for said in [
             "\n  index ",
             "\n  status ",
+            "\n  links [<path>]",
+            "\n  index --precise",
+            "runs only when asked for here",
             "never in\nthe repository",
-            "no question about the code is answered yet",
         ] {
             assert!(help.contains(said), "`{said}` in:\n{help}");
         }

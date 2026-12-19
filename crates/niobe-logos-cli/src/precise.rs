@@ -1,0 +1,228 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) Viacheslav Shynkarenko
+
+//! The compiler tier: `rust-analyzer scip` run over the repository, and what
+//! it wrote kept for each file whose content stayed what it read.
+//!
+//! The indexer builds the code it reads, running its build scripts and
+//! procedural macros, so it runs only when the operator asks for it by name;
+//! nothing a repository holds can ask for it. It costs a minute or more and
+//! gigabytes of memory on a large workspace, so it is never run on the way to
+//! answering a question. It is run with nothing on its standard input, in a
+//! process group ended past a deadline, with its build written under the
+//! cache directory rather than the repository's `target`.
+
+use std::ffi::OsStr;
+use std::fmt;
+use std::fs::{self, DirBuilder, File};
+use std::io::{self, Read};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use niobe_logos_core::{CommitId, RepoPath, Sha256, Symbol};
+use niobe_logos_index::{Precise, PreciseFile, Snapshot};
+use niobe_logos_repo::{Limits, Program, RunError};
+use niobe_logos_scip::{LARGEST, Role, Scip, ScipError};
+
+/// The indexer run, found on `PATH`.
+pub const INDEXER: &str = "rust-analyzer";
+
+/// How long the indexer is waited for. It took 60 s on a workspace of 1,600
+/// Rust files and 90 s on one of 230 with heavier dependencies.
+pub const DEADLINE: Duration = Duration::from_secs(15 * 60);
+
+/// The most of the indexer's standard output read; it writes its index to a
+/// file and says little else.
+const OUTPUT: usize = 1024 * 1024;
+
+/// The file the indexer writes, in the directory of the repository's own
+/// under the cache.
+const WRITTEN: &str = "index.scip";
+
+/// The directory the indexer's build goes to, beside it.
+const TARGET: &str = "target";
+
+/// The directory under the cache holding a directory for each repository
+/// indexed this way.
+const PRECISE: &str = "precise";
+
+/// The directory under `cache` the indexer works in for the repository at
+/// `root`, named by the SHA-256 of the root's path, so that two
+/// repositories never share a build.
+#[must_use]
+pub fn work_directory(cache: &Path, root: &Path) -> PathBuf {
+    let named = Sha256::of(root.as_os_str().as_encoded_bytes());
+    cache.join(PRECISE).join(named.to_string())
+}
+
+/// Runs the indexer over the repository at `root`, working in `work`, and
+/// reads what it wrote.
+pub fn run(program: &Program, root: &Path, work: &Path) -> Result<Scip, PreciseError> {
+    DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(work)
+        .map_err(|error| PreciseError::Work(error.kind()))?;
+    let written = work.join(WRITTEN);
+    match fs::remove_file(&written) {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(PreciseError::Work(error.kind())),
+    }
+    let target = work.join(TARGET);
+    let args = [
+        OsStr::new("scip"),
+        OsStr::new("."),
+        OsStr::new("--output"),
+        written.as_os_str(),
+    ];
+    let ran = program
+        .run(
+            root,
+            &args,
+            &[("CARGO_TARGET_DIR", target.as_os_str())],
+            Limits {
+                output: OUTPUT,
+                deadline: DEADLINE,
+            },
+        )
+        .map_err(PreciseError::Run)?;
+    if !ran.status.success() {
+        let said = ran.first_said();
+        return Err(PreciseError::Failed {
+            status: ran.status.to_string(),
+            said: (!said.is_empty()).then_some(said),
+        });
+    }
+    let bytes = read_written(&written)?;
+    niobe_logos_scip::read(&bytes).map_err(PreciseError::Unreadable)
+}
+
+/// The file the indexer wrote, no larger than a SCIP index is read, and
+/// only where it is a regular file — looked at before it is opened, so a
+/// FIFO is never waited on, and held to be what was looked at.
+fn read_written(written: &Path) -> Result<Vec<u8>, PreciseError> {
+    let missing = |error: io::Error| PreciseError::Unwritten(error.kind());
+    let looked = fs::symlink_metadata(written).map_err(missing)?;
+    if !looked.is_file() {
+        return Err(PreciseError::Unwritten(io::ErrorKind::InvalidInput));
+    }
+    let file = File::open(written).map_err(missing)?;
+    let found = file.metadata().map_err(missing)?;
+    if !found.is_file() || (found.dev(), found.ino()) != (looked.dev(), looked.ino()) {
+        return Err(PreciseError::Unwritten(io::ErrorKind::InvalidInput));
+    }
+    let most = u64::try_from(LARGEST).unwrap_or(u64::MAX);
+    if found.len() > most {
+        return Err(PreciseError::Unreadable(ScipError::TooLarge {
+            bytes: usize::try_from(found.len()).unwrap_or(usize::MAX),
+        }));
+    }
+    let mut bytes = Vec::new();
+    file.take(most.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(missing)?;
+    Ok(bytes)
+}
+
+/// What is kept of `scip`: each document of a file both snapshots hold with
+/// one content — `before` taken as the indexer started, `after` once it
+/// ended — so a file changed while it ran is left to the syntax tier. A
+/// document keeps only the symbols of the repository's own packages, those
+/// its definitions are in.
+#[must_use]
+pub fn kept(scip: &Scip, before: &Snapshot, after: &Snapshot, taken: i64) -> Precise {
+    let ours: std::collections::HashSet<&str> = scip
+        .documents()
+        .iter()
+        .flat_map(|document| {
+            document
+                .occurrences()
+                .iter()
+                .filter(|occurrence| occurrence.role() == Role::Definition)
+                .map(|occurrence| document.symbol(occurrence).package())
+        })
+        .collect();
+    let content = |snapshot: &Snapshot, path: &RepoPath| {
+        snapshot
+            .files
+            .binary_search_by(|file| file.path.cmp(path))
+            .ok()
+            .and_then(|at| snapshot.files.get(at))
+            .map(|file| file.content)
+    };
+    let mut files: Vec<PreciseFile> = scip
+        .documents()
+        .iter()
+        .filter_map(|document| {
+            let path = document.path();
+            let read = content(before, path)?;
+            (content(after, path)? == read).then(|| PreciseFile {
+                path: path.clone(),
+                content: read,
+                document: document
+                    .only(|symbol: &Symbol| ours.contains(symbol.package()))
+                    .encode(),
+            })
+        })
+        .collect();
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+    files.dedup_by(|a, b| a.path == b.path);
+    Precise {
+        tool: scip.tool().map_or_else(
+            || INDEXER.to_owned(),
+            |tool| format!("{} {}", tool.name, tool.version),
+        ),
+        head: before.head.clone(),
+        taken,
+        files,
+    }
+}
+
+/// The commit a record of the compiler's was taken at, in words.
+#[must_use]
+pub fn commit(head: Option<&CommitId>) -> String {
+    head.map_or_else(
+        || "no commit yet".to_owned(),
+        |head| format!("commit {head}"),
+    )
+}
+
+/// Why the compiler's index could not be kept.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PreciseError {
+    /// The directory it works in could not be made or cleared.
+    Work(io::ErrorKind),
+    /// It could not be run, or was ended past its deadline or output.
+    Run(RunError),
+    /// It ran and failed.
+    Failed {
+        /// How it ended.
+        status: String,
+        /// The first line it said, defused.
+        said: Option<String>,
+    },
+    /// It ended well and wrote no file that could be read.
+    Unwritten(io::ErrorKind),
+    /// What it wrote is not an index that can be read whole: cut short, or
+    /// too large.
+    Unreadable(ScipError),
+}
+
+impl fmt::Display for PreciseError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Work(kind) => write!(f, "its working directory could not be made: {kind}"),
+            Self::Run(error) => error.fmt(f),
+            Self::Failed { status, said } => match said {
+                Some(said) => write!(f, "{INDEXER} failed ({status}): {said}"),
+                None => write!(f, "{INDEXER} failed ({status})"),
+            },
+            Self::Unwritten(kind) => write!(f, "{INDEXER} wrote no index: {kind}"),
+            Self::Unreadable(error) => write!(f, "what {INDEXER} wrote cannot be read: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for PreciseError {}

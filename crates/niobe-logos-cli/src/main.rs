@@ -3,8 +3,8 @@
 
 //! The `logos` binary.
 //!
-//! It indexes the repository it is run in and says what the index covers;
-//! it answers no question about the code yet.
+//! It indexes the repository it is run in, says what the index covers and
+//! shows the links between the parts at one level of it.
 
 use std::ffi::OsString;
 use std::fmt;
@@ -13,10 +13,12 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use niobe_logos_cli::{cache, indexing};
+use niobe_logos_cli::graph::{self, Graph, Loaded};
+use niobe_logos_cli::{cache, indexing, precise};
 use niobe_logos_core::printable::{Shape, defuse, defuse_bytes};
+use niobe_logos_core::{Link, NodeId, RepoPath};
 use niobe_logos_index::{Index, Snapshot};
-use niobe_logos_repo::{Git, Limits};
+use niobe_logos_repo::{Git, Limits, Program};
 
 /// The exit status of a run that was asked for something `logos` does not do.
 const USAGE_ERROR: u8 = 2;
@@ -42,15 +44,27 @@ commands:
   index      read the repository logos is run in into the index, or bring the
              index up to date: a file is read only where it changed, and parsed
              only where its content was never parsed before
+  index --precise
+             the same, then run rust-analyzer over the repository and keep what
+             it resolved: calls through traits, generics and re-exports. It
+             builds the code, running its build scripts and macros, takes a
+             minute or more and gigabytes of memory on a large workspace, and
+             runs only when asked for here
   status     say what the index covers: the commit, the files read, the files
              lying over the commit and the files not read
+  links [<path>]
+             the links between the folders, files and parts directly under
+             <path>, the repository's root where none is given: how many uses
+             each stands for, how many the compiler resolved, and the module a
+             link passes through where every use names one
   --version  print the version
   --help     print this
 
 The index is a cache in the user's cache directory (LOGOS_CACHE_DIR, else
 XDG_CACHE_HOME, else ~/Library/Caches on macOS and ~/.cache elsewhere), never in
-the repository; removing it loses nothing. Only Rust files are read so far, and
-no question about the code is answered yet.
+the repository; removing it loses nothing, and rust-analyzer's build is kept
+there too. Only Rust files are read so far. A link from a file changed since
+rust-analyzer last ran is read from the text alone, and says best effort.
 ";
 
 /// What a run was asked for, read off its arguments.
@@ -58,8 +72,13 @@ no question about the code is answered yet.
 enum Request {
     Version,
     Help,
-    Index,
+    Index {
+        /// Whether the compiler tier is run too.
+        precise: bool,
+    },
     Status,
+    /// The links under a path, the root where none is given.
+    Links(Option<OsString>),
     /// No argument at all.
     Nothing,
     /// An argument `logos` does not know, as it was given.
@@ -70,11 +89,20 @@ fn request(mut args: impl Iterator<Item = OsString>) -> Request {
     let Some(first) = args.next() else {
         return Request::Nothing;
     };
-    match first.to_str() {
-        Some("--version" | "-V") => Request::Version,
-        Some("--help" | "-h") => Request::Help,
-        Some("index") => Request::Index,
-        Some("status") => Request::Status,
+    let second = args.next();
+    if let Some(third) = args.next() {
+        return Request::Unknown(third);
+    }
+    match (first.to_str(), second) {
+        (Some("--version" | "-V"), None) => Request::Version,
+        (Some("--help" | "-h"), None) => Request::Help,
+        (Some("index"), None) => Request::Index { precise: false },
+        (Some("index"), Some(flag)) if flag == "--precise" => Request::Index { precise: true },
+        (Some("status"), None) => Request::Status,
+        (Some("links"), path) => Request::Links(path),
+        (Some("--version" | "-V" | "--help" | "-h" | "index" | "status"), Some(extra)) => {
+            Request::Unknown(extra)
+        }
         _ => Request::Unknown(first),
     }
 }
@@ -86,8 +114,9 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS,
         ),
         Request::Help => (write!(io::stdout().lock(), "{HELP}"), ExitCode::SUCCESS),
-        Request::Index => answered(run_index()),
+        Request::Index { precise } => answered(run_index(precise)),
         Request::Status => answered(run_status()),
+        Request::Links(path) => answered(run_links(path.as_deref())),
         Request::Nothing => (
             write!(io::stderr().lock(), "{HELP}"),
             ExitCode::from(USAGE_ERROR),
@@ -112,36 +141,45 @@ fn main() -> ExitCode {
 }
 
 /// A run's answer written to standard output, or its failure to standard
-/// error, with the status each ends with.
+/// error, with the status each ends with; a run that did part of what it
+/// was asked writes what it did and then why it did no more.
 fn answered(answer: Result<String, Failure>) -> (io::Result<()>, ExitCode) {
     match answer {
         Ok(text) => (write!(io::stdout().lock(), "{text}"), ExitCode::SUCCESS),
-        Err(failure) => (
-            writeln!(io::stderr().lock(), "logos: {failure}"),
-            ExitCode::from(FAILED),
-        ),
+        Err(Failure { done, why }) => {
+            let written = write!(io::stdout().lock(), "{done}")
+                .and_then(|()| writeln!(io::stderr().lock(), "logos: {why}"));
+            (written, ExitCode::from(FAILED))
+        }
     }
 }
 
 /// Why a command could not be carried out, in words for the person who
-/// ran it.
+/// ran it, and what it did before it stopped.
 #[derive(Debug)]
-struct Failure(String);
+struct Failure {
+    done: String,
+    why: String,
+}
 
 impl fmt::Display for Failure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
+        f.write_str(&self.why)
     }
 }
 
 fn failed(error: impl fmt::Display) -> Failure {
-    Failure(defuse(&error.to_string(), Shape::Line, 2 * PATH_SHOWN))
+    Failure {
+        done: String::new(),
+        why: defuse(&error.to_string(), Shape::Line, 2 * PATH_SHOWN),
+    }
 }
 
 /// The repository logos runs in, and the index it is kept in.
 struct Place {
     git: Git,
     root: PathBuf,
+    cache: PathBuf,
     index: Index,
 }
 
@@ -153,7 +191,12 @@ fn place() -> Result<Place, Failure> {
     let cache = cache::of_this_process().map_err(failed)?;
     cache::outside(&cache, &root).map_err(failed)?;
     let index = Index::open(&cache).map_err(failed)?;
-    Ok(Place { git, root, index })
+    Ok(Place {
+        git,
+        root,
+        cache,
+        index,
+    })
 }
 
 fn now() -> i64 {
@@ -168,9 +211,18 @@ fn shown(path: &Path) -> String {
     defuse_bytes(path.as_os_str().as_encoded_bytes(), Shape::Line, PATH_SHOWN)
 }
 
-fn run_index() -> Result<String, Failure> {
+fn run_index(precise: bool) -> Result<String, Failure> {
     let started = Instant::now();
     let mut place = place()?;
+    let syntax = index_syntax(&mut place, started)?;
+    match precise {
+        false => Ok(syntax),
+        true => run_precise(&mut place, syntax),
+    }
+}
+
+/// The syntax tier's index brought up to date, and what it did in words.
+fn index_syntax(place: &mut Place, started: Instant) -> Result<String, Failure> {
     let listed = indexing::ask(&place.git, &place.root).map_err(failed)?;
     let report = indexing::index(&place.root, &listed, &mut place.index, now()).map_err(failed)?;
     let commit = match &listed.head {
@@ -190,6 +242,149 @@ fn run_index() -> Result<String, Failure> {
         shown(place.index.path()),
         started.elapsed().as_millis()
     ))
+}
+
+/// The compiler tier run after the syntax tier's index, `done` saying what
+/// that did. Where the compiler's index cannot be kept the syntax tier's
+/// stands, and whatever the compiler kept of each file before stands for
+/// the files still as it read them.
+fn run_precise(place: &mut Place, done: String) -> Result<String, Failure> {
+    let started = Instant::now();
+    let stopped = |why: String| Failure {
+        done: done.clone(),
+        why: format!(
+            "{}; the syntax tier's index is kept and answers",
+            defuse(&why, Shape::Line, 2 * PATH_SHOWN)
+        ),
+    };
+    let program =
+        Program::find(precise::INDEXER, std::env::var_os("PATH").as_deref()).ok_or_else(|| {
+            stopped(format!(
+                "{} was not found on the absolute entries of PATH",
+                precise::INDEXER
+            ))
+        })?;
+    let before = place
+        .index
+        .snapshot(&place.root)
+        .map_err(|error| stopped(error.to_string()))?
+        .ok_or_else(|| stopped("the repository is not indexed".to_owned()))?;
+    let taken = now();
+    let work = precise::work_directory(&place.cache, &place.root);
+    let scip =
+        precise::run(&program, &place.root, &work).map_err(|error| stopped(error.to_string()))?;
+    let listed =
+        indexing::ask(&place.git, &place.root).map_err(|error| stopped(error.to_string()))?;
+    indexing::index(&place.root, &listed, &mut place.index, now())
+        .map_err(|error| stopped(error.to_string()))?;
+    let after = place
+        .index
+        .snapshot(&place.root)
+        .map_err(|error| stopped(error.to_string()))?
+        .ok_or_else(|| stopped("the repository is not indexed".to_owned()))?;
+    let kept = precise::kept(&scip, &before, &after, taken);
+    place
+        .index
+        .save_precise(&place.root, &kept)
+        .map_err(|error| stopped(error.to_string()))?;
+    let skipped = scip.skipped();
+    Ok(format!(
+        "{done}compiled by {}\n  {} of {} Rust files kept, at {}\n  {} documents, {} symbols and {} ranges it wrote not read, {} ms\n",
+        defuse(&kept.tool, Shape::Line, PATH_SHOWN),
+        kept.files.len(),
+        after.files.len(),
+        precise::commit(kept.head.as_ref()),
+        skipped.documents,
+        skipped.symbols,
+        skipped.ranges,
+        started.elapsed().as_millis()
+    ))
+}
+
+fn run_links(path: Option<&std::ffi::OsStr>) -> Result<String, Failure> {
+    let level = match path {
+        None => RepoPath::root(),
+        Some(path) => {
+            let written = path.to_str().ok_or_else(|| {
+                failed(format!(
+                    "`{}` is not a path the index holds",
+                    defuse_bytes(path.as_encoded_bytes(), Shape::Line, PATH_SHOWN)
+                ))
+            })?;
+            RepoPath::new(written.trim_end_matches('/')).map_err(|_| {
+                failed(format!(
+                    "`{}` is not a path inside the repository, from its root",
+                    defuse(written, Shape::Line, PATH_SHOWN)
+                ))
+            })?
+        }
+    };
+    let place = place()?;
+    let loaded = graph::load(&place.index, &place.root)
+        .map_err(failed)?
+        .ok_or_else(|| failed("the repository is not indexed yet: `logos index` reads it"))?;
+    let graph = loaded.graph().map_err(failed)?;
+    let level = NodeId::Path(level);
+    if graph.tree().get(&level).is_none() {
+        return Err(failed(format!(
+            "`{level}` is no folder or file the index holds"
+        )));
+    }
+    let links = graph
+        .tree()
+        .links_at(&level, graph.uses())
+        .map_err(failed)?;
+    Ok(shown_links(&loaded, &graph, &level, &links))
+}
+
+/// The links under `level`, in words.
+fn shown_links(loaded: &Loaded, graph: &Graph, level: &NodeId, links: &[Link]) -> String {
+    let counts = graph.counts();
+    let shown_level = match level {
+        NodeId::Path(path) if path.is_root() => "the repository's root".to_owned(),
+        other => defuse(&other.to_string(), Shape::Line, PATH_SHOWN),
+    };
+    let mut out = format!("links under {shown_level}: {}\n", links.len());
+    match loaded.precise() {
+        Some((tool, head, files)) => out.push_str(&format!(
+            "  compiler  {}, {} files at {}: {} still as it read them\n",
+            defuse(tool, Shape::Line, PATH_SHOWN),
+            files,
+            precise::commit(head),
+            counts.compiled
+        )),
+        None => out.push_str(
+            "  compiler  never run: `logos index --precise` runs it, and until then every link is best effort\n",
+        ),
+    }
+    out.push_str(&format!(
+        "  syntax    {} files read from the text alone, their uses best effort\n",
+        counts.best_effort
+    ));
+    for link in links {
+        let name = |id: &NodeId| match graph.tree().get(id) {
+            Some(node) if !node.name().is_empty() => node.name().to_owned(),
+            Some(_) | None => id.to_string(),
+        };
+        let mut line = format!(
+            "  {} -> {}  {} uses",
+            defuse(&name(link.from()), Shape::Line, PATH_SHOWN),
+            defuse(&name(link.to()), Shape::Line, PATH_SHOWN),
+            link.uses()
+        );
+        if !link.is_exact() {
+            line.push_str(&format!(", best effort ({} exact)", link.exact()));
+        }
+        if let Some(through) = link.through() {
+            line.push_str(&format!(
+                ", through {}",
+                defuse(&through.to_string(), Shape::Line, PATH_SHOWN)
+            ));
+        }
+        out.push_str(&line);
+        out.push('\n');
+    }
+    out
 }
 
 fn run_status() -> Result<String, Failure> {
@@ -275,8 +470,25 @@ mod tests {
         assert_eq!(asked(&["-V"]), Request::Version);
         assert_eq!(asked(&["--help"]), Request::Help);
         assert_eq!(asked(&["-h"]), Request::Help);
-        assert_eq!(asked(&["index"]), Request::Index);
+        assert_eq!(asked(&["index"]), Request::Index { precise: false });
+        assert_eq!(
+            asked(&["index", "--precise"]),
+            Request::Index { precise: true }
+        );
+        assert_eq!(
+            asked(&["index", "--fast"]),
+            Request::Unknown(OsString::from("--fast"))
+        );
         assert_eq!(asked(&["status"]), Request::Status);
+        assert_eq!(asked(&["links"]), Request::Links(None));
+        assert_eq!(
+            asked(&["links", "src"]),
+            Request::Links(Some(OsString::from("src")))
+        );
+        assert_eq!(
+            asked(&["links", "src", "more"]),
+            Request::Unknown(OsString::from("more"))
+        );
         assert_eq!(
             asked(&["indexes"]),
             Request::Unknown(OsString::from("indexes"))
