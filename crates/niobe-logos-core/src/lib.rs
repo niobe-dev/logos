@@ -35,7 +35,7 @@ pub use decision::{About, Author, Decision, Draft, HeldBy, Rule};
 pub use fact::{Fact, Namespace, Scalar, Value};
 pub use ids::{CommitId, ModelId, SessionId, Sha256};
 pub use label::Label;
-pub use link::{Known, Link, LinkKind, Use};
+pub use link::{Known, Link, LinkKind, Route, Use};
 pub use node::{Node, NodeId, NodeKind, Total, Tree};
 pub use non_empty::NonEmpty;
 pub use path::RepoPath;

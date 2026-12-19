@@ -12,11 +12,12 @@
 //! reaches more than one part is left out rather than joined to one.
 //!
 //! What a re-export passes a name through is not followed: a use reaches a
-//! part by the path it is defined at, and `via` is never set.
+//! part by the path it is defined at or by a name, so a use it joins says
+//! nothing of the way the name came ([`Route::Unwritten`]).
 
 use std::collections::HashMap;
 
-use niobe_logos_core::link::{Known, LinkKind, Use};
+use niobe_logos_core::link::{Known, LinkKind, Route, Use};
 use niobe_logos_core::symbol::Descriptor;
 use niobe_logos_core::{NodeId, NodeKind, RepoPath};
 
@@ -117,7 +118,7 @@ pub fn resolve(files: &[ReadFile<'_>]) -> Resolution {
                             to,
                             kind: reference.kind(),
                             known: Known::BestEffort(label),
-                            via: None,
+                            route: Route::Unwritten,
                         },
                     });
                 }

@@ -8,7 +8,8 @@
 //! random uses between the parts inside files, and holds every link at
 //! every level to the uses whose two ends sit under two different children
 //! of that level: their count, how many are exact, each kind's count, and
-//! the part they pass through where every one of them names the same.
+//! the part they pass through where every one that names a way names the
+//! same, none came directly and one names it at all.
 
 #![allow(
     clippy::expect_used,
@@ -18,7 +19,9 @@
 use std::collections::BTreeMap;
 
 use niobe_logos_core::label::Label;
-use niobe_logos_core::{Known, LinkKind, Node, NodeId, NodeKind, RepoPath, Symbol, Tree, Use};
+use niobe_logos_core::{
+    Known, LinkKind, Node, NodeId, NodeKind, RepoPath, Route, Symbol, Tree, Use,
+};
 
 /// A small generator, so a failing seed can be run again on its own.
 struct Seeded(u64);
@@ -122,9 +125,14 @@ fn random_uses(random: &mut Seeded, laid: &Laid) -> Vec<Use> {
                 0 => Known::BestEffort(guess.clone()),
                 _ => Known::Exact,
             },
-            via: match random.below(3) {
-                0 => None,
-                _ => Some(laid.containers[random.below(laid.containers.len())].clone()),
+            route: match random.below(4) {
+                0 => Route::Direct,
+                1 => Route::Unwritten,
+                // Few parts to pass through, so links whose every use names
+                // the same one are common enough to be tried.
+                _ => Route::Through(
+                    laid.containers[random.below(laid.containers.len().min(3))].clone(),
+                ),
             },
         })
         .collect()
@@ -148,7 +156,7 @@ struct Expected {
     uses: u64,
     exact: u64,
     by_kind: BTreeMap<LinkKind, u64>,
-    vias: Vec<Option<NodeId>>,
+    routes: Vec<Route>,
 }
 
 fn expected(laid: &Laid, level: &NodeId, uses: &[Use]) -> BTreeMap<(NodeId, NodeId), Expected> {
@@ -165,14 +173,28 @@ fn expected(laid: &Laid, level: &NodeId, uses: &[Use]) -> BTreeMap<(NodeId, Node
             uses: 0,
             exact: 0,
             by_kind: BTreeMap::new(),
-            vias: Vec::new(),
+            routes: Vec::new(),
         });
         entry.uses += 1;
         entry.exact += u64::from(one.known == Known::Exact);
         *entry.by_kind.entry(one.kind).or_insert(0) += 1;
-        entry.vias.push(one.via.clone());
+        entry.routes.push(one.route.clone());
     }
     all
+}
+
+/// The part a link passes through: the one every use that names a way
+/// names, where none came directly and at least one names a part.
+fn through(routes: &[Route]) -> Option<&NodeId> {
+    if routes.contains(&Route::Direct) {
+        return None;
+    }
+    let mut parts = routes.iter().filter_map(|route| match route {
+        Route::Through(part) => Some(part),
+        Route::Direct | Route::Unwritten => None,
+    });
+    let first = parts.next()?;
+    parts.all(|part| part == first).then_some(first)
 }
 
 #[test]
@@ -199,14 +221,9 @@ fn every_link_at_every_level_counts_the_uses_between_the_parts_under_its_two_end
                     &wanted.by_kind,
                     "seed {seed}, level {level}"
                 );
-                let shared = wanted.vias.first().cloned().flatten();
-                let through = match wanted.vias.iter().all(|via| *via == wanted.vias[0]) {
-                    true => shared,
-                    false => None,
-                };
                 assert_eq!(
                     link.through(),
-                    through.as_ref(),
+                    through(&wanted.routes),
                     "seed {seed}, level {level}"
                 );
                 links_seen += 1;

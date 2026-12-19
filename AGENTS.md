@@ -84,10 +84,13 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   hold refused rather than dropped, and finds the child of a part that holds another
   (`Tree::child_holding`). `link.rs` is how parts use one another: a `Use` at the finest parts an
   analysis named — what it does (calls, references, imports, implements), whether an analysis
-  resolved it or a named rule guessed it, and the namespace or file it was brought in through —
+  resolved it or a named rule guessed it, and its `Route`: written directly, written through a
+  namespace or file that is not where the part is — a re-export — or unwritten, as a method called
+  on a value names no path —
   rolled up by `Tree::links_at` to the links between the children of one part, each with its
   count, how many of its uses are exact, its count of each kind, and the part it passes through
-  only where every use behind it does; a use inside one child or outside the level is no link
+  where every use that names a way names that part and none came directly, an unwritten use saying
+  nothing either way; a use inside one child or outside the level is no link
   there, and a use naming a part the tree does not hold, or coming from a folder, is refused.
   `work.rs` is the type of work a commit did — feature, bug fix, performance, refactoring, tests,
   docs, upkeep, or unknown — read from its subject: the conventional type, after an emoji where
@@ -160,7 +163,7 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   `Type::method` among the methods of impl blocks of the type the path names, then of any type of
   that name, an inherent impl's before a trait's — each use joined to the one part it reaches, or
   counted unresolved or, where its likeliest path reaches more than one, ambiguous; a re-export
-  is not followed. `layout.rs` is `place`, the package and module a Rust file is read as from
+  is not followed, so a use it joins says nothing of its route. `layout.rs` is `place`, the package and module a Rust file is read as from
   its path alone, as Cargo lays a package out by default — the directory holding `src`, `tests`,
   `benches` or `examples` the package, the path below `src` the module, a test, bench, example
   or binary each a crate's root — with no `Cargo.toml` or `#[path]` read. `stored.rs` is what a

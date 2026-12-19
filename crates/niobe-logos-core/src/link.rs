@@ -48,9 +48,22 @@ pub struct Use {
     pub kind: LinkKind,
     /// How it is known.
     pub known: Known,
-    /// The namespace or file whose path the name was brought in through,
-    /// where it was: a re-export, or a module that gathers others.
-    pub via: Option<NodeId>,
+    /// The way the name came to where it is used.
+    pub route: Route,
+}
+
+/// The way a name came to where it is used.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Route {
+    /// Written with a path to where the part is, or brought in from there.
+    Direct,
+    /// Written with a path through this namespace or file, which is not
+    /// where the part is: a re-export, or a module that gathers others.
+    Through(NodeId),
+    /// No path names it, as a method called on a value names none; the use
+    /// says nothing of the way, so it neither makes a link pass through a
+    /// part nor keeps it from doing so.
+    Unwritten,
 }
 
 /// Every use from inside one part to inside another, as one level shows it.
@@ -61,7 +74,37 @@ pub struct Link {
     uses: u64,
     exact: u64,
     by_kind: BTreeMap<LinkKind, u64>,
-    through: Option<NodeId>,
+    way: Way,
+}
+
+/// The way the uses behind a link came, as far as they have been counted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Way {
+    /// None of them said.
+    Unsaid,
+    /// Every one that said came through this part.
+    Through(NodeId),
+    /// One came directly, or two came through different parts.
+    Mixed,
+}
+
+impl Way {
+    fn of(route: &Route) -> Self {
+        match route {
+            Route::Direct => Self::Mixed,
+            Route::Through(part) => Self::Through(part.clone()),
+            Route::Unwritten => Self::Unsaid,
+        }
+    }
+
+    fn and(self, route: &Route) -> Self {
+        match (self, Self::of(route)) {
+            (Self::Mixed, _) | (_, Self::Mixed) => Self::Mixed,
+            (Self::Unsaid, other) | (other, Self::Unsaid) => other,
+            (Self::Through(one), Self::Through(two)) if one == two => Self::Through(one),
+            (Self::Through(_), Self::Through(_)) => Self::Mixed,
+        }
+    }
 }
 
 impl Link {
@@ -102,11 +145,16 @@ impl Link {
         &self.by_kind
     }
 
-    /// The part every use behind the link was brought in through, where
-    /// they all share one; `None` where any came another way or directly.
+    /// The part the uses behind the link were brought in through, where
+    /// at least one says it was and every one that says how came through
+    /// it; `None` where any came directly or through another part, or none
+    /// says. A use with no path written ([`Route::Unwritten`]) says nothing.
     #[must_use]
     pub const fn through(&self) -> Option<&NodeId> {
-        self.through.as_ref()
+        match &self.way {
+            Way::Through(part) => Some(part),
+            Way::Unsaid | Way::Mixed => None,
+        }
     }
 }
 
@@ -167,8 +215,8 @@ impl Tree {
     fn check(&self, one: &Use) -> Result<(), LinkError> {
         let from = self.known(&one.from)?;
         self.known(&one.to)?;
-        if let Some(via) = &one.via {
-            self.known(via)?;
+        if let Route::Through(part) = &one.route {
+            self.known(part)?;
         }
         if from == NodeKind::Folder {
             return Err(LinkError::FromFolder(one.from.clone()));
@@ -193,7 +241,7 @@ impl Link {
             uses: 1,
             exact: u64::from(one.known == Known::Exact),
             by_kind: BTreeMap::from([(one.kind, 1)]),
-            through: one.via.clone(),
+            way: Way::of(&one.route),
         }
     }
 
@@ -206,15 +254,13 @@ impl Link {
         }
         let kind = self.by_kind.entry(one.kind).or_insert(0);
         *kind = kind.saturating_add(1);
-        if self.through != one.via {
-            self.through = None;
-        }
+        self.way = std::mem::replace(&mut self.way, Way::Mixed).and(&one.route);
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Known, Link, LinkError, LinkKind, Use};
+    use super::{Known, Link, LinkError, LinkKind, Route, Use};
     use crate::label::Label;
     use crate::node::{Node, NodeId, NodeKind, Tree};
     use crate::path::RepoPath;
@@ -276,12 +322,13 @@ mod tests {
     }
 
     fn exact(from: &NodeId, to: &NodeId, kind: LinkKind, via: Option<&NodeId>) -> Use {
+        let route = via.map_or(Route::Direct, |part| Route::Through(part.clone()));
         Use {
             from: from.clone(),
             to: to.clone(),
             kind,
             known: Known::Exact,
-            via: via.cloned(),
+            route,
         }
     }
 
@@ -372,6 +419,31 @@ mod tests {
         let links = repo
             .tree
             .links_at(&path(""), &one_direct)
+            .expect("in the tree");
+        assert_eq!(links[0].through(), None);
+    }
+
+    #[test]
+    fn a_use_with_no_path_written_neither_makes_a_link_pass_through_nor_keeps_it_from_it() {
+        let repo = repo();
+        let unwritten = Use {
+            route: Route::Unwritten,
+            ..exact(&repo.emit, &repo.facts, LinkKind::Calls, None)
+        };
+        let through = exact(
+            &repo.emit,
+            &repo.facts,
+            LinkKind::References,
+            Some(&repo.mir_mod),
+        );
+        let level = path("");
+        let mixed = [unwritten.clone(), through, unwritten.clone()];
+        let links = repo.tree.links_at(&level, &mixed).expect("in the tree");
+        assert_eq!(links[0].through(), Some(&repo.mir_mod));
+        assert_eq!(links[0].uses(), 3);
+        let links = repo
+            .tree
+            .links_at(&level, &[unwritten.clone(), unwritten])
             .expect("in the tree");
         assert_eq!(links[0].through(), None);
     }
