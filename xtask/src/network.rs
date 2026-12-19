@@ -97,6 +97,29 @@ pub(crate) const ALLOWED_CRATES: &[&str] = &[
     "toml_datetime",
     "serde_spanned",
     "winnow",
+    // The JSON an agent and Logos exchange: serde with its derive macros,
+    // built by `proc-macro2`, `quote`, `syn` and `unicode-ident` at compile
+    // time, and `serde_json` with `itoa` and `zmij` writing its integers and
+    // floats. Their build scripts ask `rustc` its version and run nothing
+    // else; each reads and writes values in memory.
+    "serde",
+    "serde_core",
+    "serde_derive",
+    "serde_json",
+    "itoa",
+    "zmij",
+    // `serde_json`'s `preserve_order`: an object keeps its keys in the order
+    // they were read, so a `.mcp.json` `logos init` adds itself to is
+    // written back as the operator laid it out. `indexmap` over `hashbrown`,
+    // `equivalent` and `foldhash`; none has a build script.
+    "indexmap",
+    "hashbrown",
+    "equivalent",
+    "foldhash",
+    "proc-macro2",
+    "quote",
+    "syn",
+    "unicode-ident",
 ];
 
 /// The crates in `tree`, the output of `cargo tree --prefix none --format
@@ -409,12 +432,12 @@ niobe-logos-core v0.12.0 (/repo/crates/niobe-logos-core)
     #[test]
     fn a_crate_nobody_allowed_is_named_and_the_workspaces_own_are_not() {
         let tree = "niobe-logos-cli v0.12.0 (/repo/crates/niobe-logos-cli)
-serde v1.0.228
+crossterm v0.29.0
 minreq v2.12.0
 ";
         assert_eq!(
             unlisted_crates_in(tree, &["/repo/crates/niobe-logos-cli"]),
-            ["minreq", "serde"]
+            ["crossterm", "minreq"]
         );
     }
 

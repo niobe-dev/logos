@@ -40,6 +40,7 @@ const ALLOWED_WORKSPACE_DEPS: &[(&str, &[&str])] = &[
             "niobe-logos-index",
             "niobe-logos-scip",
             "niobe-logos-records",
+            "niobe-logos-proto",
         ],
     ),
     ("niobe-logos-syntax", &["niobe-logos-core"]),
@@ -47,6 +48,9 @@ const ALLOWED_WORKSPACE_DEPS: &[(&str, &[&str])] = &[
     ("niobe-logos-index", &["niobe-logos-core"]),
     ("niobe-logos-scip", &["niobe-logos-core"]),
     ("niobe-logos-records", &["niobe-logos-core"]),
+    // The JSON an agent and Logos exchange names nothing of the code graph:
+    // every field is text, a count or a flag, so it depends on no crate.
+    ("niobe-logos-proto", &[]),
 ];
 
 fn main() -> ExitCode {

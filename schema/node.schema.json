@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/niobe-dev/logos/schema/node.schema.json",
+  "title": "node",
+  "description": "A part of the code to read: what it holds, what it uses and is used by, and the decisions on it.",
+  "type": "object",
+  "properties": {
+    "part": {
+      "type": "string",
+      "description": "A symbol or a path from the repository root; the root if left out."
+    },
+    "budget": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Most tokens the answer may take (default 2000, 200 to 20000)."
+    }
+  },
+  "additionalProperties": false
+}

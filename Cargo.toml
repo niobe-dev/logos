@@ -11,6 +11,7 @@ members = [
     "crates/niobe-logos-index",
     "crates/niobe-logos-scip",
     "crates/niobe-logos-records",
+    "crates/niobe-logos-proto",
     "xtask",
 ]
 
@@ -29,7 +30,13 @@ niobe-logos-repo = { path = "crates/niobe-logos-repo", version = "0.1.0" }
 niobe-logos-index = { path = "crates/niobe-logos-index", version = "0.1.0" }
 niobe-logos-scip = { path = "crates/niobe-logos-scip", version = "0.1.0" }
 niobe-logos-records = { path = "crates/niobe-logos-records", version = "0.1.0" }
+niobe-logos-proto = { path = "crates/niobe-logos-proto", version = "0.1.0" }
 tree-sitter = "0.27"
+# The JSON an agent and Logos exchange: shapes derived in `niobe-logos-proto`,
+# and an object's keys kept in the order they were read, so a settings file
+# `logos init` adds to is written back as it was laid out.
+serde = { version = "1", default-features = false, features = ["derive", "std"] }
+serde_json = { version = "1", default-features = false, features = ["std", "preserve_order"] }
 # `fs` for `openat` and `fstatat` with no link followed, which std lacks;
 # `process` to end the process group git is started in. Its `net` feature
 # stays off, and `cargo xtask layering` refuses it.

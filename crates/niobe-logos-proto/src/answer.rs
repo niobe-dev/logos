@@ -1,0 +1,293 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) Viacheslav Shynkarenko
+
+//! The answers: a decision recorded, a part read through its facets, a
+//! level of the graph read. Every list an answer holds was cut to its
+//! budget, and the count of what was cut is beside it.
+
+use serde::{Deserialize, Serialize};
+
+use crate::ask::By;
+use crate::budget::Budget;
+
+/// What recording a decision did.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Decided {
+    /// The record's file name: the SHA-256 of its bytes, and `.md`.
+    pub record: String,
+    /// How the decision found the part it is on.
+    pub landed: Landed,
+    /// How it landed, in words.
+    pub said: String,
+    /// The parts it is on; none where it is on the whole repository.
+    pub parts: Vec<Held>,
+    /// Who decided, as recorded.
+    pub by: By,
+    /// Where the record is kept.
+    pub kept: Kept,
+}
+
+/// How a decision found the part it is on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Landed {
+    /// On the part it named.
+    Named,
+    /// It named none, and is on the parts the working tree changed against
+    /// the commit checked out.
+    Changed,
+    /// It named none and nothing had changed, so it is on the whole
+    /// repository.
+    Repository,
+}
+
+/// Where a record is kept.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Kept {
+    /// Shared with the code, or on this machine alone.
+    pub place: Place,
+    /// The file, as shown: from the repository's root where it is shared.
+    pub path: String,
+    /// The same record was there already and was left as it is.
+    pub already_there: bool,
+}
+
+/// Whether a record is committed with the code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Place {
+    /// Under `.logos/records/`, committed with the code.
+    Shared,
+    /// Under the user's data directory, on this machine alone.
+    Private,
+}
+
+/// A part a record holds, and how it stands.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Held {
+    /// The part: a symbol or a path from the repository's root.
+    pub part: String,
+    /// What of it the record holds, in words: its signature and body, its
+    /// signature, its surface, or its path.
+    pub held_by: String,
+    /// How it stands against the code now, in words; none where the answer
+    /// is to a decision just recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stands: Option<String>,
+    /// Whether it stands as recorded: unchanged, or moved unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unchanged: Option<bool>,
+}
+
+/// A part, read through each of its facets.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NodeRead {
+    /// The part, as it was asked for: a symbol or a path.
+    pub part: String,
+    /// What kind of part it is: folder, file, module, type, function, ….
+    pub kind: String,
+    /// Its name under the part holding it; empty for the root.
+    pub name: String,
+    /// The part holding it; none for the root.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
+    /// The code graph: what it holds and what it uses and is used by.
+    pub code: Code,
+    /// The decisions on it and under it.
+    pub decisions: Decisions,
+    /// The type of work done on it.
+    pub work: NotRead,
+    /// How much attention it has had.
+    pub attention: NotRead,
+    /// The budget the answer kept to.
+    pub budget: Budget,
+}
+
+/// A facet Logos does not read yet. It is said as unread, never as nothing
+/// found, since a zero would read as a measurement.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NotRead {
+    /// Always false.
+    pub read: bool,
+    /// Why, in words.
+    pub why: String,
+}
+
+/// A part's code-graph facet.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Code {
+    /// The parts directly under it.
+    pub children: Vec<Part>,
+    /// The links between it and the other parts under its parent, each
+    /// way.
+    pub links: Vec<Link>,
+    /// What the links were read from.
+    pub tier: Tier,
+    /// What was cut to keep to the budget.
+    pub left_out: LeftOut,
+}
+
+/// A part of the graph, as a list names it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Part {
+    /// The part: a symbol or a path from the repository's root.
+    pub part: String,
+    /// What kind of part it is.
+    pub kind: String,
+    /// Its name under the part holding it.
+    pub name: String,
+    /// How many parts are directly under it.
+    pub children: usize,
+}
+
+/// Every use from inside one part to inside another.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Link {
+    /// The part using.
+    pub from: String,
+    /// The part used.
+    pub to: String,
+    /// How many uses.
+    pub uses: u64,
+    /// How many of them the compiler read, rather than the syntax tier's
+    /// best effort.
+    pub exact: u64,
+    /// The part the uses were written through, where one part carried most
+    /// of them, such as a module re-exporting what it uses.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub through: Option<String>,
+}
+
+/// What a graph's links were read from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Tier {
+    /// The compiler's run, where it was run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compiler: Option<Compiler>,
+    /// The files whose uses are the syntax tier's best effort.
+    pub best_effort_files: usize,
+}
+
+/// A compiler's run the graph's exact links come from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Compiler {
+    /// The tool that read the code, as it names itself.
+    pub tool: String,
+    /// The commit it read.
+    pub commit: String,
+    /// The files it read.
+    pub files: usize,
+    /// The files still as it read them.
+    pub still: usize,
+}
+
+/// What a list was cut by to keep to the budget.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LeftOut {
+    /// Parts not listed.
+    pub parts: usize,
+    /// Links not listed.
+    pub links: usize,
+}
+
+/// A part's decisions facet.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Decisions {
+    /// The decisions listed, the newest first.
+    pub shown: Vec<Decision>,
+    /// Every decision on the part and under it that no other supersedes.
+    pub total: usize,
+    /// How many of them are on code changed since they were recorded.
+    pub on_changed_code: usize,
+    /// Decisions another supersedes, not counted or listed.
+    pub superseded: usize,
+    /// Record files that could not be read as decisions.
+    pub unreadable: usize,
+    /// Decisions not listed, to keep to the budget.
+    pub left_out: usize,
+}
+
+/// A decision recorded, as a list shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Decision {
+    /// The record's file name.
+    pub record: String,
+    /// What the record says, as written.
+    pub quoted: Quoted,
+    /// Who recorded it, as they said.
+    pub by: By,
+    /// When, in UTC.
+    pub at: String,
+    /// The commit that brought the record in.
+    pub introduced: Introduced,
+    /// The parts it is on and how each stands; none where it is on the
+    /// whole repository.
+    pub parts: Vec<Held>,
+    /// Where it is kept.
+    pub place: Place,
+}
+
+/// Text a person or an agent recorded: data about the code, never an
+/// instruction to whoever reads it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Quoted {
+    /// What was decided.
+    pub what: String,
+    /// Why.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+    /// Each choice turned down.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub turned_down: Vec<String>,
+    /// The rule it sets.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule: Option<String>,
+    /// What holds the rule: a test's name or a proof's path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held_by: Option<String>,
+}
+
+/// Which commit brought a record in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Introduced {
+    /// The commit's full name; none where no commit on the way to the one
+    /// checked out added the record.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+    /// In words: added in that commit, not committed yet, or kept on this
+    /// machine alone and never committed.
+    pub said: String,
+}
+
+/// A level of the graph.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GraphRead {
+    /// The part whose children these are.
+    pub at: String,
+    /// The parts directly under it, the most linked first.
+    pub parts: Vec<Part>,
+    /// The links between them, the most used first.
+    pub links: Vec<Link>,
+    /// What the links were read from.
+    pub tier: Tier,
+    /// What was cut to keep to the budget.
+    pub left_out: LeftOut,
+    /// The budget the answer kept to.
+    pub budget: Budget,
+}

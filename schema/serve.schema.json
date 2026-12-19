@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/niobe-dev/logos/schema/serve.schema.json",
+  "title": "logos serve request",
+  "description": "One line `logos serve` reads: a JSON-RPC 2.0 request, at most 1 MiB. It answers each on a line of its own, its result one of answers.schema.json's.",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "jsonrpc": { "const": "2.0" },
+        "id": { "$ref": "#/$defs/id" },
+        "method": { "const": "decide" },
+        "params": { "$ref": "#/$defs/decide" }
+      },
+      "required": ["jsonrpc", "id", "method", "params"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "jsonrpc": { "const": "2.0" },
+        "id": { "$ref": "#/$defs/id" },
+        "method": { "const": "node" },
+        "params": { "$ref": "#/$defs/read" }
+      },
+      "required": ["jsonrpc", "id", "method"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "jsonrpc": { "const": "2.0" },
+        "id": { "$ref": "#/$defs/id" },
+        "method": { "const": "graph" },
+        "params": { "$ref": "#/$defs/level" }
+      },
+      "required": ["jsonrpc", "id", "method"],
+      "additionalProperties": false
+    }
+  ],
+  "$defs": {
+    "id": { "type": ["string", "integer"] },
+    "decide": {
+      "description": "decide.schema.json's arguments, and who decided.",
+      "type": "object",
+      "properties": {
+        "what": { "type": "string", "minLength": 1 },
+        "why": { "type": "string" },
+        "turned_down": { "type": "array", "items": { "type": "string" } },
+        "about": { "type": "string" },
+        "rule": { "type": "string" },
+        "test": { "type": "string" },
+        "proof": { "type": "string" },
+        "supersedes": { "type": "string" },
+        "private": { "type": "boolean" },
+        "by": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": { "kind": { "const": "person" } },
+              "required": ["kind"],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": { "const": "agent" },
+                "model": { "type": "string" },
+                "session": { "type": "string" }
+              },
+              "required": ["kind"],
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "required": ["what"],
+      "additionalProperties": false
+    },
+    "read": {
+      "type": "object",
+      "properties": {
+        "part": { "type": "string" },
+        "budget": { "type": "integer", "minimum": 0 }
+      },
+      "additionalProperties": false
+    },
+    "level": {
+      "type": "object",
+      "properties": {
+        "at": { "type": "string" },
+        "budget": { "type": "integer", "minimum": 0 }
+      },
+      "additionalProperties": false
+    }
+  }
+}

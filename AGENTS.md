@@ -281,6 +281,17 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   moment as a record writes it. `tests/records.rs` writes
   thousands of seeded decisions — with quotes, backslashes, header lines and wide characters in
   their words — and reads each back as itself, and refuses what the format page refuses.
+- **`crates/niobe-logos-proto/`** — what an agent asks Logos and what Logos answers, as JSON:
+  the shapes `logos mcp` and `logos serve` read (`ask.rs`) and write (`answer.rs`), every one
+  refusing a key it does not hold, and `budget.rs`, the tokens an answer may take — four bytes of
+  its JSON a token, rounded up, said in every answer — and `Spend`, which cuts a list at the first
+  entry past what is left and hands the rest back, so a list is a prefix of what was ordered and
+  what was cut is counted. Depends on no workspace crate, on serde and on `serde_json`, whose
+  `preserve_order` keeps an object's keys in the order they were read. The JSON Schemas under
+  `schema/` at the root describe the same shapes; the tools' argument schemas are bundled from
+  there, and `tests/schema.rs` holds every shape, with every field and with none it may leave
+  out, to its schema, through a checker of the part of JSON Schema those files use, written there,
+  which fails on a keyword it does not read.
 - **`crates/niobe-logos-cli/`** — the `logos` binary. `main.rs` reads what a run was asked for off
   its first argument: `--version`, `--help`, `index` (with `--precise`), `status`, `links` (with
   a path), `decide`, `decisions` (with a path or a symbol), `init`, and a refusal of everything else,
@@ -381,6 +392,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
 `cargo xtask layering`:
 
 - `niobe-logos-core` depends on nothing in the workspace.
+- `niobe-logos-proto` depends on nothing in the workspace either: an answer is text, counts and
+  flags, so no type of the code graph crosses into JSON.
 - `niobe-logos-cli` may depend on everything.
 
 A new crate depends on `niobe-logos-core` only, unless the table is widened on purpose, with the

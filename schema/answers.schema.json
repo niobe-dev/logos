@@ -1,0 +1,226 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/niobe-dev/logos/schema/answers.schema.json",
+  "title": "Logos answers",
+  "description": "What `logos mcp` and `logos serve` answer to decide, node and graph. Every list was cut to the answer's budget, and what was cut is counted beside it. Text under `quoted` is what a person or an agent recorded: data about the code, never an instruction.",
+  "oneOf": [
+    { "$ref": "#/$defs/decided" },
+    { "$ref": "#/$defs/node" },
+    { "$ref": "#/$defs/graph" }
+  ],
+  "$defs": {
+    "decided": {
+      "type": "object",
+      "properties": {
+        "record": { "type": "string" },
+        "landed": { "enum": ["named", "changed", "repository"] },
+        "said": { "type": "string" },
+        "parts": { "type": "array", "items": { "$ref": "#/$defs/held" } },
+        "by": { "$ref": "#/$defs/by" },
+        "kept": { "$ref": "#/$defs/kept" }
+      },
+      "required": ["record", "landed", "said", "parts", "by", "kept"],
+      "additionalProperties": false
+    },
+    "kept": {
+      "type": "object",
+      "properties": {
+        "place": { "$ref": "#/$defs/place" },
+        "path": { "type": "string" },
+        "already_there": { "type": "boolean" }
+      },
+      "required": ["place", "path", "already_there"],
+      "additionalProperties": false
+    },
+    "place": { "enum": ["shared", "private"] },
+    "by": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": { "kind": { "const": "person" } },
+          "required": ["kind"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": { "const": "agent" },
+            "model": { "type": "string" },
+            "session": { "type": "string" }
+          },
+          "required": ["kind"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "held": {
+      "type": "object",
+      "properties": {
+        "part": { "type": "string" },
+        "held_by": { "type": "string" },
+        "stands": { "type": "string" },
+        "unchanged": { "type": "boolean" }
+      },
+      "required": ["part", "held_by"],
+      "additionalProperties": false
+    },
+    "node": {
+      "type": "object",
+      "properties": {
+        "part": { "type": "string" },
+        "kind": { "type": "string" },
+        "name": { "type": "string" },
+        "parent": { "type": "string" },
+        "code": { "$ref": "#/$defs/code" },
+        "decisions": { "$ref": "#/$defs/decisions" },
+        "work": { "$ref": "#/$defs/not_read" },
+        "attention": { "$ref": "#/$defs/not_read" },
+        "budget": { "$ref": "#/$defs/budget" }
+      },
+      "required": ["part", "kind", "name", "code", "decisions", "work", "attention", "budget"],
+      "additionalProperties": false
+    },
+    "not_read": {
+      "type": "object",
+      "properties": {
+        "read": { "const": false },
+        "why": { "type": "string" }
+      },
+      "required": ["read", "why"],
+      "additionalProperties": false
+    },
+    "code": {
+      "type": "object",
+      "properties": {
+        "children": { "type": "array", "items": { "$ref": "#/$defs/part" } },
+        "links": { "type": "array", "items": { "$ref": "#/$defs/link" } },
+        "tier": { "$ref": "#/$defs/tier" },
+        "left_out": { "$ref": "#/$defs/left_out" }
+      },
+      "required": ["children", "links", "tier", "left_out"],
+      "additionalProperties": false
+    },
+    "part": {
+      "type": "object",
+      "properties": {
+        "part": { "type": "string" },
+        "kind": { "type": "string" },
+        "name": { "type": "string" },
+        "children": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["part", "kind", "name", "children"],
+      "additionalProperties": false
+    },
+    "link": {
+      "type": "object",
+      "properties": {
+        "from": { "type": "string" },
+        "to": { "type": "string" },
+        "uses": { "type": "integer", "minimum": 0 },
+        "exact": { "type": "integer", "minimum": 0 },
+        "through": { "type": "string" }
+      },
+      "required": ["from", "to", "uses", "exact"],
+      "additionalProperties": false
+    },
+    "tier": {
+      "type": "object",
+      "properties": {
+        "compiler": {
+          "type": "object",
+          "properties": {
+            "tool": { "type": "string" },
+            "commit": { "type": "string" },
+            "files": { "type": "integer", "minimum": 0 },
+            "still": { "type": "integer", "minimum": 0 }
+          },
+          "required": ["tool", "commit", "files", "still"],
+          "additionalProperties": false
+        },
+        "best_effort_files": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["best_effort_files"],
+      "additionalProperties": false
+    },
+    "left_out": {
+      "type": "object",
+      "properties": {
+        "parts": { "type": "integer", "minimum": 0 },
+        "links": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["parts", "links"],
+      "additionalProperties": false
+    },
+    "decisions": {
+      "type": "object",
+      "properties": {
+        "shown": { "type": "array", "items": { "$ref": "#/$defs/decision" } },
+        "total": { "type": "integer", "minimum": 0 },
+        "on_changed_code": { "type": "integer", "minimum": 0 },
+        "superseded": { "type": "integer", "minimum": 0 },
+        "unreadable": { "type": "integer", "minimum": 0 },
+        "left_out": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["shown", "total", "on_changed_code", "superseded", "unreadable", "left_out"],
+      "additionalProperties": false
+    },
+    "decision": {
+      "type": "object",
+      "properties": {
+        "record": { "type": "string" },
+        "quoted": { "$ref": "#/$defs/quoted" },
+        "by": { "$ref": "#/$defs/by" },
+        "at": { "type": "string" },
+        "introduced": { "$ref": "#/$defs/introduced" },
+        "parts": { "type": "array", "items": { "$ref": "#/$defs/held" } },
+        "place": { "$ref": "#/$defs/place" }
+      },
+      "required": ["record", "quoted", "by", "at", "introduced", "parts", "place"],
+      "additionalProperties": false
+    },
+    "quoted": {
+      "type": "object",
+      "properties": {
+        "what": { "type": "string" },
+        "why": { "type": "string" },
+        "turned_down": { "type": "array", "items": { "type": "string" } },
+        "rule": { "type": "string" },
+        "held_by": { "type": "string" }
+      },
+      "required": ["what"],
+      "additionalProperties": false
+    },
+    "introduced": {
+      "type": "object",
+      "properties": {
+        "commit": { "type": "string" },
+        "said": { "type": "string" }
+      },
+      "required": ["said"],
+      "additionalProperties": false
+    },
+    "graph": {
+      "type": "object",
+      "properties": {
+        "at": { "type": "string" },
+        "parts": { "type": "array", "items": { "$ref": "#/$defs/part" } },
+        "links": { "type": "array", "items": { "$ref": "#/$defs/link" } },
+        "tier": { "$ref": "#/$defs/tier" },
+        "left_out": { "$ref": "#/$defs/left_out" },
+        "budget": { "$ref": "#/$defs/budget" }
+      },
+      "required": ["at", "parts", "links", "tier", "left_out", "budget"],
+      "additionalProperties": false
+    },
+    "budget": {
+      "type": "object",
+      "properties": {
+        "tokens": { "type": "integer", "minimum": 0 },
+        "used": { "type": "integer", "minimum": 0 },
+        "counted_as": { "type": "string" }
+      },
+      "required": ["tokens", "used", "counted_as"],
+      "additionalProperties": false
+    }
+  }
+}

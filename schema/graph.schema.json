@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/niobe-dev/logos/schema/graph.schema.json",
+  "title": "graph",
+  "description": "One level of the code graph: the parts directly under a part and the links between them.",
+  "type": "object",
+  "properties": {
+    "at": {
+      "type": "string",
+      "description": "A symbol or a path from the repository root; the root if left out."
+    },
+    "budget": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Most tokens the answer may take (default 2000, 200 to 20000)."
+    }
+  },
+  "additionalProperties": false
+}
