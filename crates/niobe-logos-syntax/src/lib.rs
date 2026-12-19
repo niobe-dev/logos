@@ -18,8 +18,17 @@
 //! namespace holding its impl block, a trait's own method declarations under
 //! the trait. Items inside a function's body, constants, statics, macros and
 //! associated items are no part: their lines belong to the part around them.
+//!
+//! A file's uses of names — what its `use` declarations import, the
+//! functions it calls by a name or a path and the types it names — are read
+//! with the paths each may stand for, worked out from the file's imports and
+//! scope; [`resolve`] joins them across a set of files to the parts they
+//! reach. Every use it joins is best effort, labelled with the rule that
+//! joined it, until a compiler's answer replaces it.
 
 mod grammar;
+mod reference;
+mod resolve;
 mod rust;
 mod tokens;
 
@@ -29,6 +38,8 @@ use std::ops::Range;
 use niobe_logos_core::symbol::SymbolError;
 use niobe_logos_core::{NodeKind, Sha256, Symbol};
 
+pub use reference::{Candidate, Path, Reference, Root, Rule};
+pub use resolve::{ReadFile, Resolution, Resolved, resolve};
 pub use rust::read_rust;
 
 /// The largest file read, in bytes. A source file past it is generated or
@@ -142,13 +153,34 @@ impl Item {
 /// Every part read from one file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileItems {
+    package: String,
+    module: Vec<String>,
     items: Vec<Item>,
+    references: Vec<Reference>,
     surface: Sha256,
     duplicates: Vec<Symbol>,
     unnamed: usize,
 }
 
 impl FileItems {
+    /// The package the file was read as part of.
+    #[must_use]
+    pub fn package(&self) -> &str {
+        &self.package
+    }
+
+    /// The module the file is, from the crate's root; empty for the root.
+    #[must_use]
+    pub fn module(&self) -> &[String] {
+        &self.module
+    }
+
+    /// The uses of names the file makes, in the order they are written.
+    #[must_use]
+    pub fn references(&self) -> &[Reference] {
+        &self.references
+    }
+
     /// The parts, in the order they start in the file.
     #[must_use]
     pub fn items(&self) -> &[Item] {

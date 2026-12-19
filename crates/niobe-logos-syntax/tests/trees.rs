@@ -12,7 +12,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use niobe_logos_syntax::{FileItems, read_rust};
+use niobe_logos_core::RepoPath;
+use niobe_logos_syntax::{FileItems, ReadFile, Resolution, read_rust, resolve};
 
 /// What the random sources are written from: the tokens the reader acts
 /// on, the brackets and quotes that open what it must close, and
@@ -111,6 +112,38 @@ fn assert_well_formed(source: &str, items: &FileItems, origin: &str) {
             .unwrap_or_else(|| panic!("{origin}: something holds {}", item.symbol()));
         assert!(narrowest.span().holds(span.first_line(), span.last_line()));
     }
+    let lines = source.lines().count().max(1);
+    let mut last_line = 0;
+    for reference in items.references() {
+        assert!(
+            reference.line() >= last_line,
+            "{origin}: uses in file order"
+        );
+        last_line = reference.line();
+        assert!(
+            (1..=lines).contains(&reference.line()),
+            "{origin}: a use on line {} of {lines}",
+            reference.line()
+        );
+        if let Some(from) = reference.from() {
+            assert!(
+                items.items().iter().any(|item| item.symbol() == from),
+                "{origin}: a use from {from}, which is read"
+            );
+        }
+        assert!(
+            reference.candidates().len() <= 8,
+            "{origin}: candidates bounded"
+        );
+    }
+}
+
+fn assert_every_use_counted_once(resolution: &Resolution, uses: usize, origin: &str) {
+    assert_eq!(
+        resolution.resolved().len() + resolution.unresolved() + resolution.ambiguous(),
+        uses,
+        "{origin}: each use resolved, unresolved or ambiguous, once"
+    );
 }
 
 #[test]
@@ -123,6 +156,12 @@ fn thousands_of_random_sources_read_without_a_panic_into_well_formed_parts() {
         let items = read_rust(&source, "random", &["m"])
             .unwrap_or_else(|error| panic!("{origin}: a small source reads: {error}"));
         assert_well_formed(&source, &items, &origin);
+        let path = RepoPath::new("src/random.rs").expect("a test path");
+        let resolution = resolve(&[ReadFile {
+            path: &path,
+            items: &items,
+        }]);
+        assert_every_use_counted_once(&resolution, items.references().len(), &origin);
         parts += items.items().len();
         nested += items
             .items()
@@ -183,12 +222,29 @@ struct Tally {
     duplicates: Vec<String>,
     unnamed: usize,
     refused: Vec<String>,
+    resolution: Resolution,
+}
+
+/// The package a file is in, by the directory under `crates/` that holds
+/// it, as both this repository and Niobe's lay their crates out.
+fn package_of(relative: &Path) -> String {
+    let parts: Vec<String> = relative
+        .iter()
+        .map(|part| part.to_string_lossy().into_owned())
+        .collect();
+    parts
+        .iter()
+        .position(|part| part == "crates")
+        .and_then(|at| parts.get(at + 1))
+        .cloned()
+        .unwrap_or_else(|| "tree".to_owned())
 }
 
 fn read_tree(root: &Path) -> Tally {
     let mut files = Vec::new();
     rust_files(root, &mut files);
     let mut tally = Tally::default();
+    let mut read = Vec::new();
     for file in files {
         let Ok(source) = fs::read_to_string(&file) else {
             continue;
@@ -201,7 +257,7 @@ fn read_tree(root: &Path) -> Tally {
         let module = in_src.as_deref().map(module_of).unwrap_or_default();
         let module: Vec<&str> = module.iter().map(String::as_str).collect();
         let origin = relative.display().to_string();
-        match read_rust(&source, "tree", &module) {
+        match read_rust(&source, &package_of(relative), &module) {
             Ok(items) => {
                 assert_well_formed(&source, &items, &origin);
                 tally.files += 1;
@@ -213,10 +269,20 @@ fn read_tree(root: &Path) -> Tally {
                         .iter()
                         .map(|symbol| format!("{origin}: {symbol}")),
                 );
+                if let Ok(path) = RepoPath::new(&relative.to_string_lossy()) {
+                    read.push((path, items));
+                }
             }
             Err(error) => tally.refused.push(format!("{origin}: {error}")),
         }
     }
+    let files: Vec<ReadFile<'_>> = read
+        .iter()
+        .map(|(path, items)| ReadFile { path, items })
+        .collect();
+    tally.resolution = resolve(&files);
+    let uses = read.iter().map(|(_, items)| items.references().len()).sum();
+    assert_every_use_counted_once(&tally.resolution, uses, &root.display().to_string());
     tally
 }
 
@@ -230,6 +296,14 @@ fn every_rust_file_of_this_repository_reads_into_well_formed_parts() {
     );
     assert!(tally.refused.is_empty(), "{:?}", tally.refused);
     assert_eq!(tally.unnamed, 0, "{tally:?}");
+    let crossing = tally.resolution.resolved().iter().any(|resolved| {
+        resolved
+            .path()
+            .as_str()
+            .starts_with("crates/niobe-logos-syntax/")
+            && format!("{:?}", resolved.used().to).contains("niobe-logos-core")
+    });
+    assert!(crossing, "a use in one crate reaches a part of another");
 }
 
 #[test]
@@ -248,6 +322,12 @@ fn every_rust_file_of_the_tree_logos_read_dir_names_reads() {
         tally.unnamed,
         tally.duplicates.len(),
         tally.refused.len()
+    );
+    eprintln!(
+        "{} uses resolved, {} unresolved, {} ambiguous",
+        tally.resolution.resolved().len(),
+        tally.resolution.unresolved(),
+        tally.resolution.ambiguous()
     );
     for line in tally.duplicates.iter().chain(&tally.refused) {
         eprintln!("  {line}");

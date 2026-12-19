@@ -1,0 +1,165 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) Viacheslav Shynkarenko
+
+//! A use of a name, read from the text alone, and the paths it may name.
+
+use niobe_logos_core::link::LinkKind;
+use niobe_logos_core::{Label, Symbol};
+
+/// One use of a name a file makes, with the paths it may name in the order
+/// they are tried. A path is worked out from the file's imports and scope,
+/// never from a compiler, so the part it reaches is a guess.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reference {
+    pub(crate) from: Option<Symbol>,
+    pub(crate) kind: LinkKind,
+    pub(crate) line: usize,
+    pub(crate) candidates: Vec<Candidate>,
+}
+
+impl Reference {
+    /// The part the use is in; `None` where it is in no part of the file.
+    #[must_use]
+    pub const fn from(&self) -> Option<&Symbol> {
+        self.from.as_ref()
+    }
+
+    /// What the use does: calls, references or imports the name.
+    #[must_use]
+    pub const fn kind(&self) -> LinkKind {
+        self.kind
+    }
+
+    /// The line the use is on, counted from 1.
+    #[must_use]
+    pub const fn line(&self) -> usize {
+        self.line
+    }
+
+    /// The paths the name may stand for, the likeliest first.
+    #[must_use]
+    pub fn candidates(&self) -> &[Candidate] {
+        &self.candidates
+    }
+}
+
+/// A path a name may stand for, and the rule that gave it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Candidate {
+    pub(crate) path: Path,
+    pub(crate) rule: Rule,
+}
+
+impl Candidate {
+    /// The path from a crate's root.
+    #[must_use]
+    pub const fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// The rule the path was worked out by.
+    #[must_use]
+    pub const fn rule(&self) -> Rule {
+        self.rule
+    }
+}
+
+/// A path from the root of a crate: this one, or another by the name its
+/// library is written with in a path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Path {
+    pub(crate) root: Root,
+    pub(crate) segments: Vec<String>,
+}
+
+impl Path {
+    /// The crate the path starts at.
+    #[must_use]
+    pub const fn root(&self) -> &Root {
+        &self.root
+    }
+
+    /// The names from that crate's root down, the crate itself left out.
+    #[must_use]
+    pub fn segments(&self) -> &[String] {
+        &self.segments
+    }
+}
+
+/// The crate a path starts at.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Root {
+    /// The crate the file is in.
+    This,
+    /// Another crate, by the name a path writes it with.
+    Other(String),
+}
+
+/// The rule a path was worked out by from the text, which is what a guessed
+/// use is labelled with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Rule {
+    /// What a `use` declaration names.
+    UseDeclaration,
+    /// A name a `use` declaration brought into scope.
+    ImportedName,
+    /// A name found in a module a glob `use` brings in.
+    GlobImport,
+    /// A name declared in the module the use is in.
+    SameModule,
+    /// A path written from `crate::`, `self::` or `super::`.
+    CratePath,
+    /// A path whose first name is another crate's.
+    OtherCrate,
+    /// `Type::method` reaching the method of an impl block of a type of
+    /// that name, an inherent one before a trait's, as Rust's lookup does.
+    TypeAndMethod,
+}
+
+impl Rule {
+    /// Every rule, for a test to hold each label to [`Label::new`].
+    pub const ALL: [Self; 7] = [
+        Self::UseDeclaration,
+        Self::ImportedName,
+        Self::GlobImport,
+        Self::SameModule,
+        Self::CratePath,
+        Self::OtherCrate,
+        Self::TypeAndMethod,
+    ];
+
+    /// The words the rule is shown by.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::UseDeclaration => "use-declaration",
+            Self::ImportedName => "imported-name",
+            Self::GlobImport => "glob-import",
+            Self::SameModule => "same-module",
+            Self::CratePath => "crate-path",
+            Self::OtherCrate => "other-crate",
+            Self::TypeAndMethod => "type-and-method",
+        }
+    }
+
+    /// The rule's name as a label, which every rule's name is.
+    #[must_use]
+    pub fn label(self) -> Option<Label> {
+        Label::new(self.name()).ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_rules_name_is_a_label() {
+        for rule in Rule::ALL {
+            assert_eq!(
+                rule.label().map(|label| label.as_str().to_owned()),
+                Some(rule.name().to_owned())
+            );
+        }
+    }
+}

@@ -142,9 +142,25 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   blocks' methods among them, function bodies and constants' values left out, and each module
   in it by its own surface. `tests/fixture.rs` reads the crate under `tests/fixtures/shapes/`
   against the tables its README works out by hand from the source, in rust-analyzer's shape;
-  `tests/read.rs` holds the naming and hashing rules on small sources; `tests/trees.rs` reads
-  thousands of seeded random sources and every Rust file of this repository, and, ignored, the
-  tree `LOGOS_READ_DIR` names, printing what it came to.
+  `rust/uses.rs` reads a Rust file's uses — what each `use` imports, each function called by a
+  name or a path, each type named, never a method called on a value or what a macro's arguments
+  name — each from the part it is written in, with at most eight paths it may stand for, worked
+  out from the imports and items in scope: a module's own, and a function body's before its
+  module's, a name declared in a body standing for no part; a glob's paths worked out once per
+  scope, an import followed through four more at most and sixteen scopes looked through at most,
+  so no file makes a use cost more. `reference.rs` is that use, its paths and the `Rule` that gave
+  each, which a joined use is labelled with. `resolve.rs` joins the uses of a set of files to the
+  parts they reach by name — a call among functions, a type among types and modules, an import
+  among both, a path opening with another crate's library name in that package, and
+  `Type::method` among the methods of impl blocks of the type the path names, then of any type of
+  that name, an inherent impl's before a trait's — each use joined to the one part it reaches, or
+  counted unresolved or, where its likeliest path reaches more than one, ambiguous; a re-export
+  is not followed. `tests/read.rs` holds the naming and hashing rules on small sources and
+  `tests/uses.rs` the rules uses are joined by; `tests/fixture.rs` holds the fixture's uses to its
+  README's table of them, worked out by hand and checked against rust-analyzer's index;
+  `tests/trees.rs` reads thousands of seeded random sources and every Rust file of this
+  repository, a use in one crate reaching a part of another among them, and, ignored, the tree
+  `LOGOS_READ_DIR` names, printing what it came to.
 - **`crates/niobe-logos-cli/`** — the `logos` binary. `main.rs` reads what a run was asked for off
   its first argument: `--version`, `--help`, and a refusal of everything else, an unknown argument
   shown escaped, since a terminal acts on what it is sent. `tests/cli.rs` runs the binary.
@@ -332,11 +348,13 @@ Where tests live:
   in the fixture's README. A reader of code cannot check itself.
 - **A timing test** is a binary of its own, timed only in an optimised build, asserting the median
   or the fastest of several runs; the debug suite reports it ignored.
-  `niobe-logos-syntax/tests/linear.rs` reads each shape of file a reader could go back over —
-  many items, a trait of many default methods, modules nested deep, one long type, attributes
-  piled above one item, one name written many times, deep brackets — at one size and four times
-  it, the fastest of eleven readings of each, and holds the ratio under the 8 that a reader going
-  back over what it read would pass.
+  `niobe-logos-syntax/tests/linear.rs` reads and resolves each shape of file a reader could go
+  back over — many items, a trait of many default methods, modules nested deep, one long type,
+  attributes piled above one item, one name written many times, deep brackets, many glob imports,
+  many imports and imports naming each other, function bodies nested deep, one long path, many
+  types of one name — at one size and four times it, the fastest of eleven readings of each, the
+  tests taking turns on a lock, and holds the ratio under the 8 that a reader going back over
+  what it read would pass.
 
 ### 6.1 The gate
 

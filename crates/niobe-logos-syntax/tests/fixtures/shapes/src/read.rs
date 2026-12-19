@@ -8,3 +8,5 @@ impl Square {
         self.side
     }
 }
+
+pub mod uses;

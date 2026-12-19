@@ -28,6 +28,7 @@ file or namespace that holds it.
 | --- | --- |
 | `src/lib.rs` | the crate root |
 | `src/read.rs` | `read` |
+| `src/read/uses.rs` | `read::uses` |
 
 ## Nodes of `src/lib.rs`
 
@@ -60,6 +61,15 @@ file or namespace that holds it.
 | --- | --- | --- | --- |
 | `cargo shapes . read/impl#[Square]read().` | function | file | 7-9 |
 
+## Nodes of `src/read/uses.rs`
+
+| Symbol | Kind | Parent | Lines |
+| --- | --- | --- | --- |
+| `cargo shapes . read/uses/make().` | function | file | 10-16 |
+| `cargo shapes . read/uses/helper().` | function | file | 18-22 |
+| `cargo shapes . read/uses/tests/` | namespace | file | 24-32 |
+| `cargo shapes . read/uses/tests/made().` | function | `cargo shapes . read/uses/tests/` | 28-31 |
+
 ## Lines of `src/lib.rs`
 
 The narrowest node holding every line of the range; `file` where none does.
@@ -88,3 +98,49 @@ The narrowest node holding every line of the range; `file` where none does.
 | --- | --- | --- |
 | 5-5 | file | a blank line before the impl |
 | 8-8 | `cargo shapes . read/impl#[Square]read().` | inside the method |
+
+## Uses
+
+Each use the syntax tier resolves, worked out by hand: the line it is on, the part it is in
+(`file` where it is in no part), what it does, the part it reaches — a symbol, or a file by its
+path — and the rule that resolved it. Each was then checked against rust-analyzer 1.91's index of
+the crate, which names every one of these targets on these lines. An item's own name is no use of
+it, and `Self` is passed over.
+
+| File | Line | From | Kind | To | Rule |
+| --- | --- | --- | --- | --- | --- |
+| `src/lib.rs` | 20 | file | references | `cargo shapes . Square#` | same-module |
+| `src/lib.rs` | 34 | file | references | `cargo shapes . Square#` | same-module |
+| `src/lib.rs` | 48 | file | references | `cargo shapes . Shape#` | same-module |
+| `src/lib.rs` | 48 | file | references | `cargo shapes . Square#` | same-module |
+| `src/lib.rs` | 51 | `cargo shapes . impl#[Square][Shape]area().` | calls | `cargo shapes . impl#[Square]area().` | type-and-method |
+| `src/lib.rs` | 65 | `cargo shapes . Pair#` | references | `cargo shapes . Square#` | same-module |
+| `src/lib.rs` | 65 | `cargo shapes . Pair#` | references | `cargo shapes . Square#` | same-module |
+| `src/lib.rs` | 69 | file | references | `cargo shapes . Wrap#` | same-module |
+| `src/read.rs` | 4 | file | imports | `cargo shapes . Square#` | use-declaration |
+| `src/read.rs` | 6 | file | references | `cargo shapes . Square#` | imported-name |
+| `src/read/uses.rs` | 6 | file | imports | `cargo shapes . Kind#` | use-declaration |
+| `src/read/uses.rs` | 7 | file | imports | `cargo shapes . inner/again/Bottom#` | use-declaration |
+| `src/read/uses.rs` | 7 | file | imports | `cargo shapes . inner/deep().` | use-declaration |
+| `src/read/uses.rs` | 11 | `cargo shapes . read/uses/make().` | references | `cargo shapes . Kind#` | imported-name |
+| `src/read/uses.rs` | 11 | `cargo shapes . read/uses/make().` | references | `cargo shapes . Square#` | crate-path |
+| `src/read/uses.rs` | 12 | `cargo shapes . read/uses/make().` | calls | `cargo shapes . inner/deep().` | imported-name |
+| `src/read/uses.rs` | 13 | `cargo shapes . read/uses/make().` | references | `cargo shapes . inner/again/Bottom#` | imported-name |
+| `src/read/uses.rs` | 14 | `cargo shapes . read/uses/make().` | calls | `cargo shapes . read/uses/helper().` | same-module |
+| `src/read/uses.rs` | 15 | `cargo shapes . read/uses/make().` | calls | `cargo shapes . impl#[Square]new().` | type-and-method |
+| `src/read/uses.rs` | 18 | `cargo shapes . read/uses/helper().` | references | `cargo shapes . Kind#` | imported-name |
+| `src/read/uses.rs` | 21 | `cargo shapes . read/uses/helper().` | calls | `cargo shapes . free().` | crate-path |
+| `src/read/uses.rs` | 26 | `cargo shapes . read/uses/tests/` | imports | `src/read/uses.rs` | use-declaration |
+| `src/read/uses.rs` | 30 | `cargo shapes . read/uses/tests/made().` | calls | `cargo shapes . read/uses/make().` | glob-import |
+
+Line 51 calls `Square::area`, which both the inherent impl and the `Shape` impl define; a path
+call reaches the inherent method, as Rust's own lookup does. rust-analyzer names more than these,
+and the syntax tier leaves the rest unresolved rather than guess:
+
+- what the standard library holds (`std::fmt`, `fmt::Display`, `Option`, `String`, `Clone`);
+- a method called on a value (`self.area()` on line 44 of `src/lib.rs`);
+- the function `times`, declared inside `area`'s body, which is no part;
+- what a macro's arguments name (`side!(Square::new(2))`, `write!`, and `super::free()` inside
+  `assert_eq!` on line 97 of `src/lib.rs`);
+- a path that is not called and names no type (`Kind::Flat` on line 30 of `src/read/uses.rs`);
+- the module a `mod` declaration names, and each module a path passes through.

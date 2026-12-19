@@ -3,6 +3,8 @@
 
 //! Rust files, read with tree-sitter's Rust grammar.
 
+mod uses;
+
 use std::collections::{BTreeSet, HashMap};
 
 use niobe_logos_core::sha256::Hasher;
@@ -18,7 +20,10 @@ use crate::{FileItems, Item, LARGEST, Span, SyntaxError};
 const MANAGER: &str = "cargo";
 
 /// The parts of `source`, a Rust file of `package` whose module is `module`
-/// — empty for the crate root, `["read"]` for `src/read.rs`.
+/// — empty for the crate root, `["read"]` for `src/read.rs` — and the uses of
+/// names it makes. Which package and module a file is, the caller says: an
+/// integration test under `tests/` is a crate of its own, and named as the
+/// package's root its names would meet the library's.
 pub fn read_rust(source: &str, package: &str, module: &[&str]) -> Result<FileItems, SyntaxError> {
     if source.len() > LARGEST {
         return Err(SyntaxError::TooLarge);
@@ -50,10 +55,12 @@ pub fn read_rust(source: &str, package: &str, module: &[&str]) -> Result<FileIte
         duplicates: Vec::new(),
         unnamed: 0,
         surfaces: HashMap::new(),
+        owners: HashMap::new(),
     };
     let root = tree.root_node();
     let surface = reader.surfaces(root);
     reader.walk(root, prefix);
+    let references = uses::read(reader.grammar, reader.source, root, module, &reader.owners);
     let Reader {
         mut items,
         duplicates,
@@ -62,7 +69,10 @@ pub fn read_rust(source: &str, package: &str, module: &[&str]) -> Result<FileIte
     } = reader;
     items.sort_by_key(|item| item.span.bytes.start);
     Ok(FileItems {
+        package: package.to_owned(),
+        module: module.iter().map(|part| (*part).to_owned()).collect(),
         items,
+        references,
         surface,
         duplicates,
         unnamed,
@@ -87,6 +97,8 @@ struct Reader<'a> {
     unnamed: usize,
     /// Each namespace body's surface, by its node's id.
     surfaces: HashMap<usize, Sha256>,
+    /// The part each item's node is, by the node's id.
+    owners: HashMap<usize, Symbol>,
 }
 
 impl Reader<'_> {
@@ -163,6 +175,7 @@ impl Reader<'_> {
         }
         let item = self.part(node, body, symbol.clone(), kind, scope.parent.clone());
         self.items.push(item);
+        self.owners.insert(node.id(), symbol.clone());
         let inner = Scope {
             prefix: descriptors,
             parent: Some(symbol),

@@ -12,8 +12,9 @@
 use std::fs;
 use std::path::Path;
 
-use niobe_logos_core::{NodeKind, Symbol};
-use niobe_logos_syntax::{FileItems, read_rust};
+use niobe_logos_core::link::{Known, LinkKind};
+use niobe_logos_core::{NodeId, NodeKind, RepoPath, Symbol};
+use niobe_logos_syntax::{FileItems, ReadFile, read_rust, resolve};
 
 const FIXTURE: &str = "tests/fixtures/shapes";
 
@@ -150,4 +151,86 @@ fn each_line_range_of_the_crate_root_maps_to_the_node_written_by_hand() {
 #[test]
 fn each_line_range_of_a_module_maps_to_the_node_written_by_hand() {
     each_range_maps_to_the_node_written_by_hand("src/read.rs");
+}
+
+#[test]
+fn a_module_twice_down_has_the_nodes_written_by_hand() {
+    the_nodes_are_those_written_by_hand("src/read/uses.rs");
+}
+
+/// A use as the Uses table writes it: file, line, from, kind, to, rule.
+type UseRow = (String, usize, String, String, String, String);
+
+/// A node as the table writes it: a symbol, or a file by its path.
+fn node_cell(id: &NodeId) -> String {
+    match id {
+        NodeId::Path(path) => path.as_str().to_owned(),
+        NodeId::Symbol(symbol) => symbol.to_string(),
+    }
+}
+
+/// The part a use is in as the table writes it: `file` where it is in no
+/// part of its file.
+fn from_cell(id: &NodeId, file: &str) -> String {
+    match id {
+        NodeId::Path(path) if path.as_str() == file => "file".to_owned(),
+        other => node_cell(other),
+    }
+}
+
+fn kind_cell(kind: LinkKind) -> &'static str {
+    match kind {
+        LinkKind::Calls => "calls",
+        LinkKind::References => "references",
+        LinkKind::Imports => "imports",
+        LinkKind::Implements => "implements",
+    }
+}
+
+#[test]
+fn the_uses_resolved_across_the_crate_are_those_written_by_hand() {
+    let files: Vec<(RepoPath, FileItems)> = table("Files")
+        .iter()
+        .map(|row| {
+            let path = RepoPath::new(&row[0]).expect("the README names a path");
+            (path, read(&row[0]))
+        })
+        .collect();
+    let read: Vec<ReadFile<'_>> = files
+        .iter()
+        .map(|(path, items)| ReadFile { path, items })
+        .collect();
+    let resolution = resolve(&read);
+    let mut found: Vec<UseRow> = resolution
+        .resolved()
+        .iter()
+        .map(|resolved| {
+            let file = resolved.path().as_str();
+            let used = resolved.used();
+            let rule = match &used.known {
+                Known::BestEffort(label) => label.as_str().to_owned(),
+                Known::Exact => "exact".to_owned(),
+            };
+            (
+                file.to_owned(),
+                resolved.line(),
+                from_cell(&used.from, file),
+                kind_cell(used.kind).to_owned(),
+                node_cell(&used.to),
+                rule,
+            )
+        })
+        .collect();
+    let mut expected: Vec<UseRow> = table("Uses")
+        .into_iter()
+        .map(|row| {
+            let line = row[1].parse().expect("a line number");
+            let [file, _, from, kind, to, rule] =
+                <[String; 6]>::try_from(row).expect("a row of six cells");
+            (file, line, from, kind, to, rule)
+        })
+        .collect();
+    found.sort();
+    expected.sort();
+    assert_eq!(found, expected);
 }
