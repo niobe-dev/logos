@@ -31,7 +31,15 @@ const MAX_BINARY_BYTES: u64 = 32 * 1024 * 1024;
 /// crate graph rather than by review.
 const ALLOWED_WORKSPACE_DEPS: &[(&str, &[&str])] = &[
     ("niobe-logos-core", &[]),
-    ("niobe-logos-cli", &["niobe-logos-core"]),
+    (
+        "niobe-logos-cli",
+        &[
+            "niobe-logos-core",
+            "niobe-logos-syntax",
+            "niobe-logos-repo",
+            "niobe-logos-index",
+        ],
+    ),
     ("niobe-logos-syntax", &["niobe-logos-core"]),
     ("niobe-logos-repo", &["niobe-logos-core"]),
     ("niobe-logos-index", &["niobe-logos-core"]),
@@ -103,11 +111,35 @@ fn ci() -> Result<(), String> {
         "--test",
         "linear",
     ])?;
+    if std::env::var_os(UNTIMED).is_none() {
+        budgets(&cargo)?;
+    }
     layering()?;
     headers()?;
     audit()?;
     version::run(&["--check".to_owned()])?;
     size().map(|_| ())
+}
+
+/// Set, the gate leaves out the tests timed against a budget in milliseconds.
+/// CI sets it: a hosted runner is a shared machine whose times move by tens
+/// of percent between runs of one commit, so a budget is kept by the gate run
+/// on the developer's machine. A ratio, as `linear` holds, is kept everywhere.
+const UNTIMED: &str = "LOGOS_UNTIMED";
+
+/// Runs each test binary timed against a budget, a second time where the
+/// first run fails, so that only a budget missed twice fails the gate: one
+/// miss on a loaded machine says more about the load than about the code.
+fn budgets(cargo: &dyn Fn(&[&str]) -> Result<(), String>) -> Result<(), String> {
+    let index = [
+        "test",
+        "--release",
+        "--package",
+        "niobe-logos-cli",
+        "--test",
+        "index_budget",
+    ];
+    cargo(&index).or_else(|_| cargo(&index))
 }
 
 /// `flags` with `-D warnings` added, unless they already deny warnings.

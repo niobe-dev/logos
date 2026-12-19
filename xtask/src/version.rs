@@ -433,10 +433,12 @@ fn check() -> Result<(), String> {
             .map_err(|e| format!("cannot read {path}: {e}"))?;
         match member_version(&member_text, &path) {
             // A library is what another member depends on by path; the
-            // binary is depended on by nobody, so has no site.
+            // binary is depended on by nobody, so has no site, even where it
+            // carries a library of its own for its integration tests to reach.
             Ok(name)
                 if name.starts_with("niobe-logos-")
-                    && root.join(&member).join("src/lib.rs").is_file() =>
+                    && root.join(&member).join("src/lib.rs").is_file()
+                    && !root.join(&member).join("src/main.rs").is_file() =>
             {
                 crates.push(name)
             }

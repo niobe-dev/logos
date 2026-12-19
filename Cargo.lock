@@ -89,6 +89,9 @@ name = "niobe-logos-cli"
 version = "0.1.0"
 dependencies = [
  "niobe-logos-core",
+ "niobe-logos-index",
+ "niobe-logos-repo",
+ "niobe-logos-syntax",
 ]
 
 [[package]]

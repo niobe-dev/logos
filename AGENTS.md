@@ -187,8 +187,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   refused unopened, and what is opened held to be what was looked at; each refusal a
   `ReadError` naming the path and what was found there, never a panic or a wait.
   `git.rs` is `Git`, which finds the files to read — `git ls-files` of what is tracked and what is
-  untracked but not ignored — the commit checked out (`head`, none before the first) and the files
-  whose content differs from it, edited, staged or untracked (`changed`, from `git status`), every
+  untracked but not ignored — the commit checked out (`head`, none before the first), the root of
+  the work tree a directory is in (`toplevel`), and the files whose content differs from it, edited, staged or untracked (`changed`, from `git status`), every
   command with `core.fsmonitor` off, since it names a program a clone's `.git/config` can set, and
   optional locks off, so that `status` refreshes no `.git/index` — `git` found as an executable file on the absolute entries of `PATH`
   alone and handed those, since Logos runs in the repository, where an empty or relative entry
@@ -220,8 +220,25 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   once and a writer killed ten times mid-save, each leaving a whole index SQLite checks, and
   nothing written beside the directory it is given.
 - **`crates/niobe-logos-cli/`** — the `logos` binary. `main.rs` reads what a run was asked for off
-  its first argument: `--version`, `--help`, and a refusal of everything else, an unknown argument
-  shown through `printable.rs`, since a terminal acts on what it is sent. `tests/cli.rs` runs the binary.
+  its first argument: `--version`, `--help`, `index`, `status`, and a refusal of everything else,
+  an unknown argument shown through `printable.rs`, since a terminal acts on what it is sent.
+  `index` builds the index of the repository the working directory is in, and `status` says what
+  it covers — the commit, when it was taken, the files lying over the commit and those not read
+  and why — both from the index in the cache directory `cache.rs` names: `LOGOS_CACHE_DIR`, else
+  `$XDG_CACHE_HOME/logos`, else the platform's own, an absolute path only, refused where it lies
+  inside the repository. `indexing.rs` asks git for the files, the commit and what lies over it at
+  once, then reads each Rust file it lists: one whose size, times and inode are as the last
+  snapshot saw them, and which was last written more than two seconds before that snapshot was
+  taken — a file saved within the same tick as it looks the same — is taken as it was, without
+  being opened; any other is read and hashed, and parsed only where no store of those bytes and
+  that parser is kept, the reading and the parsing spread over the machine's processors. Nothing
+  is answered from git hooks or a process left running: the index is as new as the last `logos
+  index`. `tests/cli.rs` runs the binary; `tests/index.rs` indexes scratch repositories with the
+  real `git` — built twice, from nothing and in a shuffled order answering the same, one file
+  saved parsed alone, a file saved a moment before indexing read again, a file put back taken from
+  its store, two runs at once, and nothing written inside the repository; `tests/index_budget.rs`
+  times a cold index of a tree of 227 Rust files and 10.9 MB, as large as Niobe's, against 2 s,
+  and an index after one file saved against 50 ms (§6).
 - **`xtask/`** — workspace automation, run as `cargo xtask <task>`; the checks CI runs.
   `version.rs` is the workspace version: the places the root manifest writes it, and what the
   conventional-commit subjects since the last release tag call for (§8). `headers.rs` is the
@@ -412,7 +429,10 @@ Where tests live:
   many imports and imports naming each other, function bodies nested deep, one long path, many
   types of one name — at one size and four times it, the fastest of eleven readings of each, the
   tests taking turns on a lock, and holds the ratio under the 8 that a reader going back over
-  what it read would pass.
+  what it read would pass. `niobe-logos-cli/tests/index_budget.rs` holds indexing to absolute
+  budgets, the fastest of three cold runs and the median of eleven after a save; `cargo xtask ci`
+  runs it a second time where it fails, and leaves it out where `LOGOS_UNTIMED` is set, as CI
+  sets it, since a hosted runner's times move by tens of percent between runs of one commit.
 
 ### 6.1 The gate
 
@@ -423,6 +443,7 @@ cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo test --release -p niobe-logos-syntax --test linear
+cargo test --release -p niobe-logos-cli --test index_budget
 cargo xtask layering
 cargo xtask headers
 cargo xtask audit

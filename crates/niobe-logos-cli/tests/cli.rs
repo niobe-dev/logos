@@ -42,10 +42,14 @@ fn help_asked_for_says_how_logos_is_run_and_what_this_build_does_not_do() {
         assert!(output.status.success(), "{flag}");
         let help = text(&output.stdout);
         assert!(help.contains("usage: logos"), "{help}");
-        assert!(
-            help.contains("answers nothing about a repository yet"),
-            "{help}"
-        );
+        for said in [
+            "\n  index ",
+            "\n  status ",
+            "never in\nthe repository",
+            "no question about the code is answered yet",
+        ] {
+            assert!(help.contains(said), "`{said}` in:\n{help}");
+        }
     }
 }
 

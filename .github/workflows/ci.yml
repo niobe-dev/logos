@@ -29,6 +29,9 @@ jobs:
       # `-D warnings` turns into failures, which would turn main red with no
       # change of ours. It moves in a commit that fixes what the new one finds.
       RUSTUP_TOOLCHAIN: "1.99.1"
+      # A hosted runner's times move by tens of percent between runs of one
+      # commit; the budgets are kept by the gate on the developer's machine.
+      LOGOS_UNTIMED: "1"
     steps:
       # This repository names its objects by SHA-256. A checkout older than
       # v6.0.3 makes a SHA-1 repository and then cannot fetch the commit.

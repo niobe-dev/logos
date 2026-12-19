@@ -1,0 +1,218 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) Viacheslav Shynkarenko
+
+//! Scratch repositories for the index's tests, and the questions an index
+//! is held to answering the same however it was built.
+
+#![allow(
+    dead_code,
+    reason = "each test binary uses the helpers it needs and not the others"
+)]
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, SystemTime};
+
+use niobe_logos_cli::indexing::{self, Listed, Report};
+use niobe_logos_index::Index;
+use niobe_logos_repo::Git;
+use niobe_logos_syntax::{FileItems, PARSER, ReadFile, resolve};
+
+/// A directory of its own under the system's temporary directory, taken
+/// away when the test ends, holding a repository and a cache apart.
+pub struct Scratch(PathBuf);
+
+impl Scratch {
+    pub fn new() -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let at = std::env::temp_dir().join(format!(
+            "logos-cli-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir_all(at.join("repo")).expect("a scratch directory is made");
+        let at = fs::canonicalize(&at).expect("the scratch directory is there");
+        Self(at)
+    }
+
+    pub fn repo(&self) -> PathBuf {
+        self.0.join("repo")
+    }
+
+    pub fn cache(&self, name: &str) -> PathBuf {
+        self.0.join(name)
+    }
+
+    pub fn write(&self, path: &str, bytes: &[u8]) {
+        let at = self.repo().join(path);
+        if let Some(parent) = at.parent() {
+            fs::create_dir_all(parent).expect("a directory is made");
+        }
+        fs::write(at, bytes).expect("a file is written");
+    }
+
+    /// Runs the real `git` in the repository, away from the operator's own
+    /// configuration.
+    pub fn git(&self, args: &[&str]) {
+        let status = Command::new("git")
+            .args(args)
+            .current_dir(self.repo())
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .stdout(std::process::Stdio::null())
+            .status()
+            .expect("git runs");
+        assert!(status.success(), "git {args:?} succeeds");
+    }
+
+    pub fn commit_all(&self) {
+        self.git(&["add", "-A"]);
+        self.git(&[
+            "-c",
+            "user.name=A",
+            "-c",
+            "user.email=a@example.com",
+            "commit",
+            "-qm",
+            "files",
+        ]);
+    }
+
+    /// Dates every file of the repository an hour back, as files are that
+    /// were not saved a moment ago, so the index trusts their stat.
+    pub fn age(&self) {
+        let back = SystemTime::now() - Duration::from_secs(3600);
+        for path in files_under(&self.repo()) {
+            fs::File::options()
+                .write(true)
+                .open(&path)
+                .and_then(|file| file.set_modified(back))
+                .expect("a file's time is set");
+        }
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Every file under `dir`, `.git` left out.
+pub fn files_under(dir: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    let mut pending = vec![dir.to_path_buf()];
+    while let Some(directory) = pending.pop() {
+        for entry in fs::read_dir(&directory).expect("the directory lists") {
+            let entry = entry.expect("an entry");
+            let path = entry.path();
+            let kind = entry.file_type().expect("a type");
+            if kind.is_dir() && entry.file_name() != ".git" {
+                pending.push(path);
+            } else if kind.is_file() {
+                found.push(path);
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+pub fn git() -> Git {
+    Git::find(std::env::var_os("PATH").as_deref()).expect("git is on this machine's PATH")
+}
+
+pub fn now() -> i64 {
+    i64::try_from(
+        SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .expect("the clock is past the epoch")
+            .as_nanos(),
+    )
+    .expect("the time fits")
+}
+
+pub fn listed(root: &Path) -> Listed {
+    indexing::ask(&git(), root).expect("git answers")
+}
+
+pub fn index_into(cache: &Path, root: &Path, listed: &Listed) -> Report {
+    let mut index = Index::open(cache).expect("the index opens");
+    indexing::index(root, listed, &mut index, now()).expect("the repository indexes")
+}
+
+/// What the index says of the repository at `root`, as text: the commit,
+/// each file with its content and whether it lies over the commit, each
+/// part of each file read back from its store, and each use the files'
+/// parts make joined to the part it reaches. Two indexes of one repository
+/// answer these alike however each was built.
+pub fn answers(cache: &Path, root: &Path) -> Vec<String> {
+    let index = Index::open(cache).expect("the index opens");
+    let snapshot = index
+        .snapshot(root)
+        .expect("the index reads")
+        .expect("the repository is indexed");
+    let mut out = vec![
+        format!("head {:?}", snapshot.head),
+        format!("listed {}", snapshot.listed),
+    ];
+    let mut read = Vec::new();
+    for file in &snapshot.files {
+        out.push(format!(
+            "file {} {} overlaid {}",
+            file.path.as_str(),
+            file.content,
+            file.overlaid
+        ));
+        let stored = index
+            .stored(&file.content, PARSER)
+            .expect("the index reads")
+            .expect("each file's store is kept");
+        let items = FileItems::decode(&stored).expect("a store reads back");
+        for item in items.items() {
+            out.push(format!(
+                "part {} {} {:?} {}-{}",
+                file.path.as_str(),
+                item.symbol(),
+                item.kind(),
+                item.span().first_line(),
+                item.span().last_line()
+            ));
+        }
+        read.push((file.path.clone(), items));
+    }
+    for skipped in &snapshot.skipped {
+        out.push(format!("skipped {} {}", skipped.path.as_str(), skipped.why));
+    }
+    let files: Vec<ReadFile<'_>> = read
+        .iter()
+        .map(|(path, items)| ReadFile { path, items })
+        .collect();
+    let resolution = resolve(&files);
+    for resolved in resolution.resolved() {
+        out.push(format!("use {resolved:?}"));
+    }
+    out.push(format!(
+        "unresolved {} ambiguous {}",
+        resolution.unresolved(),
+        resolution.ambiguous()
+    ));
+    out
+}
+
+/// The syntax crate's fixture, laid out as a crate of the repository.
+pub fn lay_out_fixture(scratch: &Scratch) {
+    let fixture =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../niobe-logos-syntax/tests/fixtures/shapes");
+    for file in [
+        "src/lib.rs",
+        "src/read.rs",
+        "src/read/uses.rs",
+        "Cargo.toml",
+    ] {
+        let bytes = fs::read(fixture.join(file)).expect("the fixture is checked in");
+        scratch.write(&format!("crates/shapes/{file}"), &bytes);
+    }
+}
