@@ -61,6 +61,15 @@ impl Scratch {
             .current_dir(self.repo())
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_NOSYSTEM", "1")
+            // A commit leaves `git maintenance run --auto` working in the
+            // background, writing and removing files under `.git` after the
+            // commit has returned, which a test of what Logos leaves there
+            // would read as Logos's own.
+            .env("GIT_CONFIG_COUNT", "2")
+            .env("GIT_CONFIG_KEY_0", "maintenance.auto")
+            .env("GIT_CONFIG_VALUE_0", "false")
+            .env("GIT_CONFIG_KEY_1", "gc.auto")
+            .env("GIT_CONFIG_VALUE_1", "0")
             .stdout(std::process::Stdio::null())
             .status()
             .expect("git runs");

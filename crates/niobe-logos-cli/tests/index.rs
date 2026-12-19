@@ -163,7 +163,8 @@ fn tree(dir: &Path) -> BTreeMap<String, Sha256> {
     );
     all.into_iter()
         .map(|path| {
-            let bytes = fs::read(&path).expect("a file reads");
+            let bytes =
+                fs::read(&path).unwrap_or_else(|error| panic!("{} reads: {error}", path.display()));
             (path.display().to_string(), Sha256::of(&bytes))
         })
         .collect()
