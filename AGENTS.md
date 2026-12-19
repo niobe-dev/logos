@@ -99,8 +99,15 @@ are the workflow and the reviewers that encode both, for an agent working in thi
   surface, each by the hash of its tokens, or a folder by its path alone — each part allowed only
   on a node that has it, read off the id; and how that part stands now by what an index sees of
   it — fresh, its signature or its body changed, moved to one node, ambiguous among several, or
-  gone. With no index there is no answer, which a caller holds as `None`, never as fresh. Depends
-  on no other workspace crate.
+  gone. With no index there is no answer, which a caller holds as `None`, never as fresh.
+  `decision.rs` is a decision made about the code — what was decided in one sentence of at most
+  300 characters, why in at most 8 KiB, at most eight options turned down, each a sentence — the
+  part it is about, named, or else the parts the uncommitted change touched, or else the whole
+  repository, always saying which — who made it, an agent with the model and session a harness
+  passed or a person never named, since git says who added a record — when, the commit checked
+  out, a rule it set held by nothing, a test or a proof, and the record it replaces; built from a
+  `Draft` whose words are checked against those bounds. A decision is the decider's own account,
+  never a fact Logos checked. Depends on no other workspace crate.
 - **`crates/niobe-logos-cli/`** — the `logos` binary. `main.rs` reads what a run was asked for off
   its first argument: `--version`, `--help`, and a refusal of everything else, an unknown argument
   shown escaped, since a terminal acts on what it is sent. `tests/cli.rs` runs the binary.
