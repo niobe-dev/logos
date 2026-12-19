@@ -94,7 +94,13 @@ are the workflow and the reviewers that encode both, for an agent working in thi
   per model with the rules that shared them, built only with a rule and keeping every rule when
   two are added, and the `Ledger` is each model's measured total beside what no part was given,
   the total less what was shared out, a share of a model never measured or beyond what it spent
-  refused. Depends on no other workspace crate.
+  refused. `anchor.rs` is where a record holds on to the code: a node's part as it stood at the
+  commit checked out — a type's or function's signature or body, a file's or namespace's public
+  surface, each by the hash of its tokens, or a folder by its path alone — each part allowed only
+  on a node that has it, read off the id; and how that part stands now by what an index sees of
+  it — fresh, its signature or its body changed, moved to one node, ambiguous among several, or
+  gone. With no index there is no answer, which a caller holds as `None`, never as fresh. Depends
+  on no other workspace crate.
 - **`crates/niobe-logos-cli/`** — the `logos` binary. `main.rs` reads what a run was asked for off
   its first argument: `--version`, `--help`, and a refusal of everything else, an unknown argument
   shown escaped, since a terminal acts on what it is sent. `tests/cli.rs` runs the binary.
