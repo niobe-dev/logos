@@ -232,13 +232,13 @@ pub fn version_sites(manifest: &str) -> Result<Vec<Site>, String> {
         let dotted = section
             .strip_prefix("[workspace.dependencies.")
             .and_then(|rest| rest.strip_suffix(']'))
-            .filter(|name| name.starts_with("logos-"));
+            .filter(|name| name.starts_with("niobe-logos-"));
         let what = match (section, dotted) {
             ("[workspace.package]", _) if is_version_key(trimmed) => {
                 package_seen = true;
                 "[workspace.package]".to_owned()
             }
-            ("[workspace.dependencies]", _) if trimmed.starts_with("logos-") => trimmed
+            ("[workspace.dependencies]", _) if trimmed.starts_with("niobe-logos-") => trimmed
                 .split_once([' ', '='])
                 .map_or(trimmed, |(key, _)| key)
                 .to_owned(),
@@ -435,7 +435,7 @@ fn check() -> Result<(), String> {
             // A library is what another member depends on by path; the
             // binary is depended on by nobody, so has no site.
             Ok(name)
-                if name.starts_with("logos-")
+                if name.starts_with("niobe-logos-")
                     && root.join(&member).join("src/lib.rs").is_file() =>
             {
                 crates.push(name)
@@ -627,15 +627,15 @@ mod tests {
 
     const MANIFEST: &str = r#"[workspace]
 resolver = "3"
-members = ["crates/logos-core"]
+members = ["crates/niobe-logos-core"]
 
 [workspace.package]
 version = "0.4.0"
 edition = "2024"
 
 [workspace.dependencies]
-logos-core = { path = "crates/logos-core", version = "0.4.0" }
-logos-cli = { path = "crates/logos-cli", version = "0.4.0" }
+niobe-logos-core = { path = "crates/niobe-logos-core", version = "0.4.0" }
+niobe-logos-cli = { path = "crates/niobe-logos-cli", version = "0.4.0" }
 
 # A third-party pin that happens to read like the workspace version.
 serde = { version = "0.4.0", features = ["derive"] }
@@ -729,15 +729,22 @@ serde = { version = "0.4.0", features = ["derive"] }
     fn every_workspace_version_site_is_found_and_no_other() {
         let sites = version_sites(MANIFEST).expect("the test manifest is well formed");
         let what: Vec<&str> = sites.iter().map(|s| s.what.as_str()).collect();
-        assert_eq!(what, ["[workspace.package]", "logos-core", "logos-cli"]);
+        assert_eq!(
+            what,
+            ["[workspace.package]", "niobe-logos-core", "niobe-logos-cli"]
+        );
         assert!(sites.iter().all(|s| s.value == "0.4.0"));
     }
 
     #[test]
     fn a_rewrite_moves_every_site_and_leaves_the_rest_of_the_file_alone() {
         let out = rewrite(MANIFEST, v("0.5.0")).expect("the test manifest is well formed");
-        assert!(out.contains("logos-core = { path = \"crates/logos-core\", version = \"0.5.0\" }"));
-        assert!(out.contains("logos-cli = { path = \"crates/logos-cli\", version = \"0.5.0\" }"));
+        assert!(out.contains(
+            "niobe-logos-core = { path = \"crates/niobe-logos-core\", version = \"0.5.0\" }"
+        ));
+        assert!(out.contains(
+            "niobe-logos-cli = { path = \"crates/niobe-logos-cli\", version = \"0.5.0\" }"
+        ));
         assert!(out.contains("\n[workspace.package]\nversion = \"0.5.0\"\n"));
         // The third-party pin reads like the workspace version and must survive.
         assert!(out.contains("serde = { version = \"0.4.0\", features = [\"derive\"] }"));
@@ -748,11 +755,11 @@ serde = { version = "0.4.0", features = ["derive"] }
     #[test]
     fn a_manifest_whose_sites_disagree_is_reported_as_the_site_that_drifted() {
         let drifted = MANIFEST.replace(
-            "logos-cli = { path = \"crates/logos-cli\", version = \"0.4.0\" }",
-            "logos-cli = { path = \"crates/logos-cli\", version = \"0.3.0\" }",
+            "niobe-logos-cli = { path = \"crates/niobe-logos-cli\", version = \"0.4.0\" }",
+            "niobe-logos-cli = { path = \"crates/niobe-logos-cli\", version = \"0.3.0\" }",
         );
         let error = current_version(&drifted).expect_err("the sites disagree");
-        assert!(error.contains("logos-cli"), "{error}");
+        assert!(error.contains("niobe-logos-cli"), "{error}");
         assert!(error.contains("0.3.0"), "{error}");
     }
 
@@ -765,7 +772,7 @@ serde = { version = "0.4.0", features = ["derive"] }
     #[test]
     fn a_dependency_written_as_a_table_of_its_own_is_a_site() {
         let dotted = format!(
-            "{MANIFEST}\n[workspace.dependencies.logos-store]\npath = \"crates/logos-store\"\n\
+            "{MANIFEST}\n[workspace.dependencies.niobe-logos-store]\npath = \"crates/niobe-logos-store\"\n\
              version = \"0.3.0\"\n"
         );
         let sites = version_sites(&dotted).expect("the manifest is well formed");
@@ -774,33 +781,36 @@ serde = { version = "0.4.0", features = ["derive"] }
             what,
             [
                 "[workspace.package]",
-                "logos-core",
-                "logos-cli",
-                "logos-store"
+                "niobe-logos-core",
+                "niobe-logos-cli",
+                "niobe-logos-store"
             ]
         );
         let error = current_version(&dotted).expect_err("the dotted site drifted");
-        assert!(error.contains("logos-store is 0.3.0"), "{error}");
+        assert!(error.contains("niobe-logos-store is 0.3.0"), "{error}");
     }
 
     #[test]
     fn a_member_that_writes_its_own_version_is_reported() {
-        let literal = "[package]\nname = \"logos-core\"\nversion = \"0.1.0\"\n";
-        let error = member_version(literal, "crates/logos-core/Cargo.toml")
+        let literal = "[package]\nname = \"niobe-logos-core\"\nversion = \"0.1.0\"\n";
+        let error = member_version(literal, "crates/niobe-logos-core/Cargo.toml")
             .expect_err("the member does not inherit the version");
-        assert!(error.contains("crates/logos-core/Cargo.toml"), "{error}");
+        assert!(
+            error.contains("crates/niobe-logos-core/Cargo.toml"),
+            "{error}"
+        );
         assert!(error.contains("0.1.0"), "{error}");
 
-        let missing = "[package]\nname = \"logos-core\"\n";
+        let missing = "[package]\nname = \"niobe-logos-core\"\n";
         assert!(member_version(missing, "c/Cargo.toml").is_err());
 
         for inherited in [
-            "[package]\nname = \"logos-core\"\nversion.workspace = true\n",
-            "[package]\nname = \"logos-core\"\nversion = { workspace = true }\n",
+            "[package]\nname = \"niobe-logos-core\"\nversion.workspace = true\n",
+            "[package]\nname = \"niobe-logos-core\"\nversion = { workspace = true }\n",
         ] {
             assert_eq!(
                 member_version(inherited, "c/Cargo.toml"),
-                Ok("logos-core".to_owned())
+                Ok("niobe-logos-core".to_owned())
             );
         }
     }
@@ -808,13 +818,16 @@ serde = { version = "0.4.0", features = ["derive"] }
     #[test]
     fn a_member_crate_with_no_site_is_reported() {
         let sites = version_sites(MANIFEST).expect("the test manifest is well formed");
-        let crates = ["logos-core".to_owned(), "logos-store".to_owned()];
-        assert_eq!(unlisted(&sites, &crates), ["logos-store"]);
+        let crates = [
+            "niobe-logos-core".to_owned(),
+            "niobe-logos-store".to_owned(),
+        ];
+        assert_eq!(unlisted(&sites, &crates), ["niobe-logos-store"]);
     }
 
     #[test]
     fn the_members_are_read_from_the_workspace_table() {
-        assert_eq!(members(MANIFEST), ["crates/logos-core"]);
+        assert_eq!(members(MANIFEST), ["crates/niobe-logos-core"]);
         assert_eq!(
             members(include_str!("../../Cargo.toml")).len(),
             3,

@@ -37,20 +37,20 @@ Dependencies point one way, and `cargo xtask layering` fails the build when they
 
 ### 1.1 What crosses a boundary (MUST)
 
-- **`logos-core` is the vocabulary.** A thing two crates both need to name — a symbol, a fact, a
+- **`niobe-logos-core` is the vocabulary.** A thing two crates both need to name — a symbol, a fact, a
   provenance, how fresh a fact is — lives there, in terms that belong to no parser, no storage
   engine and no protocol, or the two crates cannot talk.
 - **A tool's own shapes stay in the crate that reads them.** A syntax tree's node, an indexer's
   record, a database row, a protocol's message: each is read as what it *means* in the crate that
   reads it, and the meaning is handed across as a core type.
-- **`logos-cli` is the only place two ends meet.** It names every other crate; none of them names
+- **`niobe-logos-cli` is the only place two ends meet.** It names every other crate; none of them names
   it or each other.
 
 ### 1.2 Self-check
 
 - [ ] `cargo xtask layering` is green, and the table was widened only on purpose.
 - [ ] Nothing that crosses a crate boundary carries a tool's own type or field names.
-- [ ] A new shared concept went into `logos-core`, not into two crates in parallel.
+- [ ] A new shared concept went into `niobe-logos-core`, not into two crates in parallel.
 
 ---
 
@@ -234,7 +234,7 @@ pick the higher.
 
 ### 8.1 Major-risk triggers (any one → **Major**)
 
-- A new or changed type in `logos-core`, or a change to what a provenance or a freshness means.
+- A new or changed type in `niobe-logos-core`, or a change to what a provenance or a freshness means.
 - The format of anything written to disk that is not a cache, or anything that decides whether an
   asserted fact still holds.
 - Anything that starts a process, or decides whether one may be started.

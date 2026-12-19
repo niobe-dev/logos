@@ -2,19 +2,15 @@
 # Copyright (c) Viacheslav Shynkarenko
 
 [package]
-name = "logos-cli"
+name = "niobe-logos-core"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
-description = "The `logos` binary."
+description = "The vocabulary Logos speaks: what a fact about a codebase is and where it came from."
 publish = false
-
-[[bin]]
-name = "logos"
-path = "src/main.rs"
 
 [lints]
 workspace = true

@@ -133,7 +133,7 @@ mod tests {
     #[test]
     fn each_file_type_gets_its_comment_syntax() {
         assert_eq!(
-            rule_for("crates/logos-core/src/lib.rs"),
+            rule_for("crates/niobe-logos-core/src/lib.rs"),
             Some(Rule::LineComment("// "))
         );
         assert_eq!(rule_for("Cargo.toml"), Some(Rule::LineComment("# ")));
@@ -156,39 +156,44 @@ mod tests {
         assert_eq!(rule_for("CLAUDE.md"), Some(Rule::Exempt));
         assert_eq!(rule_for("Cargo.lock"), Some(Rule::Exempt));
         assert_eq!(
-            rule_for("crates/logos-core/tests/fixtures/claude-session.jsonl"),
+            rule_for("crates/niobe-logos-core/tests/fixtures/claude-session.jsonl"),
             Some(Rule::Exempt)
         );
         assert_eq!(
-            rule_for("crates/logos-cli/tests/snapshots/empty-80x24.txt"),
+            rule_for("crates/niobe-logos-cli/tests/snapshots/empty-80x24.txt"),
             Some(Rule::Exempt)
         );
         assert_eq!(
-            rule_for("crates/logos-cli/tests/snapshots/cyber-120x30.svg"),
+            rule_for("crates/niobe-logos-cli/tests/snapshots/cyber-120x30.svg"),
             Some(Rule::Exempt)
         );
         assert_eq!(rule_for("schema/cost.schema.json"), Some(Rule::Exempt));
-        assert_eq!(rule_for("crates/logos-cli/src/cost.schema.json"), None);
         assert_eq!(
-            rule_for("crates/logos-cli/tests/fixtures/tool-results/run.txt"),
+            rule_for("crates/niobe-logos-cli/src/cost.schema.json"),
+            None
+        );
+        assert_eq!(
+            rule_for("crates/niobe-logos-cli/tests/fixtures/tool-results/run.txt"),
             Some(Rule::Exempt)
         );
         assert_eq!(
-            rule_for("crates/logos-cli/tests/fixtures/transcripts/s/subagents/agent-a.meta.json"),
+            rule_for(
+                "crates/niobe-logos-cli/tests/fixtures/transcripts/s/subagents/agent-a.meta.json"
+            ),
             Some(Rule::Exempt)
         );
-        assert_eq!(rule_for("crates/logos-cli/src/notes.txt"), None);
-        assert_eq!(rule_for("crates/logos-cli/src/palette.json"), None);
+        assert_eq!(rule_for("crates/niobe-logos-cli/src/notes.txt"), None);
+        assert_eq!(rule_for("crates/niobe-logos-cli/src/palette.json"), None);
     }
 
     #[test]
     fn an_exempt_name_is_exempt_only_where_the_exemption_is_for() {
         assert_eq!(
-            rule_for("crates/logos-core/CLAUDE.md"),
+            rule_for("crates/niobe-logos-core/CLAUDE.md"),
             Some(Rule::HtmlComment)
         );
-        assert_eq!(rule_for("crates/logos-core/src/data.jsonl"), None);
-        assert_eq!(rule_for("crates/logos-core/LICENSE"), None);
+        assert_eq!(rule_for("crates/niobe-logos-core/src/data.jsonl"), None);
+        assert_eq!(rule_for("crates/niobe-logos-core/LICENSE"), None);
         assert_eq!(rule_for("xtask/Cargo.lock"), None);
     }
 

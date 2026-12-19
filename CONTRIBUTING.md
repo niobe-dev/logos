@@ -42,12 +42,12 @@ Report the exact pass and fail counts in the pull request.
 
 Who may depend on whom is the architecture, and `cargo xtask layering` enforces it:
 
-| Crate        | May depend on            |
-| ------------ | ------------------------ |
-| `logos-core` | nothing in the workspace |
-| `logos-cli`  | everything               |
+| Crate              | May depend on            |
+| ------------------ | ------------------------ |
+| `niobe-logos-core` | nothing in the workspace |
+| `niobe-logos-cli`  | everything               |
 
-A new crate depends on `logos-core` only. Widen the table only on purpose, and say why in the
+A new crate depends on `niobe-logos-core` only. Widen the table only on purpose, and say why in the
 commit. Every crate from outside the workspace is on `ALLOWED_CRATES` in `xtask/src/network.rs`,
 added once it has been read.
 

@@ -18,7 +18,7 @@ and the work is landed. You keep the context; you own the result.
 change touches before writing code. If `AGENTS.local.md` exists, read it first and follow it
 (`AGENTS.md` §0.1).
 
-If the task trips a Major-risk trigger (`PRINCIPLES.md` §8.1 — a type in `logos-core`, a format
+If the task trips a Major-risk trigger (`PRINCIPLES.md` §8.1 — a type in `niobe-logos-core`, a format
 written to disk, what decides whether a fact still holds, a process started, a new reader of a
 repository's bytes, a shape another program reads, the layering table or a dependency), agree a
 design note with the maintainer before code, and have `logos-reviewer` review the diff before the

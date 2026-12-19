@@ -128,23 +128,23 @@ mod tests {
     const TREE: &[&str] = &[
         "AGENTS.md",
         "PRINCIPLES.md",
-        "crates/logos-core/src/x.rs",
-        "crates/logos-core/tests/fixtures/README.md",
+        "crates/niobe-logos-core/src/x.rs",
+        "crates/niobe-logos-core/tests/fixtures/README.md",
     ];
 
     fn marks(source: &str) -> Vec<String> {
-        marks_in("crates/logos-core/src/x.rs", source, TREE)
+        marks_in("crates/niobe-logos-core/src/x.rs", source, TREE)
     }
 
     #[test]
     fn a_section_banner_is_a_mark() {
         assert_eq!(
             marks("fn a() {}\n// ---- helpers ----\nfn b() {}\n"),
-            ["crates/logos-core/src/x.rs:2: section banner"]
+            ["crates/niobe-logos-core/src/x.rs:2: section banner"]
         );
         assert_eq!(
             marks("    // ───── drawing ─────\n"),
-            ["crates/logos-core/src/x.rs:1: section banner"]
+            ["crates/niobe-logos-core/src/x.rs:1: section banner"]
         );
         assert_eq!(marks("// ======\n").len(), 1);
         assert_eq!(marks("// ***\n").len(), 1);
@@ -164,7 +164,7 @@ mod tests {
     fn a_reference_to_planning_outside_the_repository_is_a_mark() {
         assert_eq!(
             marks("// see task 3.1 for the rest\n"),
-            ["crates/logos-core/src/x.rs:1: reference to planning outside the repository"]
+            ["crates/niobe-logos-core/src/x.rs:1: reference to planning outside the repository"]
         );
         assert_eq!(marks("// Milestone 02 lands this.\n").len(), 1);
         assert_eq!(marks("// phase 2 of the rollout\n").len(), 1);
@@ -177,7 +177,7 @@ mod tests {
     fn a_section_of_a_document_that_is_not_in_the_tree_is_a_mark() {
         assert_eq!(
             marks("// the order VISION.md §2 sets\n"),
-            ["crates/logos-core/src/x.rs:1: reference to planning outside the repository"]
+            ["crates/niobe-logos-core/src/x.rs:1: reference to planning outside the repository"]
         );
         assert_eq!(marks("/// as AGENTS.local.md §1 says\n").len(), 1);
         assert_eq!(marks("// (docs/AGENTS.md §3)\n").len(), 1);
@@ -198,7 +198,7 @@ mod tests {
         assert_eq!(
             marks("// FIXME: broken on tmux\n"),
             [
-                "crates/logos-core/src/x.rs:1: FIXME, HACK or XXX: say what is missing and why, or delete it"
+                "crates/niobe-logos-core/src/x.rs:1: FIXME, HACK or XXX: say what is missing and why, or delete it"
             ]
         );
         assert_eq!(marks("// HACK until the CLI is fixed\n").len(), 1);
@@ -217,11 +217,13 @@ mod tests {
 
     #[test]
     fn every_rust_file_in_the_repository_is_swept_but_the_checker() {
-        assert!(swept("crates/logos-cli/src/ui.rs"));
-        assert!(swept("crates/logos-cli/tests/pty.rs"));
-        assert!(swept("crates/logos-cli/build.rs"));
+        assert!(swept("crates/niobe-logos-cli/src/ui.rs"));
+        assert!(swept("crates/niobe-logos-cli/tests/pty.rs"));
+        assert!(swept("crates/niobe-logos-cli/build.rs"));
         assert!(!swept("xtask/src/audit.rs"));
-        assert!(!swept("crates/logos-cli/tests/snapshots/empty-80x24.txt"));
+        assert!(!swept(
+            "crates/niobe-logos-cli/tests/snapshots/empty-80x24.txt"
+        ));
         assert!(!swept("Cargo.toml"));
     }
 }

@@ -3,11 +3,11 @@
 version = 4
 
 [[package]]
-name = "logos-cli"
+name = "niobe-logos-cli"
 version = "0.1.0"
 
 [[package]]
-name = "logos-core"
+name = "niobe-logos-core"
 version = "0.1.0"
 
 [[package]]

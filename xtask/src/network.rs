@@ -339,13 +339,13 @@ mod tests {
     /// What `cargo tree --workspace -e normal,build --prefix none --format
     /// {p}` prints, cut down, with a client crate added under a leaf.
     const TREE: &str = "\
-logos-cli v0.12.0 (/repo/crates/logos-cli)
+niobe-logos-cli v0.12.0 (/repo/crates/niobe-logos-cli)
 crossterm v0.29.0
 serde v1.0.228
 ureq v3.1.2
 rustls v0.23.31
 rustls v0.23.31
-logos-core v0.12.0 (/repo/crates/logos-core)
+niobe-logos-core v0.12.0 (/repo/crates/niobe-logos-core)
 ";
 
     #[test]
@@ -355,24 +355,30 @@ logos-core v0.12.0 (/repo/crates/logos-core)
 
     #[test]
     fn a_crate_nobody_allowed_is_named_and_the_workspaces_own_are_not() {
-        let tree = "logos-cli v0.12.0 (/repo/crates/logos-cli)
+        let tree = "niobe-logos-cli v0.12.0 (/repo/crates/niobe-logos-cli)
 serde v1.0.228
 minreq v2.12.0
 ";
         assert_eq!(
-            unlisted_crates_in(tree, &["/repo/crates/logos-cli"]),
+            unlisted_crates_in(tree, &["/repo/crates/niobe-logos-cli"]),
             ["minreq", "serde"]
         );
     }
 
     #[test]
     fn a_path_crate_outside_the_workspace_is_named_like_any_other() {
-        let tree = "logos-cli v0.12.0 (/repo/crates/logos-cli)
+        let tree = "niobe-logos-cli v0.12.0 (/repo/crates/niobe-logos-cli)
 telemetry v0.1.0 (/repo/vendor/telemetry)
-logos-core v0.12.0 (/repo/crates/logos-core) (*)
+niobe-logos-core v0.12.0 (/repo/crates/niobe-logos-core) (*)
 ";
         assert_eq!(
-            unlisted_crates_in(tree, &["/repo/crates/logos-cli", "/repo/crates/logos-core"]),
+            unlisted_crates_in(
+                tree,
+                &[
+                    "/repo/crates/niobe-logos-cli",
+                    "/repo/crates/niobe-logos-core"
+                ]
+            ),
             ["telemetry"]
         );
     }
@@ -487,7 +493,7 @@ agent.user_agent(\"x\");
     #[test]
     fn a_network_feature_switched_on_in_an_allowed_crate_is_named_once() {
         let tree = "\
-logos-cli v0.16.0 (/repo/crates/logos-cli)
+niobe-logos-cli v0.16.0 (/repo/crates/niobe-logos-cli)
 rustix feature \"process\"
 rustix v1.1.4
 rustix feature \"net\"
@@ -510,7 +516,9 @@ rustix::net::connect(&fd, &SocketAddrV4::new(Ipv4Addr::new(10, 0, 0, 1), 443))?;
 
     #[test]
     fn a_tree_without_one_is_clean() {
-        assert!(network_crates_in("logos-cli v0.12.0\nserde v1.0.228\nmio v1.0.4\n").is_empty());
+        assert!(
+            network_crates_in("niobe-logos-cli v0.12.0\nserde v1.0.228\nmio v1.0.4\n").is_empty()
+        );
     }
 
     #[test]

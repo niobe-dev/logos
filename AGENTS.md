@@ -27,8 +27,8 @@ Logos is generic: it is a binary any coding agent can be given. [Niobe](https://
 is the terminal agent it is built beside.
 
 **This build answers nothing about a repository yet.** It carries the vocabulary a fact is stated
-in (`logos-core`), a binary that says its version and how it is run (`logos-cli`), and the gate
-every change passes (`xtask`). §1 is the map of what exists; it grows with the code, in the same
+in (`niobe-logos-core`), a binary that says its version and how it is run (`niobe-logos-cli`), and
+the gate every change passes (`xtask`). §1 is the map of what exists; it grows with the code, in the same
 change.
 
 ### 0.1 Maintainer-local instructions
@@ -42,6 +42,8 @@ and is deliberately not part of the public repository. It never overrides §4.
 ## 1. Codebase map
 
 A Cargo workspace. The crate graph is the architecture: who may depend on whom is enforced in CI.
+Every crate is named `niobe-logos-*`, never `logos-*`, so that none reads as a part of the `logos`
+lexer crate; the binary is still `logos`.
 
 At the root beside this file: `PRINCIPLES.md` is the binding standard a change is graded against —
 each principle with its trigger and its check, the change-risk tiers, the one severity rubric a
@@ -49,11 +51,11 @@ review cites, and the order a change is made in — make it work, then make it r
 `CONTRIBUTING.md` is the short version for a contributor; `.claude/skills/` and `.claude/agents/`
 are the workflow and the reviewers that encode both, for an agent working in this tree.
 
-- **`crates/logos-core/`** — the shared vocabulary. `provenance.rs` is where a fact came from —
-  `Derived` from the code itself, `Recorded` from something that happened, `Asserted` by an agent
+- **`crates/niobe-logos-core/`** — the shared vocabulary. `provenance.rs` is where a fact came
+  from — `Derived` from the code itself, `Recorded` from something that happened, `Asserted` by an agent
   or a person — and the word each is shown with. Depends on no other workspace crate.
-- **`crates/logos-cli/`** — the `logos` binary. `main.rs` reads what a run was asked for off its
-  first argument: `--version`, `--help`, and a refusal of everything else, an unknown argument
+- **`crates/niobe-logos-cli/`** — the `logos` binary. `main.rs` reads what a run was asked for off
+  its first argument: `--version`, `--help`, and a refusal of everything else, an unknown argument
   shown escaped, since a terminal acts on what it is sent. `tests/cli.rs` runs the binary.
 - **`xtask/`** — workspace automation, run as `cargo xtask <task>`; the checks CI runs.
   `version.rs` is the workspace version: the places the root manifest writes it, and what the
@@ -68,11 +70,11 @@ are the workflow and the reviewers that encode both, for an agent working in thi
 `xtask/src/main.rs` (`ALLOWED_WORKSPACE_DEPS`) is the source of truth, enforced by
 `cargo xtask layering`:
 
-- `logos-core` depends on nothing in the workspace.
-- `logos-cli` may depend on everything.
+- `niobe-logos-core` depends on nothing in the workspace.
+- `niobe-logos-cli` may depend on everything.
 
-A new crate depends on `logos-core` only, unless the table is widened on purpose, with the reason
-in the commit. A parser's syntax tree, a database row or a protocol's message cannot become what a
+A new crate depends on `niobe-logos-core` only, unless the table is widened on purpose, with the
+reason in the commit. A parser's syntax tree, a database row or a protocol's message cannot become what a
 fact is if the vocabulary cannot name the crate that holds it.
 
 ---
@@ -131,9 +133,9 @@ speak of things this build does not do yet; they bind the change that adds them.
   enum: a new variant must fail to compile everywhere it needs handling. A wildcard is acceptable
   only on foreign enums the code deliberately ignores most of.
 - **No `unsafe`.** `unsafe_code` is denied workspace-wide.
-- **No stray output.** `println!`/`eprintln!` are linted; only `logos-cli` and `xtask` write to
-  the terminal, and `logos-cli` through a writer whose failure it handles. No `dbg!`, no `todo!`
-  in committed code.
+- **No stray output.** `println!`/`eprintln!` are linted; only `niobe-logos-cli` and `xtask` write
+  to the terminal, and `niobe-logos-cli` through a writer whose failure it handles. No `dbg!`, no
+  `todo!` in committed code.
 - **Arithmetic on counters** saturates (`saturating_add`).
 - **Determinism**: nothing that decides a fact reads the clock, the environment or a random
   source. A time is handed in by the caller; an order is defined, never a hash map's.
@@ -232,8 +234,8 @@ Testing is the only way to prove the work is correct. **Red-Green-Refactor is ma
 Where tests live:
 
 - **Unit tests** in a `#[cfg(test)] mod tests` at the bottom of the module they test.
-- **Integration tests** in each crate's `tests/`. `logos-cli/tests/cli.rs` runs the binary as a
-  process and reads what it printed and how it exited.
+- **Integration tests** in each crate's `tests/`. `niobe-logos-cli/tests/cli.rs` runs the binary
+  as a process and reads what it printed and how it exited.
 - **An expected fact comes from outside the code under test**: worked out by hand from a fixture
   small enough to read, or taken from the language's own compiler, with how it was derived written
   in the fixture's README. A reader of code cannot check itself.
@@ -362,7 +364,7 @@ only. The commit type the author already chose decides the bump:
   rule or an exemption in `xtask/src/headers.rs`, on purpose.
 - **A new dependency fails `cargo xtask layering`**: every crate in the tree is on
   `ALLOWED_CRATES` or the check fails. Read what the crate does and what it pulls in
-  (`cargo tree -p logos-cli -e normal`) before adding it.
+  (`cargo tree -p niobe-logos-cli -e normal`) before adding it.
 - **Release binary over budget**: check what a new dependency pulls in before tuning the profile.
   The budget moves only on purpose, in a commit that says what the bytes buy.
 - **A test that waits on a process** gives it a ceiling set by a loaded machine, not by the code;

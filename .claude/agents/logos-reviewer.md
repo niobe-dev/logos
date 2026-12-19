@@ -22,7 +22,7 @@ a §9 severity. A finding that ties to no principle is dropped: your job is enfo
 1. Inspect the change: `git diff` against `main`, or the range the caller names.
 2. For every touched file, walk the threat model **and** the principles:
    - **The boundary** (§1): does a tool's own type or field name leave the crate that reads it?
-     Did a shared concept land in two crates instead of `logos-core`?
+     Did a shared concept land in two crates instead of `niobe-logos-core`?
    - **Facts** (§2): provenance set where the fact is made and shown wherever it is; nothing
      unknown filled in; freshness worked out at read time, never stored; no record rewritten or
      deleted; an incomplete answer says so.

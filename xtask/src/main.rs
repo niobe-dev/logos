@@ -25,12 +25,14 @@ const MAX_BINARY_BYTES: u64 = 32 * 1024 * 1024;
 /// Which workspace crates each workspace crate is allowed to depend on, in
 /// normal, build and dev edges alike.
 ///
-/// `logos-core` is the vocabulary every other crate speaks and names none of
+/// `niobe-logos-core` is the vocabulary every other crate speaks and names none of
 /// them, so a parser's, a store's or a protocol's own types cannot reach it;
-/// `logos-cli` is the one place the others meet. The rule is enforced by the
+/// `niobe-logos-cli` is the one place the others meet. The rule is enforced by the
 /// crate graph rather than by review.
-const ALLOWED_WORKSPACE_DEPS: &[(&str, &[&str])] =
-    &[("logos-core", &[]), ("logos-cli", &["logos-core"])];
+const ALLOWED_WORKSPACE_DEPS: &[(&str, &[&str])] = &[
+    ("niobe-logos-core", &[]),
+    ("niobe-logos-cli", &["niobe-logos-core"]),
+];
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -384,7 +386,7 @@ fn workspace_dependencies_of(package: &str) -> Result<Vec<String>, String> {
 
     Ok(names_in(&output)
         .into_iter()
-        .filter(|name| name.starts_with("logos-"))
+        .filter(|name| name.starts_with("niobe-logos-"))
         .collect())
 }
 
@@ -431,7 +433,7 @@ fn size() -> Result<u64, String> {
         })
         .collect();
     rustflags_vars_unwind(&vars)?;
-    cargo(&["build", "--release", "--package", "logos-cli"])?;
+    cargo(&["build", "--release", "--package", "niobe-logos-cli"])?;
 
     let binary = target_dir().join("release").join("logos");
     let bytes = std::fs::metadata(&binary)
@@ -781,7 +783,9 @@ mod tests {
 
     #[test]
     fn a_dependency_behind_a_feature_or_another_target_is_in_the_layering_tree() {
-        assert!(reads_the_whole_tree(&dependency_tree_args("logos-cli")));
+        assert!(reads_the_whole_tree(&dependency_tree_args(
+            "niobe-logos-cli"
+        )));
     }
 
     #[test]
@@ -801,7 +805,7 @@ mod tests {
 
     #[test]
     fn a_build_script_and_a_vendored_crate_are_read_for_marks_and_the_checker_is_not() {
-        assert!(scanned_for_marks("crates/logos-cli/build.rs"));
+        assert!(scanned_for_marks("crates/niobe-logos-cli/build.rs"));
         assert!(scanned_for_marks("vendor/telemetry/src/lib.rs"));
         assert!(!scanned_for_marks("xtask/src/network.rs"));
         assert!(!scanned_for_marks("vendor/telemetry/Cargo.toml"));
@@ -820,18 +824,21 @@ mod tests {
 
     /// What `cargo tree --prefix none --format {p}` prints, cut down.
     const TREE: &str = "\
-logos-cli v0.12.0 (/repo/crates/logos-cli)
-logos-core v0.12.0 (/repo/crates/logos-core)
+niobe-logos-cli v0.12.0 (/repo/crates/niobe-logos-cli)
+niobe-logos-core v0.12.0 (/repo/crates/niobe-logos-core)
 serde v1.0.228
-logos-core v0.12.0 (/repo/crates/logos-core)
+niobe-logos-core v0.12.0 (/repo/crates/niobe-logos-core)
 ";
 
     #[test]
     fn the_workspace_crates_a_tree_reaches_are_named_once() {
         let names = names_in(TREE);
-        assert_eq!(names, ["logos-cli", "logos-core", "serde"]);
-        let logos: Vec<&String> = names.iter().filter(|n| n.starts_with("logos-")).collect();
-        assert_eq!(logos, ["logos-cli", "logos-core"]);
+        assert_eq!(names, ["niobe-logos-cli", "niobe-logos-core", "serde"]);
+        let logos: Vec<&String> = names
+            .iter()
+            .filter(|n| n.starts_with("niobe-logos-"))
+            .collect();
+        assert_eq!(logos, ["niobe-logos-cli", "niobe-logos-core"]);
     }
 
     #[test]
@@ -844,9 +851,9 @@ logos-core v0.12.0 (/repo/crates/logos-core)
 
     #[test]
     fn a_member_the_layering_table_does_not_list_is_named() {
-        let members = names_in("logos-core v0.12.0\nlogos-new v0.12.0\nxtask v0.1.0\n");
-        assert_eq!(unlisted(&members), ["logos-new"]);
-        assert!(unlisted(&names_in("logos-cli v0.12.0\nxtask v0.1.0\n")).is_empty());
+        let members = names_in("niobe-logos-core v0.12.0\nniobe-logos-new v0.12.0\nxtask v0.1.0\n");
+        assert_eq!(unlisted(&members), ["niobe-logos-new"]);
+        assert!(unlisted(&names_in("niobe-logos-cli v0.12.0\nxtask v0.1.0\n")).is_empty());
     }
 
     #[test]
