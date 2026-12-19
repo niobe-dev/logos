@@ -355,3 +355,63 @@ fn a_default_method_body_changed_in_a_public_trait_leaves_the_surface_as_it_was(
     assert_eq!(before.surface(), after.surface());
     assert_ne!(before.surface(), signature.surface());
 }
+
+const CHANGED: &str = "\
+pub fn first() -> u8 {
+    1
+}
+
+pub mod inner {
+    pub fn a() {}
+
+    pub fn b() {
+        fn nested() {}
+        nested()
+    }
+}
+
+use std::fmt;
+";
+
+fn holding(ranges: &[(usize, usize)]) -> (Vec<String>, bool) {
+    let items = read(CHANGED);
+    let holding = items.holding(ranges);
+    let names = holding
+        .items()
+        .iter()
+        .map(|item| item.symbol().to_string())
+        .collect();
+    (names, holding.outside())
+}
+
+fn probe(descriptors: &[&str]) -> Vec<String> {
+    descriptors.iter().map(|d| symbol(d).to_string()).collect()
+}
+
+#[test]
+fn lines_in_two_parts_are_held_by_each_part_and_not_by_the_one_around_both() {
+    assert_eq!(
+        holding(&[(1, 3), (6, 6)]),
+        (probe(&["first().", "inner/a()."]), false)
+    );
+    assert_eq!(
+        holding(&[(6, 6), (8, 11)]),
+        (probe(&["inner/a().", "inner/b()."]), false)
+    );
+}
+
+#[test]
+fn a_part_inside_another_part_held_gives_way_to_it() {
+    assert_eq!(holding(&[(9, 10)]), (probe(&["inner/b()."]), false));
+    assert_eq!(holding(&[(6, 6)]), (probe(&["inner/a()."]), false));
+    assert_eq!(holding(&[(6, 6), (5, 5)]), (probe(&["inner/"]), false));
+    assert_eq!(holding(&[(9, 9), (12, 12)]), (probe(&["inner/"]), false));
+}
+
+#[test]
+fn a_line_no_part_holds_is_said_beside_the_parts_that_hold_the_others() {
+    assert_eq!(holding(&[(3, 6)]), (probe(&["first().", "inner/"]), true));
+    assert_eq!(holding(&[(14, 14)]), (Vec::new(), true));
+    assert_eq!(holding(&[(14, 99)]), (Vec::new(), true));
+    assert_eq!(holding(&[]), (Vec::new(), false));
+}

@@ -214,6 +214,52 @@ impl FileItems {
         self.unnamed
     }
 
+    /// The parts holding the lines of `ranges`, each first and last line
+    /// counted from 1: for each line the narrowest part holding it, and
+    /// whether only the file holds one. A part inside another found is left
+    /// out, since a change to it changes the one around it.
+    #[must_use]
+    pub fn holding(&self, ranges: &[(usize, usize)]) -> Holding<'_> {
+        let mut found: Vec<&Item> = Vec::new();
+        let mut outside = false;
+        for &(first, last) in ranges {
+            let mut line = first;
+            while line <= last {
+                // Every later line of the part found is held by it or by a
+                // part inside it, and every line before the next part that
+                // starts is held by none, so neither needs looking at.
+                let next = match self.narrowest(line, line) {
+                    Some(item) => {
+                        found.push(item);
+                        item.span.last_line.saturating_add(1)
+                    }
+                    None => {
+                        outside = true;
+                        let after = self
+                            .items
+                            .partition_point(|item| item.span.first_line <= line);
+                        match self.items.get(after) {
+                            Some(item) => item.span.first_line,
+                            None => break,
+                        }
+                    }
+                };
+                if next <= line {
+                    break;
+                }
+                line = next;
+            }
+        }
+        found.sort_by_key(|item| (item.span.bytes.start, item.span.bytes.end));
+        found.dedup_by(|one, other| std::ptr::eq(*one, *other));
+        let items = found
+            .iter()
+            .copied()
+            .filter(|item| !found.iter().any(|other| inside(item, other)))
+            .collect();
+        Holding { items, outside }
+    }
+
     /// The narrowest part holding every line from `first` to `last`, counted
     /// from 1; `None` where only the file holds them.
     #[must_use]
@@ -227,6 +273,35 @@ impl FileItems {
                     item.span.bytes.len(),
                 )
             })
+    }
+}
+
+/// Whether `item` lies inside `other` and is not where `other` is.
+fn inside(item: &Item, other: &Item) -> bool {
+    let (item, other) = (&item.span.bytes, &other.span.bytes);
+    other.start <= item.start && item.end <= other.end && other != item
+}
+
+/// The parts that hold some lines of a file, as [`FileItems::holding`]
+/// finds them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Holding<'a> {
+    items: Vec<&'a Item>,
+    outside: bool,
+}
+
+impl<'a> Holding<'a> {
+    /// Each part that is the narrowest holding one of the lines, none of
+    /// them inside another, in the order they start in the file.
+    #[must_use]
+    pub fn items(&self) -> &[&'a Item] {
+        &self.items
+    }
+
+    /// Whether a line is held by no part, only by the file.
+    #[must_use]
+    pub const fn outside(&self) -> bool {
+        self.outside
     }
 }
 
