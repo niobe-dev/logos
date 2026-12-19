@@ -87,12 +87,39 @@ pub struct Snapshot {
     pub skipped: Vec<Skipped>,
 }
 
+/// What a compiler-grade indexer found of a repository the last time it
+/// ran: each file it read, by the content it read, with the indexer's own
+/// account of it, which this crate does not read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Precise {
+    /// The indexer and its version, as it named itself.
+    pub tool: String,
+    /// The commit checked out when it ran, or `None` before the first.
+    pub head: Option<CommitId>,
+    /// When it started, in nanoseconds since the epoch.
+    pub taken: i64,
+    /// The files, in path order once read back.
+    pub files: Vec<PreciseFile>,
+}
+
+/// One file as a compiler-grade indexer read it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PreciseFile {
+    /// Where it is.
+    pub path: RepoPath,
+    /// The SHA-256 of the bytes the indexer read, so that a file changed
+    /// since is known not to be what it describes.
+    pub content: Sha256,
+    /// What the indexer found in it, in the reader's own stored form.
+    pub document: Vec<u8>,
+}
+
 /// The file the index is kept in, in the directory it is opened in.
 pub const FILE: &str = "index.sqlite";
 
 /// The version of the tables below. An index of another version is
 /// emptied and laid out again, since it is a cache.
-const SCHEMA: i64 = 1;
+const SCHEMA: i64 = 2;
 
 /// How long a writer waits for another to finish before giving up.
 const BUSY: Duration = Duration::from_secs(30);
@@ -129,9 +156,24 @@ const TABLES: &str = "
         why TEXT NOT NULL,
         PRIMARY KEY (repository, path)
     ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS precise (
+        repository INTEGER PRIMARY KEY REFERENCES repositories (id) ON DELETE CASCADE,
+        tool TEXT NOT NULL,
+        head TEXT,
+        taken INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS precise_files (
+        repository INTEGER NOT NULL REFERENCES precise (repository) ON DELETE CASCADE,
+        path TEXT NOT NULL,
+        content BLOB NOT NULL,
+        document BLOB NOT NULL,
+        PRIMARY KEY (repository, path)
+    ) WITHOUT ROWID;
 ";
 
 const DROP: &str = "
+    DROP TABLE IF EXISTS precise_files;
+    DROP TABLE IF EXISTS precise;
     DROP TABLE IF EXISTS skipped;
     DROP TABLE IF EXISTS files;
     DROP TABLE IF EXISTS repositories;
@@ -352,6 +394,98 @@ impl Index {
         transaction.commit().map_err(|error| failed(&error))
     }
 
+    /// What a compiler-grade indexer last found of the repository at
+    /// `root`, its files in path order; `None` where none has run.
+    pub fn precise(&self, root: &Path) -> Result<Option<Precise>, IndexError> {
+        let key = root.as_os_str().as_encoded_bytes();
+        let found: Option<(i64, String, Option<String>, i64)> = self
+            .connection
+            .query_row(
+                "SELECT precise.repository, tool, precise.head, precise.taken
+                 FROM precise JOIN repositories ON repositories.id = precise.repository
+                 WHERE root = ?1",
+                params![key],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .optional()
+            .map_err(|error| self.failed("read the compiler tier", &error))?;
+        let Some((id, tool, head, taken)) = found else {
+            return Ok(None);
+        };
+        let head = head
+            .map(|head| CommitId::new(&head).map_err(|_| self.corrupt("a commit's name")))
+            .transpose()?;
+        Ok(Some(Precise {
+            tool,
+            head,
+            taken,
+            files: self.precise_files(id)?,
+        }))
+    }
+
+    fn precise_files(&self, id: i64) -> Result<Vec<PreciseFile>, IndexError> {
+        let read = |what: &dyn fmt::Display| self.failed("read the compiler tier's files", what);
+        let mut statement = self
+            .connection
+            .prepare(
+                "SELECT path, content, document FROM precise_files
+                 WHERE repository = ?1 ORDER BY path",
+            )
+            .map_err(|error| read(&error))?;
+        let rows = statement
+            .query_map(params![id], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, Vec<u8>>(1)?,
+                    row.get::<_, Vec<u8>>(2)?,
+                ))
+            })
+            .map_err(|error| read(&error))?;
+        let mut files = Vec::new();
+        for row in rows {
+            let (path, content, document) = row.map_err(|error| read(&error))?;
+            files.push(PreciseFile {
+                path: RepoPath::new(&path).map_err(|_| self.corrupt("a path"))?,
+                content: sha256(&content).ok_or_else(|| self.corrupt("a content hash"))?,
+                document,
+            });
+        }
+        Ok(files)
+    }
+
+    /// Replaces what a compiler-grade indexer found of the repository at
+    /// `root` with `precise`, in one transaction, as [`Index::save`] does a
+    /// snapshot. A repository never indexed is refused, since what the
+    /// indexer found is read against the files a snapshot holds.
+    pub fn save_precise(&mut self, root: &Path, precise: &Precise) -> Result<(), IndexError> {
+        let path = self.path.clone();
+        let failed = |what: &dyn fmt::Display| IndexError::Sqlite {
+            path: path.clone(),
+            doing: "save the compiler tier",
+            why: what.to_string(),
+        };
+        let transaction = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|error| failed(&error))?;
+        let key = root.as_os_str().as_encoded_bytes();
+        let id: Option<i64> = transaction
+            .query_row(
+                "SELECT id FROM repositories WHERE root = ?1",
+                params![key],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|error| failed(&error))?;
+        let Some(id) = id else {
+            return Err(IndexError::Unindexed {
+                root: root.to_path_buf(),
+            });
+        };
+        write_precise(&transaction, id, precise).map_err(|error| failed(&error))?;
+        transaction.commit().map_err(|error| failed(&error))
+    }
+
     /// Whether SQLite finds the index's file whole.
     pub fn whole_on_disk(&self) -> Result<bool, IndexError> {
         let answer: String = self
@@ -508,6 +642,33 @@ fn write(
     Ok(())
 }
 
+/// Replaces the compiler tier of the repository `id`.
+fn write_precise(transaction: &Connection, id: i64, precise: &Precise) -> rusqlite::Result<()> {
+    transaction.execute("DELETE FROM precise WHERE repository = ?1", params![id])?;
+    transaction.execute(
+        "INSERT INTO precise (repository, tool, head, taken) VALUES (?1, ?2, ?3, ?4)",
+        params![
+            id,
+            precise.tool,
+            precise.head.as_ref().map(CommitId::as_str),
+            precise.taken
+        ],
+    )?;
+    let mut file = transaction.prepare(
+        "INSERT OR REPLACE INTO precise_files (repository, path, content, document)
+         VALUES (?1, ?2, ?3, ?4)",
+    )?;
+    for one in &precise.files {
+        file.execute(params![
+            id,
+            one.path.as_str(),
+            one.content.bytes().as_slice(),
+            one.document
+        ])?;
+    }
+    Ok(())
+}
+
 /// The repository's row, written with the snapshot's commit, time and
 /// count, and its id.
 fn repository(transaction: &Connection, root: &Path, snapshot: &Snapshot) -> Result<i64, Written> {
@@ -581,6 +742,12 @@ pub enum IndexError {
         /// The file.
         path: String,
     },
+    /// What a compiler-grade indexer found was handed in for a repository
+    /// the index holds no snapshot of.
+    Unindexed {
+        /// The repository's root.
+        root: PathBuf,
+    },
 }
 
 impl fmt::Display for IndexError {
@@ -607,6 +774,11 @@ impl fmt::Display for IndexError {
                     "{path}: the snapshot names it, and no store of it is kept"
                 )
             }
+            Self::Unindexed { root } => write!(
+                f,
+                "{}: not indexed yet, so what the compiler found has nothing to be read against",
+                root.display()
+            ),
         }
     }
 }

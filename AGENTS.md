@@ -219,8 +219,11 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   it looked like on disk and whether it lies over the commit, and each file skipped and why —
   replaced in one transaction, which writes only the rows that differ, so a writer killed on the
   way or another saving at once leaves the old snapshot or the new, and refused where it names a file whose store is kept
-  nowhere. A file there that is no SQLite database, or an index of another layout, is emptied
-  and laid out again. `tests/index.rs` runs it on a real file: a store and a snapshot read back,
+  nowhere. Beside each snapshot, what a compiler-grade indexer last found (`Precise`): the indexer,
+  the commit and when it ran, and each file it read by the content it read, with its document in
+  the reader's own form — replaced whole in one transaction, kept across snapshots, and refused
+  for a repository never indexed. A file there that is no SQLite database, or an index of another
+  layout, is emptied and laid out again. `tests/index.rs` runs it on a real file: a store and a snapshot read back,
   a reopened index, a file that is no index and one of another version, two processes saving at
   once and a writer killed ten times mid-save, each leaving a whole index SQLite checks, and
   nothing written beside the directory it is given.

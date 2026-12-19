@@ -164,7 +164,10 @@ fn a_byte_changed_anywhere_and_random_bytes_never_panic() {
 
 #[test]
 #[ignore = "reads the index LOGOS_SCIP_FILE names, which is on no machine but the one it was made on"]
-#[allow(clippy::print_stderr, reason = "what it read is the point of running it")]
+#[allow(
+    clippy::print_stderr,
+    reason = "what it read is the point of running it"
+)]
 fn the_index_logos_scip_file_names_is_read() {
     let path = std::env::var_os("LOGOS_SCIP_FILE").expect("LOGOS_SCIP_FILE names an index");
     let bytes = fs::read(path).expect("the index reads");

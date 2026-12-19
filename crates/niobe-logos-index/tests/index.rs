@@ -17,7 +17,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use niobe_logos_core::{CommitId, RepoPath, Sha256};
-use niobe_logos_index::{Index, Indexed, Skipped, Snapshot, Stat, Store};
+use niobe_logos_index::{
+    Index, IndexError, Indexed, Precise, PreciseFile, Skipped, Snapshot, Stat, Store,
+};
 
 /// A directory of its own under the system's temporary directory, taken
 /// away when the test ends.
@@ -291,6 +293,79 @@ fn the_index_keeps_to_the_directory_it_is_given_and_its_owner() {
 
 /// The two snapshots a writer saves in turn, large enough that a kill
 /// lands in the middle of saving one.
+fn precise(files: &[(&str, &str)]) -> Precise {
+    Precise {
+        tool: "rust-analyzer 1.91.0".to_owned(),
+        head: Some(CommitId::new(&"b".repeat(64)).expect("a commit")),
+        taken: 1_700_000_000_900_000_000,
+        files: files
+            .iter()
+            .map(|(path, text)| PreciseFile {
+                path: RepoPath::new(path).expect("a path"),
+                content: hash(text),
+                document: format!("document of {text}").into_bytes(),
+            })
+            .collect(),
+    }
+}
+
+#[test]
+fn what_the_compiler_tier_found_reads_back_as_saved_its_files_in_path_order() {
+    let scratch = Scratch::new();
+    let files = [("b.rs", "fn b() {}"), ("a.rs", "fn a() {}")];
+    let mut index = scratch.open();
+    index
+        .save(Path::new(ROOT), &snapshot(&files), &stores(&files))
+        .expect("saves");
+    assert_eq!(index.precise(Path::new(ROOT)).expect("reads"), None);
+
+    index
+        .save_precise(Path::new(ROOT), &precise(&files))
+        .expect("saves");
+
+    let mut expected = precise(&files);
+    expected.files.reverse();
+    assert_eq!(
+        index.precise(Path::new(ROOT)).expect("reads"),
+        Some(expected)
+    );
+}
+
+#[test]
+fn a_later_run_of_the_compiler_tier_replaces_the_earlier_whole_and_a_snapshot_keeps_it() {
+    let scratch = Scratch::new();
+    let files = [("a.rs", "fn a() {}"), ("b.rs", "fn b() {}")];
+    let mut index = scratch.open();
+    index
+        .save(Path::new(ROOT), &snapshot(&files), &stores(&files))
+        .expect("saves");
+    index
+        .save_precise(Path::new(ROOT), &precise(&files))
+        .expect("saves");
+
+    let later = precise(&[("c.rs", "fn c() {}")]);
+    index.save_precise(Path::new(ROOT), &later).expect("saves");
+    index
+        .save(Path::new(ROOT), &snapshot(&files), &stores(&files))
+        .expect("saves");
+
+    assert_eq!(index.precise(Path::new(ROOT)).expect("reads"), Some(later));
+}
+
+#[test]
+fn the_compiler_tier_of_a_repository_never_indexed_is_refused_and_nothing_is_saved() {
+    let scratch = Scratch::new();
+    let mut index = scratch.open();
+
+    let refused = index.save_precise(Path::new(ROOT), &precise(&[("a.rs", "fn a() {}")]));
+
+    assert!(
+        matches!(refused, Err(IndexError::Unindexed { ref root }) if root == Path::new(ROOT)),
+        "{refused:?}"
+    );
+    assert_eq!(index.precise(Path::new(ROOT)).expect("reads"), None);
+}
+
 fn turns() -> [Vec<(String, String)>; 2] {
     [0, 1].map(|turn| {
         (0..3000)
