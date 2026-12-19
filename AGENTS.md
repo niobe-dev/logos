@@ -122,7 +122,29 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   Depends on no other workspace crate.
 - **`crates/niobe-logos-syntax/`** — the parts of a source file read from its syntax alone, with
   tree-sitter, before any compiler has answered and for a file changed since the last index.
-  Depends on `niobe-logos-core` only.
+  Depends on `niobe-logos-core` only. `lib.rs` is what a file reads into: each part's symbol,
+  kind, the part holding it, its span — from the doc comments and attributes directly above it,
+  no blank line between, to its last line — its signature as written and three hashes, and the
+  narrowest part holding a range of lines. `rust.rs` reads Rust and names each part as
+  rust-analyzer's SCIP index does, so the compiler's answer joins it by name: a module, a type,
+  a trait and its methods, a function, and a method under `impl#[<self type>]` — and the trait,
+  last segment and arguments, after it — in the file or module where its impl block is written,
+  the self type spaced as rust-analyzer writes it and a leading `super::` resolved from the
+  crate; where rust-analyzer would shorten or lengthen the path otherwise, the names differ and
+  the hashes find the part again. What is written inside a function body is no part, nor is a
+  `mod` with no body, which is a file of its own; a name written twice in a file is read once
+  and listed, and an item nested past the deepest symbol is counted. `grammar.rs` is the node
+  kinds the reader acts on, per grammar. `tokens.rs` feeds a node's tokens to a hash, comments
+  and spacing left out and a comma before `}` or `]` too, since a formatter adds one and it
+  changes nothing, but not before `)`, where `(x,)` is a tuple: the signature hash is the
+  attributes and the item without its body, the body hash the body, and a surface hash — of a
+  file and of each module — the signatures of the items in it that carry a visibility, impl
+  blocks' methods among them, function bodies and constants' values left out, and each module
+  in it by its own surface. `tests/fixture.rs` reads the crate under `tests/fixtures/shapes/`
+  against the tables its README works out by hand from the source, in rust-analyzer's shape;
+  `tests/read.rs` holds the naming and hashing rules on small sources; `tests/trees.rs` reads
+  thousands of seeded random sources and every Rust file of this repository, and, ignored, the
+  tree `LOGOS_READ_DIR` names, printing what it came to.
 - **`crates/niobe-logos-cli/`** — the `logos` binary. `main.rs` reads what a run was asked for off
   its first argument: `--version`, `--help`, and a refusal of everything else, an unknown argument
   shown escaped, since a terminal acts on what it is sent. `tests/cli.rs` runs the binary.
@@ -309,7 +331,12 @@ Where tests live:
   small enough to read, or taken from the language's own compiler, with how it was derived written
   in the fixture's README. A reader of code cannot check itself.
 - **A timing test** is a binary of its own, timed only in an optimised build, asserting the median
-  or the fastest of several runs; the debug suite reports it ignored. There is none yet.
+  or the fastest of several runs; the debug suite reports it ignored.
+  `niobe-logos-syntax/tests/linear.rs` reads each shape of file a reader could go back over —
+  many items, a trait of many default methods, modules nested deep, one long type, attributes
+  piled above one item, one name written many times, deep brackets — at one size and four times
+  it, the fastest of eleven readings of each, and holds the ratio under the 8 that a reader going
+  back over what it read would pass.
 
 ### 6.1 The gate
 
@@ -319,6 +346,7 @@ Run all of it, in this order, and report exact pass/fail counts — never infer 
 cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+cargo test --release -p niobe-logos-syntax --test linear
 cargo xtask layering
 cargo xtask headers
 cargo xtask audit

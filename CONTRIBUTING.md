@@ -29,6 +29,7 @@ The gate has to be green on your machine. In order:
 cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+cargo test --release -p niobe-logos-syntax --test linear
 cargo xtask layering
 cargo xtask headers
 cargo xtask audit

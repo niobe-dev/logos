@@ -93,6 +93,14 @@ fn ci() -> Result<(), String> {
         "warnings",
     ])?;
     cargo(&["test", "--workspace"])?;
+    cargo(&[
+        "test",
+        "--release",
+        "--package",
+        "niobe-logos-syntax",
+        "--test",
+        "linear",
+    ])?;
     layering()?;
     headers()?;
     audit()?;

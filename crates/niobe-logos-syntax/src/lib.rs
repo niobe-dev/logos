@@ -5,3 +5,212 @@
 //! namespaces, types and functions, each with its span and the hash of its
 //! signature and body, read before any compiler has answered and for a file
 //! changed since the last index.
+//!
+//! A part is named as rust-analyzer names it, so that the compiler tier's
+//! answer joins it: a method by the impl block it is written in,
+//! `impl#[<self type>]`, in the module that holds the impl. The self type is
+//! written from the text, where rust-analyzer writes the shortest path to the
+//! type from that module, so the two agree where the type is written as it
+//! is in scope and may differ where it is not; a record anchored on a name
+//! that differs is found again by its hash.
+//!
+//! A part sits in the tree where it is written: a method under the file or
+//! namespace holding its impl block, a trait's own method declarations under
+//! the trait. Items inside a function's body, constants, statics, macros and
+//! associated items are no part: their lines belong to the part around them.
+
+mod grammar;
+mod rust;
+mod tokens;
+
+use std::fmt;
+use std::ops::Range;
+
+use niobe_logos_core::symbol::SymbolError;
+use niobe_logos_core::{NodeKind, Sha256, Symbol};
+
+pub use rust::read_rust;
+
+/// The largest file read, in bytes. A source file past it is generated or
+/// data, and is refused rather than held whole.
+pub const LARGEST: usize = 16 * 1024 * 1024;
+
+/// Where a part is in its file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Span {
+    first_line: usize,
+    last_line: usize,
+    bytes: Range<usize>,
+}
+
+impl Span {
+    /// Its first line, counted from 1.
+    #[must_use]
+    pub const fn first_line(&self) -> usize {
+        self.first_line
+    }
+
+    /// Its last line, counted from 1.
+    #[must_use]
+    pub const fn last_line(&self) -> usize {
+        self.last_line
+    }
+
+    /// Its bytes in the file.
+    #[must_use]
+    pub fn bytes(&self) -> Range<usize> {
+        self.bytes.clone()
+    }
+
+    /// Whether it holds every line from `first` to `last`.
+    #[must_use]
+    pub const fn holds(&self, first: usize, last: usize) -> bool {
+        self.first_line <= first && last <= self.last_line
+    }
+}
+
+/// A namespace, a type or a function read from a file's syntax.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Item {
+    symbol: Symbol,
+    kind: NodeKind,
+    parent: Option<Symbol>,
+    span: Span,
+    signature: String,
+    signature_hash: Sha256,
+    body_hash: Option<Sha256>,
+    surface_hash: Option<Sha256>,
+}
+
+impl Item {
+    /// Its name, as rust-analyzer would write it.
+    #[must_use]
+    pub const fn symbol(&self) -> &Symbol {
+        &self.symbol
+    }
+
+    /// What kind of part it is.
+    #[must_use]
+    pub const fn kind(&self) -> NodeKind {
+        self.kind
+    }
+
+    /// The part holding it, or `None` where the file does.
+    #[must_use]
+    pub const fn parent(&self) -> Option<&Symbol> {
+        self.parent.as_ref()
+    }
+
+    /// Where it is in the file, from the doc comments and attributes
+    /// directly above it.
+    #[must_use]
+    pub const fn span(&self) -> &Span {
+        &self.span
+    }
+
+    /// Its signature as written: the item without its doc comments,
+    /// attributes and body. It holds what the file holds, so a caller that
+    /// shows it escapes it first.
+    #[must_use]
+    pub fn signature(&self) -> &str {
+        &self.signature
+    }
+
+    /// The hash of its signature's tokens, its attributes with them,
+    /// comments and spacing left out.
+    #[must_use]
+    pub const fn signature_hash(&self) -> &Sha256 {
+        &self.signature_hash
+    }
+
+    /// The hash of its body's tokens, comments and spacing left out; `None`
+    /// where it has no body, as a unit struct or a trait's method
+    /// declaration has none.
+    #[must_use]
+    pub const fn body_hash(&self) -> Option<&Sha256> {
+        self.body_hash.as_ref()
+    }
+
+    /// For a namespace, the hash of its public items' signatures, as
+    /// [`FileItems::surface`] is a file's; `None` for anything else.
+    #[must_use]
+    pub const fn surface_hash(&self) -> Option<&Sha256> {
+        self.surface_hash.as_ref()
+    }
+}
+
+/// Every part read from one file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileItems {
+    items: Vec<Item>,
+    surface: Sha256,
+    duplicates: Vec<Symbol>,
+    unnamed: usize,
+}
+
+impl FileItems {
+    /// The parts, in the order they start in the file.
+    #[must_use]
+    pub fn items(&self) -> &[Item] {
+        &self.items
+    }
+
+    /// The hash of the signatures of the file's public items, its public
+    /// methods among them: what changes when the file's surface does.
+    #[must_use]
+    pub const fn surface(&self) -> &Sha256 {
+        &self.surface
+    }
+
+    /// The names a second part in the file would have had too, as two
+    /// functions under different `cfg`s do; only the first of each is a part.
+    #[must_use]
+    pub fn duplicates(&self) -> &[Symbol] {
+        &self.duplicates
+    }
+
+    /// How many items could not be named in a symbol, as one nested past
+    /// the deepest a symbol goes cannot; none of them is a part.
+    #[must_use]
+    pub const fn unnamed(&self) -> usize {
+        self.unnamed
+    }
+
+    /// The narrowest part holding every line from `first` to `last`, counted
+    /// from 1; `None` where only the file holds them.
+    #[must_use]
+    pub fn narrowest(&self, first: usize, last: usize) -> Option<&Item> {
+        self.items
+            .iter()
+            .filter(|item| item.span.holds(first, last))
+            .min_by_key(|item| {
+                (
+                    item.span.last_line - item.span.first_line,
+                    item.span.bytes.len(),
+                )
+            })
+    }
+}
+
+/// Why a file could not be read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SyntaxError {
+    /// The file is larger than [`LARGEST`].
+    TooLarge,
+    /// The parser gave no tree.
+    Parser,
+    /// The package or a module path cannot be written in a symbol.
+    Name(SymbolError),
+}
+
+impl fmt::Display for SyntaxError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::TooLarge => write!(f, "the file is larger than {LARGEST} bytes"),
+            Self::Parser => f.write_str("the parser gave no tree"),
+            Self::Name(error) => write!(f, "a name cannot be written in a symbol: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for SyntaxError {}

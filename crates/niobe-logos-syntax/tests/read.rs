@@ -1,0 +1,300 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) Viacheslav Shynkarenko
+
+//! What a Rust file's parts are named and hashed by, on small sources
+//! written for each case.
+
+#![allow(
+    clippy::expect_used,
+    reason = "test helpers: a failed expectation is the test failing"
+)]
+
+use niobe_logos_core::Symbol;
+use niobe_logos_syntax::{FileItems, Item, SyntaxError, read_rust};
+
+fn read(source: &str) -> FileItems {
+    read_in(source, &[])
+}
+
+fn read_in(source: &str, module: &[&str]) -> FileItems {
+    read_rust(source, "probe", module).expect("a small source within the limit reads")
+}
+
+fn symbol(descriptors: &str) -> Symbol {
+    Symbol::parse(&format!("cargo probe . {descriptors}")).expect("the test writes a symbol")
+}
+
+fn item<'a>(items: &'a FileItems, descriptors: &str) -> &'a Item {
+    let wanted = symbol(descriptors);
+    items
+        .items()
+        .iter()
+        .find(|item| item.symbol() == &wanted)
+        .unwrap_or_else(|| panic!("`{descriptors}` is read"))
+}
+
+fn names(items: &FileItems) -> Vec<String> {
+    items
+        .items()
+        .iter()
+        .map(|item| {
+            let written = item.symbol().to_string();
+            written
+                .strip_prefix("cargo probe . ")
+                .unwrap_or(&written)
+                .to_owned()
+        })
+        .collect()
+}
+
+const ORIGINAL: &str = "\
+pub struct Point { pub x: i32 }
+
+pub fn area(side: i32) -> i32 {
+    side * side
+}
+
+fn private(value: i32) -> i32 {
+    value + 1
+}
+
+pub mod shapes {
+    pub fn round() -> u8 { 1 }
+}
+";
+
+const REFORMATTED: &str = "\
+// A comment the original does not have.
+pub struct Point {
+    pub x : i32,
+}
+
+
+
+pub fn area( side : i32 )->i32 { /* nor this */ side*side }
+
+fn private(value: i32) -> i32
+{
+    value + 1 // nor this
+}
+
+pub mod shapes { pub fn round() -> u8 {
+    1
+} }
+";
+
+#[test]
+fn a_reformat_and_new_comments_change_no_hash() {
+    let before = read(ORIGINAL);
+    let after = read(REFORMATTED);
+    assert_eq!(names(&before), names(&after));
+    for (old, new) in before.items().iter().zip(after.items()) {
+        assert_eq!(
+            old.signature_hash(),
+            new.signature_hash(),
+            "{}",
+            old.symbol()
+        );
+        assert_eq!(old.body_hash(), new.body_hash(), "{}", old.symbol());
+        assert_eq!(old.surface_hash(), new.surface_hash(), "{}", old.symbol());
+    }
+    assert_eq!(before.surface(), after.surface());
+}
+
+#[test]
+fn one_token_changed_in_a_body_changes_that_body_hash_alone() {
+    let before = read(ORIGINAL);
+    let after = read(&ORIGINAL.replace("side * side", "side * 2"));
+    let (old, new) = (item(&before, "area()."), item(&after, "area()."));
+    assert_ne!(old.body_hash(), new.body_hash());
+    assert_eq!(old.signature_hash(), new.signature_hash());
+    for (old, new) in before.items().iter().zip(after.items()) {
+        if old.symbol() != &symbol("area().") {
+            assert_eq!(old.body_hash(), new.body_hash(), "{}", old.symbol());
+        }
+    }
+    assert_eq!(before.surface(), after.surface());
+}
+
+#[test]
+fn a_public_signature_changed_changes_the_surface_and_a_private_one_does_not() {
+    let before = read(ORIGINAL);
+    let public = read(&ORIGINAL.replace("area(side: i32)", "area(side: i64)"));
+    let private = read(&ORIGINAL.replace("private(value: i32)", "private(value: i64)"));
+    assert_ne!(before.surface(), public.surface());
+    assert_ne!(
+        item(&before, "area().").signature_hash(),
+        item(&public, "area().").signature_hash()
+    );
+    assert_eq!(before.surface(), private.surface());
+    assert_ne!(
+        item(&before, "private().").signature_hash(),
+        item(&private, "private().").signature_hash()
+    );
+}
+
+#[test]
+fn a_modules_surface_moves_with_its_public_signatures_and_not_its_bodies() {
+    let before = read(ORIGINAL);
+    let body = read(&ORIGINAL.replace("u8 { 1 }", "u8 { 2 }"));
+    let signature = read(&ORIGINAL.replace("round()", "round(turns: u8)"));
+    let surface = |items: &FileItems| item(items, "shapes/").surface_hash().copied();
+    assert!(surface(&before).is_some());
+    assert_eq!(surface(&before), surface(&body));
+    assert_ne!(surface(&before), surface(&signature));
+    assert_eq!(item(&before, "area().").surface_hash(), None);
+}
+
+#[test]
+fn an_attribute_above_an_item_is_part_of_its_signature_and_its_span() {
+    let plain = read("fn tested() {}\n");
+    let marked = read("#[test]\nfn tested() {}\n");
+    let (plain, marked) = (item(&plain, "tested()."), item(&marked, "tested()."));
+    assert_ne!(plain.signature_hash(), marked.signature_hash());
+    assert_eq!(plain.body_hash(), marked.body_hash());
+    assert_eq!(
+        (marked.span().first_line(), marked.span().last_line()),
+        (1, 2)
+    );
+}
+
+#[test]
+fn a_blank_line_parts_a_comment_from_the_item_below_it() {
+    let items = read("/// Its doc.\n#[inline]\nfn near() {}\n\n// Loose.\n\nfn far() {}\n");
+    let near = item(&items, "near().");
+    let far = item(&items, "far().");
+    assert_eq!((near.span().first_line(), near.span().last_line()), (1, 3));
+    assert_eq!((far.span().first_line(), far.span().last_line()), (7, 7));
+}
+
+#[test]
+fn an_inner_doc_comment_belongs_to_the_file_and_not_the_first_item() {
+    let items = read("//! The crate.\nfn first() {}\n");
+    let first = item(&items, "first().");
+    assert_eq!(first.span().first_line(), 2);
+}
+
+#[test]
+fn a_raw_identifier_is_named_without_its_prefix() {
+    let items = read("fn r#match() {}\n");
+    assert_eq!(names(&items), ["match()."]);
+}
+
+#[test]
+fn a_trait_impl_names_its_methods_by_the_self_type_and_the_trait_with_its_arguments() {
+    let items = read(
+        "struct Wide;\nimpl std::convert::From<u8> for Wide {\n    fn from(_: u8) -> Self { Wide }\n}\n",
+    );
+    assert_eq!(names(&items), ["Wide#", "impl#[Wide][`From<u8>`]from()."]);
+}
+
+#[test]
+fn a_self_type_written_through_super_is_named_from_the_crate() {
+    let items = read_in("impl super::Outer {\n    fn up(&self) {}\n}\n", &["a", "b"]);
+    assert_eq!(names(&items), ["a/b/impl#[`crate::a::Outer`]up()."]);
+}
+
+#[test]
+fn a_self_type_is_spaced_as_rust_analyzer_spaces_it() {
+    let items = read("impl Pair< u8 ,u8 > {\n    fn left(&self) {}\n}\n");
+    assert_eq!(names(&items), ["impl#[`Pair<u8, u8>`]left()."]);
+}
+
+#[test]
+fn a_method_is_held_by_where_its_impl_is_written() {
+    let items = read(
+        "struct Held;\nmod elsewhere {\n    impl super::Held {\n        fn here(&self) {}\n    }\n}\n",
+    );
+    let method = item(&items, "elsewhere/impl#[`crate::Held`]here().");
+    assert_eq!(method.parent(), Some(&symbol("elsewhere/")));
+}
+
+#[test]
+fn what_is_written_inside_a_function_body_is_not_a_part() {
+    let items = read("fn outer() {\n    fn inner() {}\n    struct Local;\n}\n");
+    assert_eq!(names(&items), ["outer()."]);
+}
+
+#[test]
+fn a_name_written_twice_in_a_file_is_listed_as_a_duplicate_and_read_once() {
+    let items = read("#[cfg(unix)]\nfn twice() {}\n#[cfg(windows)]\nfn twice() {}\n");
+    assert_eq!(names(&items), ["twice()."]);
+    assert_eq!(items.duplicates(), [symbol("twice().")]);
+    assert_eq!(item(&items, "twice().").span().first_line(), 1);
+}
+
+#[test]
+fn modules_nested_past_the_deepest_symbol_are_counted_and_not_read() {
+    let depth = 80;
+    let source = format!(
+        "{}fn bottom() {{}}{}",
+        "mod m { ".repeat(depth),
+        " }".repeat(depth)
+    );
+    let items = read(&source);
+    assert!(items.unnamed() > 0);
+    assert!(items.items().len() < depth);
+}
+
+#[test]
+fn a_file_past_the_largest_read_is_refused() {
+    let source = " ".repeat(16 * 1024 * 1024 + 1);
+    assert!(matches!(
+        read_rust(&source, "probe", &[]),
+        Err(SyntaxError::TooLarge)
+    ));
+}
+
+#[test]
+fn a_package_name_that_cannot_be_in_a_symbol_is_refused() {
+    assert!(matches!(
+        read_rust("fn a() {}", "two words", &[]),
+        Err(SyntaxError::Name(_))
+    ));
+}
+
+#[test]
+fn a_comma_before_a_closing_paren_is_a_change_since_it_can_make_a_tuple() {
+    let one = read("type One = (u8);\n");
+    let tuple = read("type One = (u8,);\n");
+    assert_ne!(
+        item(&one, "One#").signature_hash(),
+        item(&tuple, "One#").signature_hash()
+    );
+}
+
+#[test]
+fn a_comma_before_a_closing_brace_or_bracket_is_no_change() {
+    let bare = read("const LIST: [u8; 1] = [1];\nenum Kind { A }\n");
+    let trailing = read("const LIST: [u8; 1] = [1,];\nenum Kind { A, }\n");
+    assert_eq!(
+        item(&bare, "Kind#").signature_hash(),
+        item(&trailing, "Kind#").signature_hash()
+    );
+    assert_eq!(bare.surface(), trailing.surface());
+}
+
+#[test]
+fn a_body_changed_inside_a_public_module_leaves_the_files_surface_as_it_was() {
+    let before = read(ORIGINAL);
+    let after = read(&ORIGINAL.replace("u8 { 1 }", "u8 { 2 }"));
+    assert_eq!(before.surface(), after.surface());
+}
+
+#[test]
+fn a_public_signature_changed_inside_a_public_module_changes_the_files_surface() {
+    let before = read(ORIGINAL);
+    let after = read(&ORIGINAL.replace("round()", "round(turns: u8)"));
+    assert_ne!(before.surface(), after.surface());
+}
+
+#[test]
+fn a_default_method_body_changed_in_a_public_trait_leaves_the_surface_as_it_was() {
+    let trait_with =
+        |body: &str| format!("pub trait Sized {{\n    fn size(&self) -> u8 {{ {body} }}\n}}\n");
+    let before = read(&trait_with("1"));
+    let after = read(&trait_with("2"));
+    let signature = read(&trait_with("1").replace("&self", "&mut self"));
+    assert_eq!(before.surface(), after.surface());
+    assert_ne!(before.surface(), signature.surface());
+}
