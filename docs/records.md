@@ -22,8 +22,9 @@ turned_down = ["Cut the header at 4 KiB."]
 [about]
 anchored = "named"
 symbol = "cargo example . header/read()."
-part = "body"
-hash = "sha256:<64 lowercase hex digits>"
+part = "item"
+signature = "sha256:<64 lowercase hex digits>"
+body = "sha256:<64 lowercase hex digits>"
 
 [author]
 kind = "agent"
@@ -77,8 +78,14 @@ A part is written with these keys:
 | Key | Holds |
 | --- | --- |
 | `symbol` or `path` | The node: a symbol in Logos's form for a namespace, a type or a function, or a path inside the repository, `/`-separated, for a file or folder. Exactly one of the two. |
-| `part` | `"signature"` or `"body"` for a type or function, `"surface"` for a file or namespace, `"path"` for a file or folder held by its path alone. |
-| `hash` | `sha256:` and the hex of the part's normalised tokens. Absent for `"path"`, required otherwise. |
+| `part` | `"item"` for a type or function, `"surface"` for a file or namespace, `"path"` for a file or folder held by its path alone. |
+| `signature` | For `"item"`: `sha256:` and the hex of its signature's normalised tokens — its attributes, however far above it, and the item without its own name and its body. Required. |
+| `body` | For `"item"`: the same of its body's tokens. Absent where it has none, as a unit struct or a trait's method declaration has none. |
+| `hash` | For `"surface"`: the same of the public surface's tokens — each public item's attributes and signature, a function's body left out and a type whole, each impl block with a public method, or of a trait, by what it implements for which type and those methods' signatures, and each public module by its own surface. Required. |
+
+A token is normalised by leaving out comments and spacing, and a comma directly before `}` or `]`,
+which a formatter adds or takes away; a comma before `)` is kept, since `(x,)` is a tuple. A key
+another kind of part has is refused.
 
 The part's commit is the record's `commit`.
 
@@ -143,6 +150,27 @@ The same decision is written as the same bytes, and so under the same name, on e
   What a record's words say of its author, its freshness or its confirmation gains it nothing: the
   author is the `[author]` table alone, which `logos decide` writes as a person, model and session
   unknown.
+
+## How a record's part reads now
+
+A record is never rewritten to follow the code; each time it is read, `logos decisions` says how
+each part it holds stands against the code as the index reads it then, uncommitted edits among it:
+
+- **as it was** where the node is there and every hash matches;
+- **its signature changed since** or **its body changed since** where the node is there and a hash
+  differs, the signature first; **its surface changed since** for a file or namespace;
+- **moved, unchanged, to** a node where the node is gone and the same hashes stand at exactly one
+  other, as a function renamed or moved to another file with nothing else changed does;
+- **gone; the same code stands at N parts** where they stand at several, so which it became is not
+  guessed;
+- **gone** where they stand nowhere;
+- **not read now, so not compared** where the node is there but read as a part of another kind, as
+  a file the index no longer reads is.
+
+A folder, or a file the index does not read, is held by its path and is as it was while something
+is there. What is compared is the part's own tokens: a change around it — an impl block's bounds,
+an import that makes a name it uses mean another — is not a change to it. A record whose part
+moved is counted where the part stands now.
 
 ## Reading a record
 

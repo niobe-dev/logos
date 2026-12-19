@@ -309,8 +309,15 @@ mod tests {
 
     fn anchor() -> Anchor {
         let node = NodeId::from(Symbol::parse("cargo example . header/read().").expect("a symbol"));
-        Anchor::new(node, Part::Body(Sha256::from_bytes([7; 32])), commit())
-            .expect("a function has a body")
+        Anchor::new(
+            node,
+            Part::Item {
+                signature: Sha256::from_bytes([7; 32]),
+                body: None,
+            },
+            commit(),
+        )
+        .expect("a function has a body")
     }
 
     fn draft() -> Draft {

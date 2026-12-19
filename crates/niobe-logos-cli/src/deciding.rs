@@ -11,13 +11,15 @@ use std::path::Path;
 use std::time::Instant;
 
 use niobe_logos_cli::anchoring::{self, Asked, OnDisk, Parts};
+use niobe_logos_cli::freshness::Now;
 use niobe_logos_cli::graph;
 use niobe_logos_cli::store::{self, ATTRIBUTES, README, Records, SHARED};
 use niobe_logos_core::decision::TestName;
 use niobe_logos_core::node::Tree;
 use niobe_logos_core::printable::{Shape, defuse};
 use niobe_logos_core::{
-    About, Anchor, Author, Decision, Draft, HeldBy, NodeId, RepoPath, Rule, Sha256, Timestamp,
+    About, Anchor, Author, Decision, Draft, Freshness, HeldBy, NodeId, Part, RepoPath, Rule,
+    Sha256, Timestamp,
 };
 use niobe_logos_records::{Extensions, Recorded, Written, write, written_time};
 use niobe_logos_repo::{Access, Added, Limits, Root};
@@ -249,7 +251,7 @@ fn decided(recorded: &Recorded, written: &Written, kept: &Kept) -> String {
         short(&written.name()),
         defuse(decision.what().as_str(), Shape::Line, WHAT_SHOWN)
     );
-    out.push_str(&about(decision.about(), "  "));
+    out.push_str(&about(decision.about(), "  ", None));
     out.push_str(&format!("  {}\n", by(decision.author())));
     match kept.added {
         Added::Written => out.push_str(&format!("  {}\n", kept.shown)),
@@ -259,13 +261,18 @@ fn decided(recorded: &Recorded, written: &Written, kept: &Kept) -> String {
 }
 
 /// Where a decision landed, in words, each line opening with `indent`.
-fn about(about: &About, indent: &str) -> String {
+fn about(about: &About, indent: &str, stand: Option<&Stand<'_>>) -> String {
+    let now = |anchor: &Anchor| {
+        stand.map_or_else(String::new, |stand| {
+            format!(": {}", standing(anchor.part(), &stand(anchor)))
+        })
+    };
     match about {
-        About::Named(anchor) => format!("{indent}about {}\n", part(anchor)),
+        About::Named(anchor) => format!("{indent}about {}{}\n", part(anchor), now(anchor)),
         About::Diff(anchors) => {
             let mut out = format!("{indent}about the uncommitted change, nothing being named:\n");
             for anchor in anchors.iter() {
-                out.push_str(&format!("{indent}  {}\n", part(anchor)));
+                out.push_str(&format!("{indent}  {}{}\n", part(anchor), now(anchor)));
             }
             out
         }
@@ -277,16 +284,50 @@ fn about(about: &About, indent: &str) -> String {
 
 /// A part a decision is held on, and by which of its hashes.
 fn part(anchor: &Anchor) -> String {
-    let held = match anchor.part().name() {
-        "signature" => "its signature",
-        "body" => "its body",
-        "surface" => "its surface",
-        _ => "its path",
+    let held = match anchor.part() {
+        Part::Item { body: Some(_), .. } => "its signature and body",
+        Part::Item { body: None, .. } => "its signature",
+        Part::Surface(_) => "its surface",
+        Part::Path => "its path",
     };
     format!(
         "{} ({held})",
         defuse(&anchor.node().to_string(), Shape::Line, PATH_SHOWN)
     )
+}
+
+/// How a part stands now, in words.
+fn standing(part: &Part, freshness: &Freshness) -> String {
+    match freshness {
+        Freshness::Fresh => "as it was".to_owned(),
+        Freshness::SignatureChanged => match part {
+            Part::Surface(_) => "its surface changed since".to_owned(),
+            Part::Item { .. } | Part::Path => "its signature changed since".to_owned(),
+        },
+        Freshness::BodyChanged => "its body changed since".to_owned(),
+        Freshness::Moved(node) => format!(
+            "moved, unchanged, to {}",
+            defuse(&node.to_string(), Shape::Line, PATH_SHOWN)
+        ),
+        Freshness::Gone => "gone".to_owned(),
+        Freshness::Ambiguous(nodes) => format!(
+            "gone; the same code stands at {} parts, so which it became is not known",
+            nodes.len()
+        ),
+        Freshness::Unread => "not read now, so not compared".to_owned(),
+    }
+}
+
+/// Whether a part reads as it was, where it stands now or where it moved.
+const fn unchanged(freshness: &Freshness) -> bool {
+    match freshness {
+        Freshness::Fresh | Freshness::Moved(_) => true,
+        Freshness::SignatureChanged
+        | Freshness::BodyChanged
+        | Freshness::Gone
+        | Freshness::Ambiguous(_)
+        | Freshness::Unread => false,
+    }
 }
 
 /// Who decided, as the writer supplied it.
@@ -329,8 +370,14 @@ pub(crate) fn run_decisions(asked: Option<&std::ffi::OsStr>) -> Result<String, F
     let shared = store::read_all(&Root::open(&place.root).map_err(failed)?, &shared_dir())
         .map_err(failed)?;
     let private = private_records(&place.root)?;
-    Ok(listed(tree, &level, &shared, &private))
+    let now = Now::new(loaded.files());
+    let stand =
+        |anchor: &Anchor| anchor.freshness(&now.seen(anchor, |path| on_disk(&place.root, path)));
+    Ok(listed(tree, &level, &shared, &private, &stand))
 }
+
+/// How a part a record holds stands now.
+type Stand<'a> = dyn Fn(&Anchor) -> Freshness + 'a;
 
 /// The part named, as a node of the tree.
 fn level(asked: Option<&std::ffi::OsStr>) -> Result<NodeId, Failure> {
@@ -368,7 +415,13 @@ struct Listed<'a> {
 }
 
 /// The decisions under `level`, counted and listed.
-fn listed(tree: &Tree, level: &NodeId, shared: &Records, private: &Records) -> String {
+fn listed(
+    tree: &Tree,
+    level: &NodeId,
+    shared: &Records,
+    private: &Records,
+    stand: &Stand<'_>,
+) -> String {
     let superseded: BTreeSet<Sha256> = shared
         .superseded()
         .into_iter()
@@ -385,7 +438,7 @@ fn listed(tree: &Tree, level: &NodeId, shared: &Records, private: &Records) -> S
                 .map(|(name, recorded)| (name, recorded, true)),
         )
         .filter(|(_, recorded, _)| {
-            places(recorded)
+            places(recorded, stand)
                 .iter()
                 .any(|at| step(tree, at, level) != Step::Outside)
         });
@@ -411,14 +464,29 @@ fn listed(tree: &Tree, level: &NodeId, shared: &Records, private: &Records) -> S
         NodeId::Path(path) if path.is_root() => "the repository's root".to_owned(),
         other => defuse(&other.to_string(), Shape::Line, PATH_SHOWN),
     };
+    let changed = shown
+        .iter()
+        .filter(|one| {
+            anchors(one.recorded)
+                .iter()
+                .any(|anchor| !unchanged(&stand(anchor)))
+        })
+        .count();
     let mut out = format!("decisions on {shown_level}: {}", shown.len());
-    if hidden > 0 {
-        out.push_str(&format!(" ({hidden} superseded, hidden)"));
+    let notes: Vec<String> = [
+        (changed > 0).then(|| format!("{changed} on code changed since")),
+        (hidden > 0).then(|| format!("{hidden} superseded, hidden")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    if !notes.is_empty() {
+        out.push_str(&format!(" ({})", notes.join("; ")));
     }
     out.push('\n');
-    out.push_str(&counted(tree, level, &shown_level, &shown));
+    out.push_str(&counted(tree, level, &shown_level, &shown, stand));
     for one in &shown {
-        out.push_str(&entry(one));
+        out.push_str(&entry(one, stand));
     }
     out.push_str(&unread(shared, private));
     out
@@ -426,11 +494,17 @@ fn listed(tree: &Tree, level: &NodeId, shared: &Records, private: &Records) -> S
 
 /// How many of `shown` are on `level` itself and on each part directly
 /// under it.
-fn counted(tree: &Tree, level: &NodeId, shown_level: &str, shown: &[Listed<'_>]) -> String {
+fn counted(
+    tree: &Tree,
+    level: &NodeId,
+    shown_level: &str,
+    shown: &[Listed<'_>],
+    stand: &Stand<'_>,
+) -> String {
     let mut itself = 0_usize;
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     for one in shown {
-        let steps: Vec<Step> = places(one.recorded)
+        let steps: Vec<Step> = places(one.recorded, stand)
             .iter()
             .map(|at| step(tree, at, level))
             .collect();
@@ -465,7 +539,7 @@ fn counted(tree: &Tree, level: &NodeId, shown_level: &str, shown: &[Listed<'_>])
 }
 
 /// One decision, listed.
-fn entry(one: &Listed<'_>) -> String {
+fn entry(one: &Listed<'_>, stand: &Stand<'_>) -> String {
     let decision = one.recorded.decision();
     let when = written_time(decision.at())
         .and_then(|at| at.get(..16).map(|minute| minute.replacen('T', " ", 1)))
@@ -476,7 +550,7 @@ fn entry(one: &Listed<'_>) -> String {
         by(decision.author()),
         defuse(decision.what().as_str(), Shape::Line, WHAT_SHOWN)
     );
-    out.push_str(&about(decision.about(), "    "));
+    out.push_str(&about(decision.about(), "    ", Some(stand)));
     if one.private {
         out.push_str("    private: kept on this machine alone\n");
     }
@@ -519,11 +593,30 @@ fn unread(shared: &Records, private: &Records) -> String {
 
 /// The nodes a decision is about: the root for one about the whole
 /// repository.
-fn places(recorded: &Recorded) -> Vec<NodeId> {
+fn places(recorded: &Recorded, stand: &Stand<'_>) -> Vec<NodeId> {
     match recorded.decision().about() {
-        About::Named(anchor) => vec![anchor.node().clone()],
-        About::Diff(anchors) => anchors.iter().map(|anchor| anchor.node().clone()).collect(),
+        About::Named(_) | About::Diff(_) => anchors(recorded)
+            .into_iter()
+            .map(|anchor| match stand(anchor) {
+                Freshness::Moved(node) => node,
+                Freshness::Fresh
+                | Freshness::SignatureChanged
+                | Freshness::BodyChanged
+                | Freshness::Gone
+                | Freshness::Ambiguous(_)
+                | Freshness::Unread => anchor.node().clone(),
+            })
+            .collect(),
         About::Root => vec![NodeId::Path(RepoPath::root())],
+    }
+}
+
+/// The parts a record holds; none for the whole repository.
+fn anchors(recorded: &Recorded) -> Vec<&Anchor> {
+    match recorded.decision().about() {
+        About::Named(anchor) => vec![anchor],
+        About::Diff(anchors) => anchors.iter().collect(),
+        About::Root => Vec::new(),
     }
 }
 

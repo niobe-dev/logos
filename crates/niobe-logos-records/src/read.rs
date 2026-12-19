@@ -386,6 +386,20 @@ impl Within {
             Self::Parts => "about.parts.hash",
         }
     }
+
+    const fn signature(self) -> &'static str {
+        match self {
+            Self::About => "about.signature",
+            Self::Parts => "about.parts.signature",
+        }
+    }
+
+    const fn body(self) -> &'static str {
+        match self {
+            Self::About => "about.body",
+            Self::Parts => "about.parts.body",
+        }
+    }
 }
 
 fn about(value: Option<&DeValue<'_>>, commit: &CommitId) -> Result<About, ReadError> {
@@ -422,27 +436,26 @@ fn parts(value: Option<&DeValue<'_>>, commit: &CommitId) -> Result<NonEmpty<Anch
 fn part(fields: &mut Fields<'_>, within: Within, commit: &CommitId) -> Result<Anchor, ReadError> {
     let node = node(fields, within)?;
     let held = match need_str(fields.take("part"), within.part())? {
-        "path" => {
-            if fields.take("hash").is_some() {
-                return Err(wrong(within.hash(), "absent for a part held by its path"));
-            }
-            Part::Path
-        }
-        name @ ("signature" | "body" | "surface") => {
-            let written = need_str(fields.take("hash"), within.hash())?;
-            let hash = Sha256::parse(written).map_err(|error| ReadError::Id {
-                key: within.hash().to_owned(),
-                error,
-            })?;
-            match name {
-                "signature" => Part::Signature(hash),
-                "body" => Part::Body(hash),
-                _ => Part::Surface(hash),
-            }
-        }
-        _ => return Err(wrong(within.part(), "signature, body, surface or path")),
+        "path" => Part::Path,
+        "surface" => Part::Surface(hash(fields.take("hash"), within.hash())?),
+        "item" => Part::Item {
+            signature: hash(fields.take("signature"), within.signature())?,
+            body: fields
+                .take("body")
+                .map(|body| hash(Some(body), within.body()))
+                .transpose()?,
+        },
+        _ => return Err(wrong(within.part(), "item, surface or path")),
     };
     Anchor::new(node, held, commit.clone()).map_err(ReadError::Anchor)
+}
+
+/// A part's hash, written as `sha256:` and its hex, under `key`.
+fn hash(value: Option<&DeValue<'_>>, key: &'static str) -> Result<Sha256, ReadError> {
+    Sha256::parse(need_str(value, key)?).map_err(|error| ReadError::Id {
+        key: key.to_owned(),
+        error,
+    })
 }
 
 fn node(fields: &mut Fields<'_>, within: Within) -> Result<NodeId, ReadError> {

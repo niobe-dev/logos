@@ -108,11 +108,12 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   two are added, and the `Ledger` is each model's measured total beside what no part was given,
   the total less what was shared out, a share of a model never measured or beyond what it spent
   refused. `anchor.rs` is where a record holds on to the code: a node's part as it stood at the
-  commit checked out — a type's or function's signature or body, a file's or namespace's public
-  surface, each by the hash of its tokens, or a folder by its path alone — each part allowed only
-  on a node that has it, read off the id; and how that part stands now by what an index sees of
-  it — fresh, its signature or its body changed, moved to one node, ambiguous among several, or
-  gone. With no index there is no answer, which a caller holds as `None`, never as fresh.
+  commit checked out — a type or function by its signature, without its own name, and its body,
+  a file's or namespace's public surface, each by the hash of its tokens, or a folder by its path
+  alone — each part allowed only on a node that has it, read off the id; and how that part stands
+  now by what an index sees of it — fresh, its signature or its body changed, moved to one node,
+  ambiguous among several, gone, or read as a part of another kind and so not compared. With no
+  index there is no answer, which a caller holds as `None`, never as fresh.
   `decision.rs` is a decision made about the code — what was decided in one sentence of at most
   300 characters, why in at most 8 KiB, at most eight options turned down, each a sentence — the
   part it is about, named, or else the parts the uncommitted change touched, or else the whole
@@ -316,17 +317,30 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   says the way.
   `anchoring.rs` is where a decision lands: `Asked::parse` reads `--about` as a symbol or
   `<path>[:<line>]`, and `Parts::named` puts it on the narrowest part holding it — a function or
-  type by its body hash, or its signature where it has none, a file or namespace by its surface,
+  type by its signature and body hashes, a file or namespace by its surface,
   and a folder or a file the index does not read by its path; with nothing named, `changed` reads
   the uncommitted change from git and `Parts::diffed` puts it on the narrowest part holding each
   changed range, an untracked file whole and a removed one by its path, the files themselves past
   32 parts, refused past 32 files, and the repository's root where nothing changed.
-  `.logos/` itself is never counted as changed. `deciding.rs` is `decide`, `decisions` and
+  `.logos/` itself is never counted as changed. `freshness.rs` is how a record's part stands
+  now: `Now` holds every part the index reads by its node and by its hashes, so a part still at
+  its node is compared hash for hash, one gone from it is found where the same hashes stand —
+  moved to one node, ambiguous among several, gone where none — and a path the index reads no
+  file at is asked of the disk; what is compared is the part's own tokens, never what is around
+  it. `tests/freshness.rs` is the freshness gate: thousands of crates generated from a model, a
+  decision held on every function, type, module and file through the anchoring a decision is
+  made with, one to three seeded edits made to the model — a token changed in a body, a
+  parameter, a return type, a visibility or an attribute changed, a field added, a part renamed,
+  moved, deleted or copied, a file renamed — and the crate written again in another layout of
+  spacing, line breaks, comments and trailing commas; every decision must read as the model
+  says, worked out from its tokens alone, and read fresh against the crate as it was in yet
+  another layout. `deciding.rs` is `decide`, `decisions` and
   `init`: `decide` brings the index up to date, anchors the decision, writes it as a person's,
   model and session unknown, and adds it under `.logos/records/` — or, with `--private`, under the
   data directory `store.rs` names, readable by its owner alone — saying where it landed and where
-  it is kept; `decisions` lists every record on a part and under it, newest first, the superseded
-  hidden and counted, each part below counted by the step under the one asked about, a part since
+  it is kept; `decisions` lists every record on a part and under it, newest first, each part it
+  holds with how it stands now, those on code changed since counted, the superseded hidden and
+  counted, a part that moved counted where it stands now, each part below counted by the step under the one asked about, a part since
   removed counted on the root, and every record not read said with why; `init` lays the records'
   directory out with a README and a `.gitattributes`, and says, for each remote on a host that
   serves public repositories, by its name and never its URL, that the shared records are as public

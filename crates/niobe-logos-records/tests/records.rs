@@ -110,11 +110,17 @@ fn anchor(random: &mut Seeded) -> Anchor {
     let (node, part) = match random.below(6) {
         0 => (
             symbol("cargo example . header/Header#read()."),
-            Part::Body(hash),
+            Part::Item {
+                signature: hash,
+                body: Some(random.hash()),
+            },
         ),
         1 => (
             symbol("cargo example . header/Header#"),
-            Part::Signature(hash),
+            Part::Item {
+                signature: hash,
+                body: None,
+            },
         ),
         2 => (symbol("cargo example . header/"), Part::Surface(hash)),
         3 => (path("src/header.rs"), Part::Surface(hash)),
@@ -302,8 +308,9 @@ turned_down = [\"Cut the header at 4 KiB.\"]
 [about]
 anchored = \"named\"
 symbol = \"cargo example . header/read().\"
-part = \"body\"
-hash = \"sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\"
+part = \"item\"
+signature = \"sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\"
+body = \"sha256:2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824\"
 
 [author]
 kind = \"agent\"
@@ -336,7 +343,7 @@ fn the_example_on_the_format_page_reads() {
     };
     assert_eq!(anchor.node(), &symbol("cargo example . header/read()."));
     assert_eq!(anchor.commit(), &commit());
-    assert!(matches!(anchor.part(), Part::Body(_)));
+    assert!(matches!(anchor.part(), Part::Item { body: Some(_), .. }));
     assert_eq!(
         decision.author(),
         &Author::Agent {
@@ -395,7 +402,7 @@ fn a_key_a_version_1_record_does_not_know_is_refused_wherever_it_is() {
             "anchored = \"diff\"\n\n[[about.parts]]\n",
             1,
         )
-        .replacen("part = \"body\"\n", "part = \"body\"\nline = 3\n", 1);
+        .replacen("part = \"item\"\n", "part = \"item\"\nline = 3\n", 1);
     assert_eq!(
         refused(&diff),
         ReadError::Unknown {
@@ -616,31 +623,56 @@ fn words_that_look_like_a_header_stay_words() {
 }
 
 #[test]
-fn a_part_needs_exactly_one_of_a_symbol_and_a_path_and_a_hash_unless_held_by_path() {
-    let both = EXAMPLE.replacen("part = \"body\"", "path = \"src\"\npart = \"body\"", 1);
+fn a_part_needs_exactly_one_of_a_symbol_and_a_path_and_the_hashes_its_kind_has() {
+    let both = EXAMPLE.replacen("part = \"item\"", "path = \"src\"\npart = \"item\"", 1);
     assert!(matches!(refused(&both), ReadError::Wrong { ref key, .. } if key == "about"));
     let neither = EXAMPLE.replacen("symbol = \"cargo example . header/read().\"\n", "", 1);
     assert!(matches!(refused(&neither), ReadError::Wrong { ref key, .. } if key == "about"));
-    let no_hash = EXAMPLE.replacen(
-        "hash = \"sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\"\n",
-        "",
-        1,
+    let no_signature = EXAMPLE.replacen(SIGNATURE_LINE, "", 1);
+    assert_eq!(
+        refused(&no_signature),
+        ReadError::Missing {
+            key: "about.signature"
+        }
     );
-    assert_eq!(refused(&no_hash), ReadError::Missing { key: "about.hash" });
-    let unfit = EXAMPLE.replacen("part = \"body\"", "part = \"surface\"", 1);
+    let declared = decision_of(
+        read(EXAMPLE.replacen(BODY_LINE, "", 1).as_bytes()).expect("an item with no body reads"),
+    );
+    let About::Named(anchor) = declared.decision().about() else {
+        panic!("not named");
+    };
+    assert!(matches!(anchor.part(), Part::Item { body: None, .. }));
+    let surface = EXAMPLE
+        .replacen("part = \"item\"", "part = \"surface\"", 1)
+        .replacen(BODY_LINE, "", 1);
+    assert_eq!(refused(&surface), ReadError::Missing { key: "about.hash" });
+    let unfit = surface.replacen("signature = ", "hash = ", 1);
     assert!(matches!(refused(&unfit), ReadError::Anchor(_)));
+    let path_with_hashes = EXAMPLE
+        .replacen(
+            "symbol = \"cargo example . header/read().\"",
+            "path = \"src\"",
+            1,
+        )
+        .replacen("part = \"item\"", "part = \"path\"", 1);
+    assert!(matches!(
+        refused(&path_with_hashes),
+        ReadError::Unknown { .. }
+    ));
 }
+
+const SIGNATURE_LINE: &str =
+    "signature = \"sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\"\n";
+const BODY_LINE: &str =
+    "body = \"sha256:2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824\"\n";
 
 #[test]
 fn a_diff_holds_at_least_one_part() {
     let empty = EXAMPLE
         .replacen("anchored = \"named\"", "anchored = \"diff\"\nparts = []", 1)
         .replacen("symbol = \"cargo example . header/read().\"\n", "", 1)
-        .replacen("part = \"body\"\n", "", 1)
-        .replacen(
-            "hash = \"sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\"\n",
-            "",
-            1,
-        );
+        .replacen("part = \"item\"\n", "", 1)
+        .replacen(SIGNATURE_LINE, "", 1)
+        .replacen(BODY_LINE, "", 1);
     assert!(matches!(refused(&empty), ReadError::Wrong { ref key, .. } if key == "about.parts"));
 }

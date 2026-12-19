@@ -122,7 +122,7 @@ fn a_decision_about_a_line_lands_on_the_narrowest_part_and_the_answer_names_it()
         ],
     );
     assert!(
-        said.contains("about cargo repo . header/impl#[Header]read(). (its body)"),
+        said.contains("about cargo repo . header/impl#[Header]read(). (its signature and body)"),
         "{said}"
     );
     let records = shared(&scratch);
@@ -169,7 +169,7 @@ fn a_decision_naming_nothing_lands_on_the_change_or_on_the_root_and_says_which()
     let said = answer(&scratch, &["decide", "Add two instead."]);
     assert!(said.contains("about the uncommitted change"), "{said}");
     assert!(
-        said.contains("cargo repo . header/impl#[Header]read(). (its body)"),
+        said.contains("cargo repo . header/impl#[Header]read(). (its signature and body)"),
         "{said}"
     );
     assert!(said.contains("docs/new.md (its path)"), "{said}");
@@ -251,6 +251,50 @@ fn a_decision_on_a_part_since_removed_is_still_counted_at_the_root() {
     );
     let src = answer(&scratch, &["decisions", "src"]);
     assert!(src.contains("decisions on src: 0"), "{src}");
+}
+
+#[test]
+fn each_decision_says_how_its_part_stands_now() {
+    let scratch = repository();
+    answer(
+        &scratch,
+        &["decide", "On the method.", "--about", "src/header.rs:7"],
+    );
+    let fresh = answer(&scratch, &["decisions", "src/header.rs"]);
+    assert!(fresh.contains("decisions on src/header.rs: 1\n"), "{fresh}");
+    assert!(
+        fresh.contains("read(). (its signature and body): as it was"),
+        "{fresh}"
+    );
+
+    scratch.write(
+        "src/header.rs",
+        HEADER.replace("self.size + 1", "self.size + 2").as_bytes(),
+    );
+    let edited = answer(&scratch, &["decisions", "src/header.rs"]);
+    assert!(
+        edited.contains("decisions on src/header.rs: 1 (1 on code changed since)"),
+        "{edited}"
+    );
+    assert!(edited.contains(": its body changed since"), "{edited}");
+
+    scratch.write(
+        "src/header.rs",
+        HEADER.replace("fn read(", "fn load(").as_bytes(),
+    );
+    let renamed = answer(&scratch, &["decisions", "src/header.rs"]);
+    assert!(
+        renamed.contains(": moved, unchanged, to cargo repo . header/impl#[Header]load()."),
+        "{renamed}"
+    );
+    assert!(
+        renamed.contains("decisions on src/header.rs: 1\n"),
+        "{renamed}"
+    );
+
+    scratch.write("src/header.rs", HEADER.as_bytes());
+    let reverted = answer(&scratch, &["decisions", "src/header.rs"]);
+    assert!(reverted.contains(": as it was"), "{reverted}");
 }
 
 #[test]

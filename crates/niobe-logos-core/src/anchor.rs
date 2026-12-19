@@ -4,9 +4,9 @@
 //! Where a record holds on to the code, and whether the code it held on to
 //! is still the same.
 //!
-//! A record is about a part as it stood: the hash of one of its parts — a
-//! function's signature or body, a file's or namespace's public surface —
-//! taken at the commit checked out. Read later against an index, the anchor
+//! A record is about a part as it stood: the hashes of what it is written
+//! as — a function's or type's signature and body, a file's or namespace's
+//! public surface — taken at the commit checked out. Read later against an index, the anchor
 //! says whether that part is as it was, changed, moved or gone. With no
 //! index to read against there is no answer, which a caller holds as `None`
 //! and never as fresh.
@@ -18,36 +18,32 @@ use crate::node::NodeId;
 use crate::non_empty::NonEmpty;
 use crate::symbol::Descriptor;
 
-/// Which part of a node an anchor holds, with the hash of its normalised
+/// Which part of a node an anchor holds, with the hashes of its normalised
 /// tokens; a folder, which has no tokens, is held by its path alone.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Part {
-    /// A function's or type's signature.
-    Signature(Sha256),
-    /// A function's or type's body.
-    Body(Sha256),
+    /// A function or a type, whole: its signature with its attributes and
+    /// without its own name, which its node already says, so that it is
+    /// found again under another; and its body, where it has one.
+    Item {
+        /// The signature's hash.
+        signature: Sha256,
+        /// The body's hash; `None` where it has none, as a unit struct or a
+        /// trait's method declaration has none.
+        body: Option<Sha256>,
+    },
     /// The signatures of a file's or namespace's public items.
     Surface(Sha256),
-    /// A folder, by its path.
+    /// A folder, or a file the index does not read, by its path.
     Path,
 }
 
 impl Part {
-    /// The part's hash; `None` for a folder's path.
-    #[must_use]
-    pub const fn hash(&self) -> Option<&Sha256> {
-        match self {
-            Self::Signature(hash) | Self::Body(hash) | Self::Surface(hash) => Some(hash),
-            Self::Path => None,
-        }
-    }
-
     /// The part's name as a record writes it.
     #[must_use]
     pub const fn name(&self) -> &'static str {
         match self {
-            Self::Signature(_) => "signature",
-            Self::Body(_) => "body",
+            Self::Item { .. } => "item",
             Self::Surface(_) => "surface",
             Self::Path => "path",
         }
@@ -65,7 +61,7 @@ pub struct Anchor {
 impl Anchor {
     /// An anchor on `part` of `node` at `commit`, where the part is one the
     /// node has: a surface or a path for a file or folder, a surface for a
-    /// namespace, a signature or a body for a type or function.
+    /// namespace, the item itself for a type or function.
     pub fn new(node: NodeId, part: Part, commit: CommitId) -> Result<Self, AnchorError> {
         if !fits(&node, &part) {
             return Err(AnchorError::Unfit { part: part.name() });
@@ -95,14 +91,7 @@ impl Anchor {
     #[must_use]
     pub fn freshness(&self, seen: &Seen) -> Freshness {
         match seen {
-            Seen::Here(now) => match self.part {
-                Part::Path => Freshness::Fresh,
-                Part::Signature(was) | Part::Surface(was) if now.as_ref() != Some(&was) => {
-                    Freshness::SignatureChanged
-                }
-                Part::Body(was) if now.as_ref() != Some(&was) => Freshness::BodyChanged,
-                Part::Signature(_) | Part::Surface(_) | Part::Body(_) => Freshness::Fresh,
-            },
+            Seen::Here(now) => compared(&self.part, now),
             Seen::Elsewhere(found) if found.len() == 1 => Freshness::Moved(found.first().clone()),
             Seen::Elsewhere(found) => Freshness::Ambiguous(found.clone()),
             Seen::Nowhere => Freshness::Gone,
@@ -113,9 +102,8 @@ impl Anchor {
 /// What an index sees now of an anchor's part.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Seen {
-    /// The node is still there, its same part now hashing to this; `None`
-    /// for a folder.
-    Here(Option<Sha256>),
+    /// The node is still there, read now as this part.
+    Here(Part),
     /// The node is gone from its id, and its part's hash was found at these
     /// nodes instead.
     Elsewhere(NonEmpty<NodeId>),
@@ -139,6 +127,35 @@ pub enum Freshness {
     /// Gone from its id and found, unchanged, at several others, so which
     /// it became is not known.
     Ambiguous(NonEmpty<NodeId>),
+    /// Still there, but read now as a part of another kind, as a file the
+    /// index no longer reads is, so it cannot be compared.
+    Unread,
+}
+
+/// How the part `was` stands against what its node is read as `now`.
+fn compared(was: &Part, now: &Part) -> Freshness {
+    match (was, now) {
+        (Part::Path, _) => Freshness::Fresh,
+        (
+            Part::Item { signature, body },
+            Part::Item {
+                signature: signature_now,
+                body: body_now,
+            },
+        ) => match (signature == signature_now, body == body_now) {
+            (false, _) => Freshness::SignatureChanged,
+            (true, false) => Freshness::BodyChanged,
+            (true, true) => Freshness::Fresh,
+        },
+        (Part::Surface(surface), Part::Surface(surface_now)) => match surface == surface_now {
+            true => Freshness::Fresh,
+            false => Freshness::SignatureChanged,
+        },
+        (
+            Part::Item { .. } | Part::Surface(_),
+            Part::Item { .. } | Part::Surface(_) | Part::Path,
+        ) => Freshness::Unread,
+    }
 }
 
 /// Why an anchor could not be made.
@@ -168,9 +185,7 @@ fn fits(node: &NodeId, part: &Part) -> bool {
         NodeId::Path(_) => matches!(part, Part::Surface(_) | Part::Path),
         NodeId::Symbol(symbol) => match symbol.descriptors().last() {
             Descriptor::Namespace(_) => matches!(part, Part::Surface(_)),
-            Descriptor::Type(_) | Descriptor::Method { .. } => {
-                matches!(part, Part::Signature(_) | Part::Body(_))
-            }
+            Descriptor::Type(_) | Descriptor::Method { .. } => matches!(part, Part::Item { .. }),
             Descriptor::Term(_)
             | Descriptor::TypeParameter(_)
             | Descriptor::Parameter(_)
@@ -205,6 +220,16 @@ mod tests {
         Sha256::from_bytes([byte; 32])
     }
 
+    const fn item(signature: u8, body: Option<u8>) -> Part {
+        Part::Item {
+            signature: hash(signature),
+            body: match body {
+                Some(byte) => Some(hash(byte)),
+                None => None,
+            },
+        }
+    }
+
     fn anchor(node: &NodeId, part: Part) -> Anchor {
         Anchor::new(node.clone(), part, commit()).expect("the part fits the node")
     }
@@ -216,20 +241,20 @@ mod tests {
         let namespace = symbol("cargo example . header/");
         let file = path("src/header.rs");
         let fits = [
-            (&function, Part::Signature(hash(1)), true),
-            (&function, Part::Body(hash(1)), true),
+            (&function, item(1, Some(2)), true),
+            (&function, item(1, None), true),
             (&function, Part::Surface(hash(1)), false),
             (&function, Part::Path, false),
-            (&kind, Part::Body(hash(1)), true),
+            (&kind, item(1, Some(2)), true),
             (&namespace, Part::Surface(hash(1)), true),
-            (&namespace, Part::Body(hash(1)), false),
+            (&namespace, item(1, None), false),
             (&namespace, Part::Path, false),
             (&file, Part::Surface(hash(1)), true),
             (&file, Part::Path, true),
-            (&file, Part::Signature(hash(1)), false),
+            (&file, item(1, None), false),
             (
                 &symbol("cargo example . header/LIMIT."),
-                Part::Body(hash(1)),
+                item(1, Some(2)),
                 false,
             ),
         ];
@@ -247,30 +272,39 @@ mod tests {
     #[test]
     fn a_part_hashing_as_it_did_is_fresh_and_one_hashing_otherwise_says_which_changed() {
         let function = symbol("cargo example . header/read().");
-        let body = anchor(&function, Part::Body(hash(1)));
-        assert_eq!(body.freshness(&Seen::Here(Some(hash(1)))), Freshness::Fresh);
+        let held = anchor(&function, item(1, Some(2)));
+        let read = |now: Part| held.freshness(&Seen::Here(now));
+        assert_eq!(read(item(1, Some(2))), Freshness::Fresh);
+        assert_eq!(read(item(1, Some(3))), Freshness::BodyChanged);
+        assert_eq!(read(item(1, None)), Freshness::BodyChanged);
+        assert_eq!(read(item(3, Some(2))), Freshness::SignatureChanged);
+        assert_eq!(read(item(3, Some(3))), Freshness::SignatureChanged);
+        let declared = anchor(&function, item(1, None));
         assert_eq!(
-            body.freshness(&Seen::Here(Some(hash(2)))),
+            declared.freshness(&Seen::Here(item(1, Some(2)))),
             Freshness::BodyChanged
-        );
-        let signature = anchor(&function, Part::Signature(hash(1)));
-        assert_eq!(
-            signature.freshness(&Seen::Here(Some(hash(2)))),
-            Freshness::SignatureChanged
         );
         let surface = anchor(&path("src/header.rs"), Part::Surface(hash(1)));
         assert_eq!(
-            surface.freshness(&Seen::Here(Some(hash(2)))),
+            surface.freshness(&Seen::Here(Part::Surface(hash(1)))),
+            Freshness::Fresh
+        );
+        assert_eq!(
+            surface.freshness(&Seen::Here(Part::Surface(hash(2)))),
             Freshness::SignatureChanged
         );
+        assert_eq!(
+            surface.freshness(&Seen::Here(Part::Path)),
+            Freshness::Unread
+        );
         let folder = anchor(&path("src"), Part::Path);
-        assert_eq!(folder.freshness(&Seen::Here(None)), Freshness::Fresh);
+        assert_eq!(folder.freshness(&Seen::Here(Part::Path)), Freshness::Fresh);
     }
 
     #[test]
     fn a_part_gone_from_its_node_is_moved_ambiguous_or_gone_by_where_it_is_found() {
         let function = symbol("cargo example . header/read().");
-        let held = anchor(&function, Part::Body(hash(1)));
+        let held = anchor(&function, item(1, Some(2)));
         let one = symbol("cargo example . record/read().");
         let two = symbol("cargo example . store/read().");
         assert_eq!(

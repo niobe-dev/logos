@@ -143,9 +143,13 @@ fn part(out: &mut String, decision: &Decision, anchor: &Anchor) -> Result<(), Wr
     let held = anchor.part();
     key_string(out, "part", held.name());
     match held {
-        Part::Signature(hash) | Part::Body(hash) | Part::Surface(hash) => {
-            key_string(out, "hash", &hash.to_string());
+        Part::Item { signature, body } => {
+            key_string(out, "signature", &signature.to_string());
+            if let Some(body) = body {
+                key_string(out, "body", &body.to_string());
+            }
         }
+        Part::Surface(hash) => key_string(out, "hash", &hash.to_string()),
         Part::Path => {}
     }
     Ok(())

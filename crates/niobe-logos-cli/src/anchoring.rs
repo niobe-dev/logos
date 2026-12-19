@@ -5,8 +5,8 @@
 //! named, else the parts the uncommitted change touched, else the
 //! repository's root.
 //!
-//! A part is held by the hash its kind has: a function or a type by its
-//! body, or its signature where it has none; a file or a namespace by its
+//! A part is held by the hashes its kind has: a function or a type by its
+//! signature and its body, where it has one; a file or a namespace by its
 //! public surface; a folder, and a file the index does not read, by its
 //! path alone.
 
@@ -14,13 +14,15 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use niobe_logos_core::anchor::AnchorError;
-use niobe_logos_core::node::{NodeId, NodeKind};
+use niobe_logos_core::node::NodeId;
 use niobe_logos_core::path::PathError;
 use std::path::Path;
 
 use niobe_logos_core::{About, Anchor, CommitId, NonEmpty, Part, RepoPath, Symbol};
 use niobe_logos_repo::{Change, Git, GitError, Limits};
 use niobe_logos_syntax::{FileItems, Item};
+
+use crate::freshness;
 
 /// The most parts a decision is anchored to from a change: past them it is
 /// anchored to the files the change touched, and past as many files it is
@@ -219,15 +221,9 @@ impl<'a> Parts<'a> {
     }
 }
 
-/// An item, by the hash its kind is held by.
+/// An item, by the hashes its kind is held by.
 fn held(item: &Item) -> (NodeId, Part) {
-    let node = NodeId::from(item.symbol().clone());
-    let part = match (item.kind(), item.surface_hash(), item.body_hash()) {
-        (NodeKind::Namespace, Some(surface), _) => Part::Surface(*surface),
-        (_, _, Some(body)) => Part::Body(*body),
-        (_, _, None) => Part::Signature(*item.signature_hash()),
-    };
-    (node, part)
+    (NodeId::from(item.symbol().clone()), freshness::held(item))
 }
 
 /// Keeps `found` once, in the order of its node.
@@ -334,16 +330,16 @@ pub trait Declared {
         let cases = [
             (
                 "src/header.rs:7",
-                "cargo example . header/impl#[Header]read(). body",
+                "cargo example . header/impl#[Header]read(). item",
             ),
-            ("src/header.rs:2", "cargo example . header/Header# body"),
+            ("src/header.rs:2", "cargo example . header/Header# item"),
             (
                 "src/header.rs:13",
-                "cargo example . header/inner/helper(). body",
+                "cargo example . header/inner/helper(). item",
             ),
             (
                 "src/header.rs:17",
-                "cargo example . header/Declared#declared(). signature",
+                "cargo example . header/Declared#declared(). item",
             ),
             ("src/header.rs:4", "src/header.rs surface"),
             ("src/header.rs", "src/header.rs surface"),
@@ -352,7 +348,7 @@ pub trait Declared {
             ("docs/notes.md", "docs/notes.md path"),
             (
                 "cargo example . header/impl#[Header]read().",
-                "cargo example . header/impl#[Header]read(). body",
+                "cargo example . header/impl#[Header]read(). item",
             ),
             (
                 "cargo example . header/inner/",
@@ -403,8 +399,8 @@ pub trait Declared {
         assert_eq!(
             shown,
             [
-                "cargo example . header/impl#[Header]read(). body",
-                "cargo example . header/inner/helper(). body",
+                "cargo example . header/impl#[Header]read(). item",
+                "cargo example . header/inner/helper(). item",
                 "docs/notes.md path",
                 "old.rs path",
             ]
