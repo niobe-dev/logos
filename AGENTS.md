@@ -174,9 +174,11 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   it is in the repository — the file looked at before it is opened, so a FIFO or a device is
   refused unopened, and what is opened held to be what was looked at; each refusal a
   `ReadError` naming the path and what was found there, never a panic or a wait.
-  `git.rs` is `Git`, which finds the files to read: `git ls-files` of what is tracked and what is
-  untracked but not ignored, with `core.fsmonitor` off since it names a program a clone's
-  `.git/config` can set — `git` found as an executable file on the absolute entries of `PATH`
+  `git.rs` is `Git`, which finds the files to read — `git ls-files` of what is tracked and what is
+  untracked but not ignored — the commit checked out (`head`, none before the first) and the files
+  whose content differs from it, edited, staged or untracked (`changed`, from `git status`), every
+  command with `core.fsmonitor` off, since it names a program a clone's `.git/config` can set, and
+  optional locks off, so that `status` refreshes no `.git/index` — `git` found as an executable file on the absolute entries of `PATH`
   alone and handed those, since Logos runs in the repository, where an empty or relative entry
   finds a `git` the clone commits — started in a process group of its own with nothing on its
   standard input, its listing read to a bound and waited for, pipes and all, to a deadline,
@@ -187,7 +189,7 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   swapped for a link, a file past the limit, bytes that are not UTF-8. `tests/git.rs` lists a
   scratch repository with the real `git`, and runs stand-ins that fail, write names no path can
   be, flood their output, hang, or end leaving a child holding their output open — that child
-  checked to be ended.
+  checked to be ended — and holds asking what changed to leaving `.git` byte for byte as it was.
 - **`crates/niobe-logos-cli/`** — the `logos` binary. `main.rs` reads what a run was asked for off
   its first argument: `--version`, `--help`, and a refusal of everything else, an unknown argument
   shown through `printable.rs`, since a terminal acts on what it is sent. `tests/cli.rs` runs the binary.

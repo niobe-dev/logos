@@ -17,6 +17,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use niobe_logos_core::RepoPath;
+use niobe_logos_core::ids::CommitId;
 use niobe_logos_core::path::PathError;
 use niobe_logos_core::printable::{Shape, defuse_bytes};
 use rustix::process::{Pid, Signal};
@@ -27,16 +28,32 @@ pub const OUTPUT: usize = 64 * 1024 * 1024;
 /// How long git is given to list the files, unless the caller says.
 pub const DEADLINE: Duration = Duration::from_secs(30);
 
-/// What git is run with. `core.fsmonitor` is turned off because it names a
-/// program git runs, and a clone's own `.git/config` can set it.
-const ARGS: [&str; 7] = [
-    "-c",
-    "core.fsmonitor=false",
+/// What every git command is run with: `core.fsmonitor` off because it
+/// names a program git runs, and a clone's own `.git/config` can set it;
+/// optional locks off so that a command that would refresh `.git/index` on
+/// the way, as `status` does, writes nothing in the repository.
+const COMMON: [&str; 3] = ["--no-optional-locks", "-c", "core.fsmonitor=false"];
+
+/// The files tracked, and untracked but not ignored.
+const LIST: [&str; 5] = [
     "ls-files",
     "-z",
     "--cached",
     "--others",
     "--exclude-standard",
+];
+
+/// The commit checked out, or nothing where there is none yet.
+const HEAD: [&str; 4] = ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"];
+
+/// Each file whose content differs from the commit checked out: edited,
+/// staged, or untracked and not ignored.
+const STATUS: [&str; 5] = [
+    "status",
+    "--porcelain=v1",
+    "-z",
+    "--untracked-files=all",
+    "--no-renames",
 ];
 
 /// The most of git's standard error kept; the rest is read and dropped so
@@ -105,18 +122,62 @@ impl Git {
 
     /// The files git lists in the repository at `root`: tracked, and
     /// untracked but not ignored.
+    pub fn list(&self, root: &Path, limits: Limits) -> Result<Listing, GitError> {
+        let output = self.run(root, &LIST, limits)?.into_success()?;
+        Ok(Listing::read(&output))
+    }
+
+    /// The commit checked out in the repository at `root`, or `None` where
+    /// none has been made yet.
+    pub fn head(&self, root: &Path, limits: Limits) -> Result<Option<CommitId>, GitError> {
+        let ran = self.run(root, &HEAD, limits)?;
+        if ran.status.code() == Some(1) && ran.output.is_empty() {
+            return Ok(None);
+        }
+        let command = ran.command.clone();
+        let output = ran.into_success()?;
+        let malformed = || GitError::Malformed {
+            command: command.clone(),
+            what: "a commit's full name",
+        };
+        let name = std::str::from_utf8(&output).map_err(|_| malformed())?;
+        CommitId::new(name.trim_end_matches('\n'))
+            .map(Some)
+            .map_err(|_| malformed())
+    }
+
+    /// The files of the repository at `root` whose content differs from
+    /// the commit checked out — edited, staged, or untracked and not
+    /// ignored — sorted, each once. A name that is no [`RepoPath`] is left
+    /// out here; [`Git::list`] keeps it apart.
+    pub fn changed(&self, root: &Path, limits: Limits) -> Result<Vec<RepoPath>, GitError> {
+        let output = self.run(root, &STATUS, limits)?.into_success()?;
+        let mut changed: Vec<RepoPath> = output
+            .split(|byte| *byte == 0)
+            .filter_map(|entry| entry.get(3..))
+            .filter_map(|name| std::str::from_utf8(name).ok())
+            .filter_map(|name| RepoPath::new(name).ok())
+            .filter(|path| !path.is_root())
+            .collect();
+        changed.sort();
+        changed.dedup();
+        Ok(changed)
+    }
+
+    /// Runs git with `args` in `root`.
     ///
     /// Git is started in a process group of its own, with nothing on its
     /// standard input; past `limits` the whole group is ended, so nothing
-    /// it started holds the listing up.
-    pub fn list(&self, root: &Path, limits: Limits) -> Result<Listing, GitError> {
-        let command = self.command();
+    /// it started holds the answer up.
+    fn run(&self, root: &Path, args: &[&str], limits: Limits) -> Result<Ran, GitError> {
+        let command = self.command(args);
         let io = |error: io::Error| GitError::Io {
             command: command.clone(),
             kind: error.kind(),
         };
         let mut child = Command::new(&self.program)
-            .args(ARGS)
+            .args(COMMON)
+            .args(args)
             .current_dir(root)
             .env("PATH", &self.path)
             .stdin(Stdio::null())
@@ -131,17 +192,17 @@ impl Git {
             end(group, &mut child);
             return Err(io(io::Error::from(io::ErrorKind::BrokenPipe)));
         };
-        let readers = read_listing(stdout, limits.output, Arc::clone(&over))
-            .and_then(|listing| read_said(stderr).map(|said| (listing, said)));
-        let (listing, said) = match readers {
+        let readers = read_output(stdout, limits.output, Arc::clone(&over))
+            .and_then(|output| read_said(stderr).map(|said| (output, said)));
+        let (output, said) = match readers {
             Ok(readers) => readers,
             Err(error) => {
                 end(group, &mut child);
                 return Err(io(error));
             }
         };
-        match wait(&mut child, [&listing, &said], &over, limits.deadline) {
-            Ok(status) => finish(status, listing, said, &command),
+        match wait(&mut child, [&output, &said], &over, limits.deadline) {
+            Ok(status) => finish(status, output, said, command),
             Err(Bail::Io(error)) => {
                 end(group, &mut child);
                 Err(io(error))
@@ -164,9 +225,9 @@ impl Git {
     }
 
     /// What is run, as an error names it.
-    fn command(&self) -> String {
+    fn command(&self, args: &[&str]) -> String {
         let mut written = self.program.as_os_str().as_encoded_bytes().to_vec();
-        for arg in ARGS {
+        for arg in COMMON.iter().chain(args) {
             written.push(b' ');
             written.extend_from_slice(arg.as_bytes());
         }
@@ -187,9 +248,31 @@ enum Bail {
     TimedOut,
 }
 
-/// Reads the listing, at most `most` bytes and one more to tell it went
+/// A git that ended, with what it wrote and what it said.
+struct Ran {
+    command: String,
+    status: ExitStatus,
+    output: Vec<u8>,
+    said: Vec<u8>,
+}
+
+impl Ran {
+    /// What git wrote, where it succeeded.
+    fn into_success(self) -> Result<Vec<u8>, GitError> {
+        match self.status.success() {
+            true => Ok(self.output),
+            false => Err(GitError::Failed {
+                command: self.command,
+                code: self.status.code(),
+                said: first_line(&self.said),
+            }),
+        }
+    }
+}
+
+/// Reads what git writes, at most `most` bytes and one more to tell it went
 /// past them, which `over` then says.
-fn read_listing(
+fn read_output(
     stdout: ChildStdout,
     most: usize,
     over: Arc<AtomicBool>,
@@ -252,31 +335,26 @@ fn end(group: Pid, child: &mut Child) {
     let _ = child.wait();
 }
 
-/// The listing of a git that ended, or why it is none.
+/// A git that ended, with both its pipes read.
 fn finish(
     status: ExitStatus,
-    listing: JoinHandle<io::Result<Vec<u8>>>,
+    output: JoinHandle<io::Result<Vec<u8>>>,
     said: JoinHandle<io::Result<Vec<u8>>>,
-    command: &str,
-) -> Result<Listing, GitError> {
-    let io = |kind: io::ErrorKind| GitError::Io {
-        command: command.to_owned(),
-        kind,
-    };
+    command: String,
+) -> Result<Ran, GitError> {
     let joined = |reader: JoinHandle<io::Result<Vec<u8>>>| match reader.join() {
-        Ok(read) => read.map_err(|error| io(error.kind())),
-        Err(_) => Err(io(io::ErrorKind::Other)),
+        Ok(read) => read.map_err(|error| error.kind()),
+        Err(_) => Err(io::ErrorKind::Other),
     };
-    let said = joined(said)?;
-    let listing = joined(listing)?;
-    if !status.success() {
-        return Err(GitError::Failed {
-            command: command.to_owned(),
-            code: status.code(),
-            said: first_line(&said),
-        });
+    match (joined(said), joined(output)) {
+        (Ok(said), Ok(output)) => Ok(Ran {
+            command,
+            status,
+            output,
+            said,
+        }),
+        (Err(kind), _) | (_, Err(kind)) => Err(GitError::Io { command, kind }),
     }
-    Ok(Listing::read(&listing))
 }
 
 /// The first line of what git said, defused.
@@ -412,6 +490,13 @@ pub enum GitError {
         /// How long it was waited for.
         after: Duration,
     },
+    /// Git answered with something that is not what was asked for.
+    Malformed {
+        /// What was run, defused.
+        command: String,
+        /// What its answer should have been.
+        what: &'static str,
+    },
     /// Git could not be started, or its output read.
     Io {
         /// What was run, defused.
@@ -443,6 +528,9 @@ impl fmt::Display for GitError {
                 "`{command}` did not end within {} ms and was ended",
                 after.as_millis()
             ),
+            Self::Malformed { command, what } => {
+                write!(f, "`{command}` answered with something other than {what}")
+            }
             Self::Io { command, kind } => write!(f, "`{command}` could not be run: {kind}"),
         }
     }

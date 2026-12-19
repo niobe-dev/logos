@@ -193,7 +193,7 @@ fn git_outside_a_repository_fails_naming_what_was_run_and_what_it_said() {
     };
     assert!(
         command.ends_with(
-            "git -c core.fsmonitor=false ls-files -z --cached --others --exclude-standard"
+            "git --no-optional-locks -c core.fsmonitor=false ls-files -z --cached --others --exclude-standard"
         ),
         "{command}"
     );
@@ -326,4 +326,126 @@ fn a_git_that_ends_leaving_its_output_held_open_is_ended_at_the_deadline() {
         ended(&scratch.bin().join("ran")),
         "the sleep holding it is ended"
     );
+}
+
+#[test]
+fn a_repository_with_no_commit_has_no_head() {
+    let scratch = Scratch::new();
+    scratch.git(&["init", "-q"]);
+
+    assert_eq!(
+        real_git()
+            .head(&scratch.repo(), Limits::default())
+            .expect("git answers"),
+        None
+    );
+}
+
+#[test]
+fn the_head_is_the_commit_checked_out() {
+    let scratch = Scratch::new();
+    scratch.git(&["init", "-q"]);
+    scratch.write("a.rs", b"fn a() {}\n");
+    scratch.git(&["add", "a.rs"]);
+    scratch.git(&[
+        "-c",
+        "user.name=A",
+        "-c",
+        "user.email=a@example.com",
+        "commit",
+        "-qm",
+        "a",
+    ]);
+    let direct = Command::new("git")
+        .args(["rev-parse", "HEAD"])
+        .current_dir(scratch.repo())
+        .output()
+        .expect("git runs");
+
+    let head = real_git()
+        .head(&scratch.repo(), Limits::default())
+        .expect("git answers")
+        .expect("there is a commit");
+
+    assert_eq!(
+        head.as_str(),
+        String::from_utf8_lossy(&direct.stdout).trim()
+    );
+}
+
+#[test]
+fn a_head_that_is_no_commit_name_is_refused_naming_what_was_run() {
+    let scratch = Scratch::new();
+    let git = scratch.stand_in("printf 'not a name\\n'");
+
+    let error = git
+        .head(&scratch.repo(), Limits::default())
+        .expect_err("the answer is no commit's name");
+
+    assert!(matches!(error, GitError::Malformed { .. }), "{error:?}");
+    assert!(error.to_string().contains("rev-parse"), "{error}");
+}
+
+/// A repository with one file of each standing against its commit.
+fn standing(scratch: &Scratch) {
+    scratch.git(&["init", "-q"]);
+    scratch.write(".gitignore", b"*.log\n");
+    scratch.write("same.rs", b"fn same() {}\n");
+    scratch.write("edited.rs", b"fn edited() {}\n");
+    scratch.write("dir/staged.rs", b"fn staged() {}\n");
+    scratch.git(&["add", ".gitignore", "same.rs", "edited.rs"]);
+    scratch.git(&[
+        "-c",
+        "user.name=A",
+        "-c",
+        "user.email=a@example.com",
+        "commit",
+        "-qm",
+        "a",
+    ]);
+    scratch.write("edited.rs", b"fn edited() { 1 }\n");
+    scratch.git(&["add", "dir/staged.rs"]);
+    scratch.write("dir/new.rs", b"fn new() {}\n");
+    scratch.write("noise.log", b"noise\n");
+}
+
+#[test]
+fn the_files_changed_against_the_head_are_the_edited_the_staged_and_the_untracked() {
+    let scratch = Scratch::new();
+    standing(&scratch);
+
+    let changed: Vec<String> = real_git()
+        .changed(&scratch.repo(), Limits::default())
+        .expect("git answers")
+        .iter()
+        .map(|path| path.as_str().to_owned())
+        .collect();
+
+    assert_eq!(changed, ["dir/new.rs", "dir/staged.rs", "edited.rs"]);
+}
+
+#[test]
+fn asking_what_changed_writes_nothing_in_the_repository() {
+    let scratch = Scratch::new();
+    standing(&scratch);
+    let index = scratch.repo().join(".git/index");
+    std::thread::sleep(Duration::from_millis(1100));
+    scratch.write("same.rs", b"fn same() {}\n");
+    let before = fs::read(&index).expect("the index is there");
+    let entries = |dir: &Path| {
+        let mut names: Vec<_> = fs::read_dir(dir)
+            .expect("the directory lists")
+            .map(|entry| entry.expect("an entry").file_name())
+            .collect();
+        names.sort();
+        names
+    };
+    let listed = entries(&scratch.repo().join(".git"));
+
+    real_git()
+        .changed(&scratch.repo(), Limits::default())
+        .expect("git answers");
+
+    assert_eq!(fs::read(&index).expect("the index is there"), before);
+    assert_eq!(entries(&scratch.repo().join(".git")), listed);
 }
