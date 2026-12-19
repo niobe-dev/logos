@@ -91,6 +91,7 @@ dependencies = [
  "niobe-logos-core",
  "niobe-logos-index",
  "niobe-logos-repo",
+ "niobe-logos-scip",
  "niobe-logos-syntax",
 ]
 

@@ -5,4 +5,5 @@
 //! the index is kept, and indexing a repository into it.
 
 pub mod cache;
+pub mod graph;
 pub mod indexing;

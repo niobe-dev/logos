@@ -261,7 +261,16 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   being opened; any other is read and hashed, and parsed only where no store of those bytes and
   that parser is kept, the reading and the parsing spread over the machine's processors. Nothing
   is answered from git hooks or a process left running: the index is as new as the last `logos
-  index`. `tests/cli.rs` runs the binary; `tests/index.rs` indexes scratch repositories with the
+  index`. `graph.rs` is the code graph: a tree of the folders and files git lists and the parts
+  each file's syntax names, a part named twice kept once and counted, and the uses between them —
+  the compiler's, exact, for each file whose content is what its SCIP document was read from, and
+  the syntax tier's, best effort, for every other — each compiler use's kind and way read from the
+  path the file writes on its line: through the longest module that path names before the part's
+  own name, direct where that module holds the part, unsaid where no path is written.
+  `tests/graph.rs` builds it for the scip crate's `calls` fixture and holds its callers and its
+  links under `src` to the README's tables, the syntax tier's callers beside them, and a file
+  edited since the compiler read it answered by the syntax tier.
+  `tests/cli.rs` runs the binary; `tests/index.rs` indexes scratch repositories with the
   real `git` — built twice, from nothing and in a shuffled order answering the same, one file
   saved parsed alone, a file saved a moment before indexing read again, a file put back taken from
   its store, two runs at once, and nothing written inside the repository; `tests/index_budget.rs`

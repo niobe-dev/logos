@@ -103,3 +103,45 @@ named both as the field and as the parameter it takes its value from; the parame
 | `src/geometry/square.rs` | 23 | `cargo calls . geometry/square/Square#side.` |
 | `src/facade.rs` | 6 | `cargo calls . geometry/Shape#` |
 | `src/facade.rs` | 7 | `cargo calls . geometry/square/Square#` |
+
+## Callers
+
+Each function the crate defines and every function that calls it, read off the references above:
+a reference to a method or function inside another function's span is a call. The syntax tier
+reads the text alone, so it finds a call only where a path names the function: `square.area()`,
+`one.area()` and `T::sides()` name no path it can follow — it reads `T` as a crate — and
+`Square::new` in `report` is written through `facade`, whose re-export it does not follow.
+`crates/niobe-logos-cli/tests/graph.rs` holds the code graph to both columns.
+
+| Function | Called by, from the compiler | Called by, from the syntax tier |
+| --- | --- | --- |
+| `geometry/Shape#area().` | `geometry/total().`, `stats/largest().` | none |
+| `geometry/Shape#sides().` | `geometry/total().` | none |
+| `geometry/total().` | `stats/of_squares().` | `stats/of_squares().` |
+| `geometry/square/impl#[Square]new().` | `report/build().` | none |
+| `geometry/square/impl#[Square][Shape]area().` | `report/describe().` | none |
+| `geometry/square/impl#[Square][Shape]sides().` | none | none |
+| `report/build().`, `report/describe().`, `stats/of_squares().`, `stats/largest().` | none | none |
+
+## Links under `src`
+
+The 28 references above, each a use, rolled up to the children of `src`: the files `lib.rs`,
+`facade.rs`, `geometry.rs`, `report.rs` and `stats.rs`, and the folder `geometry`, which holds
+`square.rs`. A use inside one child is no link at this level: the three in `geometry.rs` (lines
+20, 21, 22) and the seven in `square.rs` (lines 14, 16, 17 twice, 21 naming `Square`, 23 twice).
+That leaves 18, each counted once below.
+
+A use's way is read from the path written on its line: the longest module the path names before
+the part's own name, direct where that module holds the part. `report.rs` writes every path to the
+shapes through `crate::facade`, and `square.area()` on its line 15 writes none, which says nothing
+of the way, so both of its links name `facade.rs`.
+
+| From | To | Uses | The references | Through |
+| --- | --- | --- | --- | --- |
+| `facade.rs` | `geometry.rs` | 1 | line 6 | — |
+| `facade.rs` | `geometry` | 1 | line 7 | — |
+| `geometry` | `geometry.rs` | 2 | `square.rs` lines 6 and 21 naming `Shape` | — |
+| `report.rs` | `geometry.rs` | 1 | line 6 naming `Shape` | `facade.rs` |
+| `report.rs` | `geometry` | 6 | line 6 naming `Square`, 9, 10 twice, 14, 15 | `facade.rs` |
+| `stats.rs` | `geometry.rs` | 5 | line 7 twice, 11, 15, 16 | — |
+| `stats.rs` | `geometry` | 2 | lines 6 and 10 | — |
