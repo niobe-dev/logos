@@ -164,6 +164,18 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   `tests/trees.rs` reads thousands of seeded random sources and every Rust file of this
   repository, a use in one crate reaching a part of another among them, and, ignored, the tree
   `LOGOS_READ_DIR` names, printing what it came to.
+- **`crates/niobe-logos-repo/`** — reading a repository safely, since a repository is hostile
+  input (§2.4) and every later reader calls this rather than open a file itself. Depends on
+  `niobe-logos-core` only, and on rustix's `fs` for `openat` and `fstatat`, which std lacks.
+  `read.rs` is `Root`, the repository's root held open, and the one way a file of it is read: a
+  regular file only, to a stated size, each directory on the way opened from the one above with
+  no symbolic link followed, inside the repository or out, since git lists a link's target where
+  it is in the repository — the file looked at before it is opened, so a FIFO or a device is
+  refused unopened, and what is opened held to be what was looked at; each refusal a
+  `ReadError` naming the path and what was found there, never a panic or a wait.
+  `tests/read.rs` provokes each refusal on a scratch directory: a FIFO, a link to `/dev/zero`, a
+  link out of the root, a directory swapped for a link, a file past the limit, bytes that are not
+  UTF-8.
 - **`crates/niobe-logos-cli/`** — the `logos` binary. `main.rs` reads what a run was asked for off
   its first argument: `--version`, `--help`, and a refusal of everything else, an unknown argument
   shown through `printable.rs`, since a terminal acts on what it is sent. `tests/cli.rs` runs the binary.

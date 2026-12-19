@@ -33,6 +33,7 @@ const ALLOWED_WORKSPACE_DEPS: &[(&str, &[&str])] = &[
     ("niobe-logos-core", &[]),
     ("niobe-logos-cli", &["niobe-logos-core"]),
     ("niobe-logos-syntax", &["niobe-logos-core"]),
+    ("niobe-logos-repo", &["niobe-logos-core"]),
 ];
 
 fn main() -> ExitCode {

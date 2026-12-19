@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) Viacheslav Shynkarenko
+
+[package]
+name = "niobe-logos-repo"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Reading a repository safely: its files to a bound, by the directories on the way, and git's list of them."
+publish = false
+
+[dependencies]
+niobe-logos-core.workspace = true
+rustix.workspace = true
+
+[lints]
+workspace = true

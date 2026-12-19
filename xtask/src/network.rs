@@ -62,6 +62,20 @@ pub(crate) const ALLOWED_CRATES: &[&str] = &[
     "cc",
     "find-msvc-tools",
     "shlex",
+    // The reader: rustix for `openat` and `fstatat` with no link followed,
+    // its `fs` feature alone, and what it is built on — `bitflags` for its
+    // flags, `libc` and `errno` where it calls the C library, `linux-raw-sys`
+    // where it makes system calls itself, and `windows-sys` with
+    // `windows-link`, which a Unix build never compiles. Only rustix's and
+    // libc's build scripts run anything, and that is `rustc`, for its
+    // version.
+    "rustix",
+    "bitflags",
+    "libc",
+    "errno",
+    "linux-raw-sys",
+    "windows-sys",
+    "windows-link",
 ];
 
 /// The crates in `tree`, the output of `cargo tree --prefix none --format
