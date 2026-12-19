@@ -21,6 +21,6 @@ mod program;
 mod read;
 
 pub use add::{Access, Added, Listed, Unwritable, WriteError};
-pub use git::{Git, GitError, Listing, Unlistable, Unlisted};
+pub use git::{Change, Git, GitError, Listing, Unlistable, Unlisted};
 pub use program::{DEADLINE, Limits, OUTPUT, Program, Ran, RunError};
 pub use read::{ReadError, Refusal, Root};

@@ -205,7 +205,7 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   one name at once.
   `git.rs` is `Git`, which finds the files to read — `git ls-files` of what is tracked and what is
   untracked but not ignored — the commit checked out (`head`, none before the first), the root of
-  the work tree a directory is in (`toplevel`), and the files whose content differs from it, edited, staged or untracked (`changed`, from `git status`), every
+  the work tree a directory is in (`toplevel`), and the files whose content differs from it, edited, staged or untracked (`changed`, from `git status`), each with how — edited, untracked or removed (`changes`) — and the lines of one that differ, from `git diff HEAD -U0` with no external diff, converter or driver the repository names and the path read literally (`changed_lines`), every
   command with `core.fsmonitor` off, since it names a program a clone's `.git/config` can set, and
   optional locks off, so that `status` refreshes no `.git/index` — run as `program.rs` runs any
   program; each failure a `GitError` naming what was run, with the first line git said, defused;
@@ -310,6 +310,13 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   runs through the module the use is in or one around it other than the crate's root — `super::`
   from an inline module or a `mod tests;` reaches what the module above imported, and that import
   says the way.
+  `anchoring.rs` is where a decision lands: `Asked::parse` reads `--about` as a symbol or
+  `<path>[:<line>]`, and `Parts::named` puts it on the narrowest part holding it — a function or
+  type by its body hash, or its signature where it has none, a file or namespace by its surface,
+  and a folder or a file the index does not read by its path; with nothing named, `changed` reads
+  the uncommitted change from git and `Parts::diffed` puts it on the narrowest part holding each
+  changed range, an untracked file whole and a removed one by its path, the files themselves past
+  32 parts, refused past 32 files, and the repository's root where nothing changed.
   `tests/graph.rs` builds it for the scip crate's `calls` fixture and holds its callers and its
   links under `src` to the README's tables, the syntax tier's callers beside them, and a file
   edited since the compiler read it answered by the syntax tier. `tests/precise.rs` runs `index

@@ -17,7 +17,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use niobe_logos_repo::{Git, GitError, Limits, Unlistable};
+use niobe_logos_repo::{Change, Git, GitError, Limits, Unlistable};
 
 /// A directory of its own under the system's temporary directory, taken
 /// away when the test ends.
@@ -493,4 +493,104 @@ fn outside_a_work_tree_there_is_no_top_and_git_says_why() {
         ),
         "{error:?}"
     );
+}
+
+fn commit_all(scratch: &Scratch) {
+    scratch.git(&["add", "-A"]);
+    scratch.git(&[
+        "-c",
+        "user.name=A",
+        "-c",
+        "user.email=a@example.com",
+        "commit",
+        "-qm",
+        "a",
+    ]);
+}
+
+#[test]
+fn each_change_says_whether_the_file_was_edited_is_untracked_or_was_removed() {
+    let scratch = Scratch::new();
+    standing(&scratch);
+    fs::remove_file(scratch.repo().join("same.rs")).expect("removed");
+
+    let changes: Vec<(String, Change)> = real_git()
+        .changes(&scratch.repo(), Limits::default())
+        .expect("git answers")
+        .into_iter()
+        .map(|(path, change)| (path.as_str().to_owned(), change))
+        .collect();
+
+    assert_eq!(
+        changes,
+        [
+            ("dir/new.rs".to_owned(), Change::Untracked),
+            ("dir/staged.rs".to_owned(), Change::Edited),
+            ("edited.rs".to_owned(), Change::Edited),
+            ("same.rs".to_owned(), Change::Removed),
+        ]
+    );
+}
+
+#[test]
+fn the_lines_changed_are_read_off_the_diff_against_the_head() {
+    let scratch = Scratch::new();
+    scratch.git(&["init", "-q"]);
+    let lines: Vec<String> = (1..=10).map(|at| format!("line {at}")).collect();
+    scratch.write("a.txt", format!("{}\n", lines.join("\n")).as_bytes());
+    commit_all(&scratch);
+    let mut now = lines.clone();
+    now[2] = "changed 3".to_owned();
+    now[6] = "changed 7".to_owned();
+    now[7] = "changed 8".to_owned();
+    now.truncate(9);
+    scratch.write("a.txt", format!("{}\n", now.join("\n")).as_bytes());
+
+    let changed = real_git()
+        .changed_lines(&scratch.repo(), &path("a.txt"), Limits::default())
+        .expect("git answers");
+
+    assert_eq!(changed, [(3, 3), (7, 8), (9, 9)]);
+}
+
+#[test]
+fn the_lines_changed_are_read_with_no_program_the_repository_names_and_by_the_literal_path() {
+    let scratch = Scratch::new();
+    scratch.git(&["init", "-q"]);
+    let mark = scratch.0.join("ran");
+    let external = scratch.bin().join("external");
+    fs::write(
+        &external,
+        format!("#!/bin/sh\ntouch '{}'\n", mark.display()),
+    )
+    .expect("written");
+    fs::set_permissions(&external, fs::Permissions::from_mode(0o755)).expect("executable");
+    scratch.write("a*.txt", b"one\ntwo\n");
+    scratch.write("ab.txt", b"one\ntwo\n");
+    scratch.write(".gitattributes", b"*.txt diff=shown\n");
+    commit_all(&scratch);
+    scratch.git(&["config", "diff.external", &external.display().to_string()]);
+    scratch.git(&[
+        "config",
+        "diff.shown.command",
+        &external.display().to_string(),
+    ]);
+    scratch.git(&[
+        "config",
+        "diff.shown.textconv",
+        &external.display().to_string(),
+    ]);
+    scratch.write("a*.txt", b"one\nTWO\n");
+    scratch.write("ab.txt", b"ONE\ntwo\n");
+
+    let changed = real_git()
+        .changed_lines(&scratch.repo(), &path("a*.txt"), Limits::default())
+        .expect("git answers");
+
+    assert_eq!(changed, [(2, 2)]);
+    assert!(!mark.exists(), "no program the repository names was run");
+}
+
+fn path(text: &str) -> niobe_logos_core::RepoPath {
+    niobe_logos_core::RepoPath::new(text).expect("the test names a path")
 }

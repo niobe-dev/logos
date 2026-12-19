@@ -51,6 +51,30 @@ const STATUS: [&str; 5] = [
     "--no-renames",
 ];
 
+/// The lines of one file that differ from the commit checked out, with no
+/// external diff, converter or driver the repository's configuration names
+/// run, and the path read as written rather than as a pattern.
+const DIFF: [&str; 7] = [
+    "--literal-pathspecs",
+    "diff",
+    "-U0",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--no-color",
+    "HEAD",
+];
+
+/// How a file differs from the commit checked out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Change {
+    /// Its content changed, or it was added to the index.
+    Edited,
+    /// Git does not track it, and it is not ignored.
+    Untracked,
+    /// It was removed.
+    Removed,
+}
+
 /// The `git` program, found on the absolute entries of `PATH`.
 #[derive(Debug, Clone)]
 pub struct Git {
@@ -133,6 +157,51 @@ impl Git {
         Ok(changed)
     }
 
+    /// Each file of the repository at `root` whose content differs from the
+    /// commit checked out, and how, sorted, each once.
+    pub fn changes(
+        &self,
+        root: &Path,
+        limits: Limits,
+    ) -> Result<Vec<(RepoPath, Change)>, GitError> {
+        let output = success(self.run(root, &STATUS, limits)?)?;
+        let mut changes: Vec<(RepoPath, Change)> = output
+            .split(|byte| *byte == 0)
+            .filter_map(|entry| {
+                let (code, name) = (entry.get(..2)?, entry.get(3..)?);
+                let path = RepoPath::new(std::str::from_utf8(name).ok()?).ok()?;
+                let change = match code {
+                    b"??" => Change::Untracked,
+                    [b'D', _] | [_, b'D'] => Change::Removed,
+                    _ => Change::Edited,
+                };
+                (!path.is_root()).then_some((path, change))
+            })
+            .collect();
+        changes.sort_by(|a, b| a.0.cmp(&b.0));
+        changes.dedup_by(|a, b| a.0 == b.0);
+        Ok(changes)
+    }
+
+    /// The lines of the file at `path`, first and last counted from 1, that
+    /// differ from the commit checked out, as the file reads now; a run of
+    /// lines only removed is the line where they were. None for a file git
+    /// shows no lines of, as a binary file.
+    pub fn changed_lines(
+        &self,
+        root: &Path,
+        path: &RepoPath,
+        limits: Limits,
+    ) -> Result<Vec<(usize, usize)>, GitError> {
+        let mut args: Vec<&str> = DIFF.to_vec();
+        args.extend(["--", path.as_str()]);
+        let output = success(self.run(root, &args, limits)?)?;
+        Ok(output
+            .split(|byte| *byte == b'\n')
+            .filter_map(hunk_lines)
+            .collect())
+    }
+
     /// Runs git with `args` in `root`, after [`COMMON`], as
     /// [`Program::run`] runs a program.
     fn run(&self, root: &Path, args: &[&str], limits: Limits) -> Result<Ran, GitError> {
@@ -145,6 +214,19 @@ impl Git {
                 RunError::Io { command, kind } => GitError::Io { command, kind },
             })
     }
+}
+
+/// The lines a hunk's header, `@@ -a,b +c,d @@`, says it holds in the file
+/// as it reads now: `c` to `c + d - 1`, or line `c` alone where `d` is 0.
+fn hunk_lines(line: &[u8]) -> Option<(usize, usize)> {
+    let line = std::str::from_utf8(line.strip_prefix(b"@@ ")?).ok()?;
+    let new = line.split(' ').nth(1)?.strip_prefix('+')?;
+    let (first, count) = match new.split_once(',') {
+        Some((first, count)) => (first.parse::<usize>().ok()?, count.parse::<usize>().ok()?),
+        None => (new.parse::<usize>().ok()?, 1),
+    };
+    let first = first.max(1);
+    Some((first, first.saturating_add(count.max(1)) - 1))
 }
 
 /// What git wrote, where it succeeded.

@@ -55,6 +55,11 @@ impl Loaded {
             .map(|(tool, head, files)| (tool.as_str(), head.as_ref(), *files))
     }
 
+    /// Each file the syntax tier read, with its parts.
+    pub fn files(&self) -> impl Iterator<Item = (&RepoPath, &FileItems)> {
+        self.items.iter().map(|(path, _, items)| (path, items))
+    }
+
     /// How many stored records could not be read back, each file's left out
     /// or left to the syntax tier.
     #[must_use]
