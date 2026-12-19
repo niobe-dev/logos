@@ -35,6 +35,12 @@ impl Label {
         }
     }
 
+    /// A label written in Logos's own source, which a test holds to
+    /// [`Label::new`]'s rules; never one that came from outside.
+    pub(crate) fn fixed(label: &'static str) -> Self {
+        Self(label.to_owned())
+    }
+
     /// The label as written.
     #[must_use]
     pub fn as_str(&self) -> &str {

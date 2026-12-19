@@ -14,6 +14,7 @@
 pub mod anchor;
 pub mod attention;
 pub mod decision;
+pub mod fact;
 pub mod ids;
 pub mod label;
 pub mod link;
@@ -29,6 +30,7 @@ pub mod work;
 pub use anchor::{Anchor, Freshness, Part, Seen};
 pub use attention::{Attention, Ledger, Tokens, apportion};
 pub use decision::{About, Author, Decision, Draft, HeldBy, Rule};
+pub use fact::{Fact, Namespace, Scalar, Value};
 pub use ids::{CommitId, ModelId, SessionId, Sha256};
 pub use label::Label;
 pub use link::{Known, Link, LinkKind, Use};

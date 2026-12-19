@@ -107,7 +107,12 @@ are the workflow and the reviewers that encode both, for an agent working in thi
   passed or a person never named, since git says who added a record — when, the commit checked
   out, a rule it set held by nothing, a test or a proof, and the record it replaces; built from a
   `Draft` whose words are checked against those bounds. A decision is the decider's own account,
-  never a fact Logos checked. Depends on no other workspace crate.
+  never a fact Logos checked. `fact.rs` is the shape every facet is stored in, so data of a kind
+  Logos does not know can be stored beside its own: a part, a namespace, a key, a value — a text
+  of at most 4 KiB, a whole number, a flag, or a list of at most 64 of them — how it is known and
+  when; a namespace from outside may be any label but `logos`, whose keys Logos alone writes, and
+  a fact is summed nowhere, since adding two of a kind Logos does not know may mean nothing.
+  Depends on no other workspace crate.
 - **`crates/niobe-logos-cli/`** — the `logos` binary. `main.rs` reads what a run was asked for off
   its first argument: `--version`, `--help`, and a refusal of everything else, an unknown argument
   shown escaped, since a terminal acts on what it is sent. `tests/cli.rs` runs the binary.
