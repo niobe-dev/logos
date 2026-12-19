@@ -12,6 +12,7 @@
 //! which this crate does not read. Removing the file loses nothing that
 //! reading the repository again does not give back.
 
+use std::collections::HashMap;
 use std::fmt;
 use std::fs::{self, DirBuilder};
 use std::os::unix::fs::DirBuilderExt;
@@ -404,6 +405,25 @@ impl From<rusqlite::Error> for Written {
     }
 }
 
+/// A row of `files` as it is compared: everything but the repository and
+/// the path, which key it.
+type FileRow = (Vec<u8>, String, i64, i64, i64, i64, bool);
+
+fn file_row(indexed: &Indexed) -> FileRow {
+    (
+        indexed.content.bytes().to_vec(),
+        indexed.parser.clone(),
+        i64::from_ne_bytes(indexed.stat.size.to_ne_bytes()),
+        indexed.stat.modified,
+        indexed.stat.changed,
+        i64::from_ne_bytes(indexed.stat.inode.to_ne_bytes()),
+        indexed.overlaid,
+    )
+}
+
+/// Writes `snapshot` over the repository's rows, touching only the rows
+/// that differ, since an index brought up to date after one saved file
+/// differs from the last in a row or two.
 fn write(
     transaction: &Connection,
     root: &Path,
@@ -419,45 +439,90 @@ fn write(
             store.facts
         ])?;
     }
-    let key = root.as_os_str().as_encoded_bytes();
-    transaction.execute("DELETE FROM repositories WHERE root = ?1", params![key])?;
-    transaction.execute(
-        "INSERT INTO repositories (root, head, taken, listed) VALUES (?1, ?2, ?3, ?4)",
-        params![
-            key,
-            snapshot.head.as_ref().map(CommitId::as_str),
-            snapshot.taken,
-            i64::try_from(snapshot.listed).unwrap_or(i64::MAX)
-        ],
-    )?;
-    let id = transaction.last_insert_rowid();
+    let id = repository(transaction, root, snapshot)?;
+    let mut before: HashMap<String, FileRow> = HashMap::new();
+    {
+        let mut statement = transaction.prepare(
+            "SELECT path, content, parser, size, modified, changed, inode, overlaid
+             FROM files WHERE repository = ?1",
+        )?;
+        let rows = statement.query_map(params![id], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                (
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                    row.get(6)?,
+                    row.get(7)?,
+                ),
+            ))
+        })?;
+        for row in rows {
+            let (path, fields) = row?;
+            before.insert(path, fields);
+        }
+    }
     let mut file = transaction.prepare(
         "INSERT INTO files (repository, path, content, parser, size, modified, changed, inode, overlaid)
          SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9
-         WHERE EXISTS (SELECT 1 FROM stores WHERE content = ?3 AND parser = ?4)",
+         WHERE EXISTS (SELECT 1 FROM stores WHERE content = ?3 AND parser = ?4)
+         ON CONFLICT (repository, path) DO UPDATE SET
+             content = excluded.content, parser = excluded.parser, size = excluded.size,
+             modified = excluded.modified, changed = excluded.changed, inode = excluded.inode,
+             overlaid = excluded.overlaid",
     )?;
     for indexed in &snapshot.files {
-        let inserted = file.execute(params![
+        let row = file_row(indexed);
+        if before.remove(indexed.path.as_str()).as_ref() == Some(&row) {
+            continue;
+        }
+        let (content, parser, size, modified, changed, inode, overlaid) = row;
+        let written = file.execute(params![
             id,
             indexed.path.as_str(),
-            indexed.content.bytes().as_slice(),
-            indexed.parser,
-            i64::from_ne_bytes(indexed.stat.size.to_ne_bytes()),
-            indexed.stat.modified,
-            indexed.stat.changed,
-            i64::from_ne_bytes(indexed.stat.inode.to_ne_bytes()),
-            indexed.overlaid
+            content,
+            parser,
+            size,
+            modified,
+            changed,
+            inode,
+            overlaid
         ])?;
-        if inserted == 0 {
+        if written == 0 {
             return Err(Written::Unstored(indexed.path.as_str().to_owned()));
         }
     }
+    let mut gone = transaction.prepare("DELETE FROM files WHERE repository = ?1 AND path = ?2")?;
+    for path in before.keys() {
+        gone.execute(params![id, path])?;
+    }
+    transaction.execute("DELETE FROM skipped WHERE repository = ?1", params![id])?;
     let mut skip = transaction
         .prepare("INSERT OR REPLACE INTO skipped (repository, path, why) VALUES (?1, ?2, ?3)")?;
     for skipped in &snapshot.skipped {
         skip.execute(params![id, skipped.path.as_str(), skipped.why])?;
     }
     Ok(())
+}
+
+/// The repository's row, written with the snapshot's commit, time and
+/// count, and its id.
+fn repository(transaction: &Connection, root: &Path, snapshot: &Snapshot) -> Result<i64, Written> {
+    let key = root.as_os_str().as_encoded_bytes();
+    let listed = i64::try_from(snapshot.listed).unwrap_or(i64::MAX);
+    let head = snapshot.head.as_ref().map(CommitId::as_str);
+    let id = transaction.query_row(
+        "INSERT INTO repositories (root, head, taken, listed) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT (root) DO UPDATE SET
+             head = excluded.head, taken = excluded.taken, listed = excluded.listed
+         RETURNING id",
+        params![key, head, snapshot.taken, listed],
+        |row| row.get(0),
+    )?;
+    Ok(id)
 }
 
 /// Why a connection could not be made ready.

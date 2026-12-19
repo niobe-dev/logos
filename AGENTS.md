@@ -212,8 +212,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   reads nothing again; and each repository's `Snapshot`, keyed by its root — the commit checked
   out, when its files were looked at, how many git listed, each file read with its content, what
   it looked like on disk and whether it lies over the commit, and each file skipped and why —
-  replaced whole in one transaction, so a writer killed on the way or another saving at once
-  leaves the old snapshot or the new, and refused where it names a file whose store is kept
+  replaced in one transaction, which writes only the rows that differ, so a writer killed on the
+  way or another saving at once leaves the old snapshot or the new, and refused where it names a file whose store is kept
   nowhere. A file there that is no SQLite database, or an index of another layout, is emptied
   and laid out again. `tests/index.rs` runs it on a real file: a store and a snapshot read back,
   a reopened index, a file that is no index and one of another version, two processes saving at
