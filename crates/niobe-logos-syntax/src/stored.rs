@@ -24,7 +24,7 @@ use crate::{FileItems, Item, Span};
 /// The version of what [`crate::read_rust`] reads a file into and how it is
 /// stored. An index keys every store by it, so raising it has every file
 /// read again; `tests/stored.rs` holds the fixture's store to the version.
-pub const PARSER: &str = "rust/1";
+pub const PARSER: &str = "rust/2";
 
 impl FileItems {
     /// The bytes an index keeps for this file.

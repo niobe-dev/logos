@@ -117,6 +117,27 @@ fn one_token_changed_in_a_body_changes_that_body_hash_alone() {
 }
 
 #[test]
+fn a_renamed_item_hashes_as_it_did_and_a_parameter_added_changes_its_signature() {
+    let source = "/// Doubles.\n#[inline]\npub fn twice(value: u32) -> u32 {\n    value * 2\n}\n";
+    let before = read(source);
+    let renamed = read(&source.replace("fn twice", "fn double"));
+    let (old, new) = (item(&before, "twice()."), item(&renamed, "double()."));
+    assert_eq!(old.signature_hash(), new.signature_hash());
+    assert_eq!(old.body_hash(), new.body_hash());
+    assert_ne!(before.surface(), renamed.surface());
+    let wider = read(&source.replace("value: u32)", "value: u32, by: u32)"));
+    assert_ne!(
+        old.signature_hash(),
+        item(&wider, "twice().").signature_hash()
+    );
+    let unmarked = read(&source.replace("#[inline]\n", ""));
+    assert_ne!(
+        old.signature_hash(),
+        item(&unmarked, "twice().").signature_hash()
+    );
+}
+
+#[test]
 fn a_public_signature_changed_changes_the_surface_and_a_private_one_does_not() {
     let before = read(ORIGINAL);
     let public = read(&ORIGINAL.replace("area(side: i32)", "area(side: i64)"));
@@ -156,6 +177,42 @@ fn an_attribute_above_an_item_is_part_of_its_signature_and_its_span() {
         (marked.span().first_line(), marked.span().last_line()),
         (1, 2)
     );
+}
+
+#[test]
+fn an_attribute_is_its_items_across_a_blank_line_and_a_comment() {
+    let close = read("#[inline]\nfn marked() {}\n");
+    let apart = read("#[inline]\n\n// A note.\n\nfn marked() {}\n");
+    let (close, apart) = (item(&close, "marked()."), item(&apart, "marked()."));
+    assert_eq!(close.signature_hash(), apart.signature_hash());
+    assert_eq!(apart.span().first_line(), 1);
+}
+
+#[test]
+fn an_attribute_on_a_public_item_is_part_of_the_surface() {
+    let plain = read("pub fn open() {}\n");
+    let marked = read("#[deprecated]\npub fn open() {}\n");
+    assert_ne!(plain.surface(), marked.surface());
+    let private = read("#[deprecated]\nfn open() {}\n");
+    assert_eq!(read("fn open() {}\n").surface(), private.surface());
+}
+
+#[test]
+fn a_public_method_moved_to_another_type_or_a_trait_implemented_changes_the_surface() {
+    let types = "pub struct One;\npub struct Two;\n";
+    let on_one = read(&format!(
+        "{types}impl One {{\n    pub fn get(&self) {{}}\n}}\n"
+    ));
+    let on_two = read(&format!(
+        "{types}impl Two {{\n    pub fn get(&self) {{}}\n}}\n"
+    ));
+    assert_ne!(on_one.surface(), on_two.surface());
+    let private = read(&format!("{types}impl One {{\n    fn get(&self) {{}}\n}}\n"));
+    assert_eq!(read(types).surface(), private.surface());
+    let shown = read(&format!(
+        "{types}impl std::fmt::Display for One {{\n    fn fmt(&self) {{}}\n}}\n"
+    ));
+    assert_ne!(read(types).surface(), shown.surface());
 }
 
 #[test]

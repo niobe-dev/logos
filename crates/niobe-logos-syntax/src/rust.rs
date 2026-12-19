@@ -212,13 +212,12 @@ impl Reader<'_> {
         {
             feed(&mut hasher, self.grammar, self.source, *attribute, &[]);
         }
-        feed(
-            &mut hasher,
-            self.grammar,
-            self.source,
-            node,
-            body.as_slice(),
-        );
+        let unhashed: Vec<Node<'_>> = node
+            .child_by_field_name("name")
+            .into_iter()
+            .chain(body)
+            .collect();
+        feed(&mut hasher, self.grammar, self.source, node, &unhashed);
         let body_hash = body.map(|body| {
             let mut hasher = Hasher::new();
             feed(&mut hasher, self.grammar, self.source, body, &[]);
@@ -244,25 +243,43 @@ impl Reader<'_> {
         }
     }
 
-    /// The attributes and outer comments directly above `node`, with no
-    /// blank line between, first first.
+    /// The attributes and outer comments above `node`, first first: every
+    /// attribute up to the first thing that is neither, since an attribute
+    /// is the item's however far above it is written, and the comments
+    /// between and directly above them, with no blank line between.
     fn above<'t>(&self, node: Node<'t>) -> Vec<Node<'t>> {
-        let mut found = Vec::new();
-        let mut start = node.start_position().row;
+        let mut run = Vec::new();
         let mut at = node.prev_sibling();
         while let Some(sibling) = at {
             let kind = sibling.kind();
             let belongs = kind == self.grammar.attribute
                 || (self.grammar.is_comment(kind) && !self.inner_doc(sibling));
-            if !belongs || last_row(sibling).saturating_add(1) < start {
+            if !belongs {
                 break;
             }
-            start = sibling.start_position().row;
-            found.push(sibling);
+            run.push(sibling);
             at = sibling.prev_sibling();
         }
-        found.reverse();
-        found
+        let mut kept = run
+            .iter()
+            .rposition(|sibling| sibling.kind() == self.grammar.attribute)
+            .map_or(0, |farthest| farthest.saturating_add(1));
+        let mut start = kept
+            .checked_sub(1)
+            .and_then(|last| run.get(last))
+            .unwrap_or(&node)
+            .start_position()
+            .row;
+        while let Some(comment) = run.get(kept) {
+            if last_row(*comment).saturating_add(1) < start {
+                break;
+            }
+            start = comment.start_position().row;
+            kept = kept.saturating_add(1);
+        }
+        run.truncate(kept);
+        run.reverse();
+        run
     }
 
     /// Whether a comment documents what holds it, `//!` or `/*!`, rather
@@ -359,25 +376,18 @@ impl Reader<'_> {
     }
 
     /// The hash of the signatures of the public items directly in
-    /// `container` — the public methods of its impl blocks among them — and
-    /// of the surfaces of the public namespaces in it.
+    /// `container`, each with its attributes — each impl block's public
+    /// methods among them, after what the block implements and for which
+    /// type — and of the surfaces of the public namespaces in it.
     fn surface(&self, container: Node<'_>) -> Sha256 {
         let mut hasher = Hasher::new();
-        let mut cursor = container.walk();
-        for child in container.children(&mut cursor) {
+        for (attributes, child) in self.declared(container) {
+            let hasher = &mut hasher;
             match self.grammar.shape(child.kind()) {
-                Some(Shape::Impl) => {
-                    let Some(body) = child.child_by_field_name("body") else {
-                        continue;
-                    };
-                    let mut inner = body.walk();
-                    for method in body.children(&mut inner) {
-                        self.feed_public(&mut hasher, method, &self.bodies(method));
-                    }
-                }
+                Some(Shape::Impl) => self.feed_impl(hasher, &attributes, child),
                 Some(Shape::Namespace) => {
                     let body = child.child_by_field_name("body");
-                    if self.feed_public(&mut hasher, child, body.as_slice()) {
+                    if self.feed_public(hasher, &attributes, child, body.as_slice()) {
                         let inner = body.and_then(|body| self.surfaces.get(&body.id()));
                         hasher.update(inner.map_or(&[0; 32], |surface| surface.bytes()));
                     }
@@ -390,35 +400,109 @@ impl Reader<'_> {
                             skip.extend(self.bodies(function));
                         }
                     }
-                    self.feed_public(&mut hasher, child, &skip);
+                    self.feed_public(hasher, &attributes, child, &skip);
                 }
                 Some(Shape::Function) => {
-                    self.feed_public(&mut hasher, child, &self.bodies(child));
+                    self.feed_public(hasher, &attributes, child, &self.bodies(child));
                 }
                 Some(Shape::Type) => {
-                    self.feed_public(&mut hasher, child, &[]);
+                    self.feed_public(hasher, &attributes, child, &[]);
                 }
                 None => {
                     let value = child.child_by_field_name("value");
-                    self.feed_public(&mut hasher, child, value.as_slice());
+                    self.feed_public(hasher, &attributes, child, value.as_slice());
                 }
             }
         }
         hasher.finish()
     }
 
-    /// Feeds `item` without the subtrees in `skip` where it is marked
-    /// with a visibility, and says whether it was.
-    fn feed_public(&self, hasher: &mut Hasher, item: Node<'_>, skip: &[Node<'_>]) -> bool {
-        let mut cursor = item.walk();
-        let public = item
-            .children(&mut cursor)
-            .any(|child| child.kind() == self.grammar.visibility);
+    /// Each child of `container` that is neither an attribute nor a
+    /// comment, with the attributes written above it — every one since the
+    /// last child that is neither, as [`Reader::above`] reads them — read
+    /// in one walk, since finding a node's siblings from the node walks
+    /// down from the root each time.
+    fn declared<'t>(&self, container: Node<'t>) -> Vec<(Vec<Node<'t>>, Node<'t>)> {
+        let mut out = Vec::new();
+        let mut attributes = Vec::new();
+        let mut cursor = container.walk();
+        for child in container.children(&mut cursor) {
+            let kind = child.kind();
+            if kind == self.grammar.attribute {
+                attributes.push(child);
+            } else if self.grammar.is_comment(kind) {
+                if self.inner_doc(child) {
+                    attributes.clear();
+                }
+            } else {
+                out.push((std::mem::take(&mut attributes), child));
+            }
+        }
+        out
+    }
+
+    /// Feeds an impl block's public methods' signatures, after the block's
+    /// own — what it implements and for which type — where it has any: a
+    /// trait's methods are public as the trait is, and an inherent method
+    /// where it is marked so.
+    fn feed_impl(&self, hasher: &mut Hasher, attributes: &[Node<'_>], block: Node<'_>) {
+        let Some(body) = block.child_by_field_name("body") else {
+            return;
+        };
+        let of_trait = block.child_by_field_name("trait").is_some();
+        let methods: Vec<(Vec<Node<'_>>, Node<'_>)> = self
+            .declared(body)
+            .into_iter()
+            .filter(|(_, method)| self.grammar.shape(method.kind()) == Some(Shape::Function))
+            .filter(|(_, method)| of_trait || self.is_public(*method))
+            .collect();
+        if methods.is_empty() {
+            return;
+        }
+        self.feed_declared(hasher, attributes, block, &[body]);
+        for (attributes, method) in methods {
+            self.feed_declared(hasher, &attributes, method, &self.bodies(method));
+        }
+    }
+
+    /// Feeds `item`, its `attributes` first and without the subtrees in
+    /// `skip`, where it is marked with a visibility, and says whether it
+    /// was.
+    fn feed_public(
+        &self,
+        hasher: &mut Hasher,
+        attributes: &[Node<'_>],
+        item: Node<'_>,
+        skip: &[Node<'_>],
+    ) -> bool {
+        let public = self.is_public(item);
         if public {
-            feed(hasher, self.grammar, self.source, item, skip);
-            hasher.update(&[1]);
+            self.feed_declared(hasher, attributes, item, skip);
         }
         public
+    }
+
+    /// Whether `item` is marked with a visibility.
+    fn is_public(&self, item: Node<'_>) -> bool {
+        let mut cursor = item.walk();
+        item.children(&mut cursor)
+            .any(|child| child.kind() == self.grammar.visibility)
+    }
+
+    /// Feeds `attributes`, then `item` without the subtrees in `skip`,
+    /// then a mark that ends it.
+    fn feed_declared(
+        &self,
+        hasher: &mut Hasher,
+        attributes: &[Node<'_>],
+        item: Node<'_>,
+        skip: &[Node<'_>],
+    ) {
+        for attribute in attributes {
+            feed(hasher, self.grammar, self.source, *attribute, &[]);
+        }
+        feed(hasher, self.grammar, self.source, item, skip);
+        hasher.update(&[1]);
     }
 
     /// A function's body, where `node` is a function that has one.

@@ -148,10 +148,13 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   kinds the reader acts on, per grammar. `tokens.rs` feeds a node's tokens to a hash, comments
   and spacing left out and a comma before `}` or `]` too, since a formatter adds one and it
   changes nothing, but not before `)`, where `(x,)` is a tuple: the signature hash is the
-  attributes and the item without its body, the body hash the body, and a surface hash — of a
-  file and of each module — the signatures of the items in it that carry a visibility, impl
-  blocks' methods among them, function bodies and constants' values left out, and each module
-  in it by its own surface. `tests/fixture.rs` reads the crate under `tests/fixtures/shapes/`
+  attributes — every one above the item, however far, since an attribute is its item's across a
+  blank line — and the item without its own name and its body, so an item renamed or moved is
+  found again, the body hash the body, and a surface hash — of a file and of each module — the
+  signatures of the items in it that carry a visibility, with their attributes, each impl block
+  with a public method or of a trait by what it implements for which type and those methods'
+  signatures, function bodies and constants' values left out, and each module in it by its own
+  surface. `tests/fixture.rs` reads the crate under `tests/fixtures/shapes/`
   against the tables its README works out by hand from the source, in rust-analyzer's shape;
   `rust/uses.rs` reads a Rust file's uses — what each `use` imports, each function called by a
   name or a path, each type named, never a method called on a value or what a macro's arguments

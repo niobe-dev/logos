@@ -131,8 +131,10 @@ impl Item {
         &self.signature
     }
 
-    /// The hash of its signature's tokens, its attributes with them,
-    /// comments and spacing left out.
+    /// The hash of its signature's tokens, its attributes with them, and
+    /// comments, spacing and its own name left out: its symbol says its
+    /// name, and an item renamed or moved with nothing else changed is
+    /// found again by this hash and its body's.
     #[must_use]
     pub const fn signature_hash(&self) -> &Sha256 {
         &self.signature_hash
