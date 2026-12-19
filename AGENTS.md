@@ -227,8 +227,10 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   the reader's own form — replaced whole in one transaction, kept across snapshots, and refused
   for a repository never indexed. A file there that is no SQLite database, or an index of another
   layout, is emptied and laid out again. `tests/index.rs` runs it on a real file: a store and a snapshot read back,
-  a reopened index, a file that is no index and one of another version, two processes saving at
-  once and a writer killed ten times mid-save, each leaving a whole index SQLite checks, and
+  a reopened index, a file that is no index and one of another version, eight threads opening a
+  new index at once — SQLite refuses a change to write-ahead logging that meets another's lock
+  without waiting, so it is asked again to the busy timeout — two processes saving at once and a
+  writer killed ten times mid-save, each leaving a whole index SQLite checks, and
   nothing written beside the directory it is given.
 - **`crates/niobe-logos-scip/`** — the compiler tier: what a SCIP indexer such as `rust-analyzer
   scip` wrote of a repository, read as hostile, since the indexer ran the repository's own build.

@@ -471,3 +471,31 @@ fn a_writer_killed_mid_save_leaves_the_old_snapshot_or_the_new() {
         assert!(whole(&index), "round {round}");
     }
 }
+
+#[test]
+fn many_opening_a_new_index_at_once_each_open_it() {
+    for round in 0..40 {
+        let scratch = Scratch::new();
+        let dir = scratch.0.join(format!("round-{round}"));
+        let ready = std::sync::Barrier::new(8);
+        let opened: Vec<Result<(), String>> = std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..8)
+                .map(|_| {
+                    scope.spawn(|| {
+                        ready.wait();
+                        Index::open(&dir)
+                            .map(drop)
+                            .map_err(|error| error.to_string())
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|handle| handle.join().expect("an opening ends"))
+                .collect()
+        });
+        for one in opened {
+            assert_eq!(one, Ok(()), "round {round}");
+        }
+    }
+}
