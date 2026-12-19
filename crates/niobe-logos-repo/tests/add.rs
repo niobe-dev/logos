@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier};
 
 use niobe_logos_core::RepoPath;
-use niobe_logos_repo::{Access, Added, Root, Unwritable};
+use niobe_logos_repo::{Access, Added, Replaced, Root, Unwritable};
 
 /// A directory of its own under the system's temporary directory, taken
 /// away when the test ends.
@@ -263,4 +263,61 @@ fn a_listing_refuses_a_missing_directory_a_link_and_too_many_entries() {
         root.list(&path("many"), 5).expect("listed").names().len(),
         5
     );
+}
+
+#[test]
+fn a_file_replaced_holds_the_new_bytes_where_it_still_held_the_old() {
+    let scratch = Scratch::new();
+    fs::write(scratch.repo().join("a.json"), b"old").expect("written");
+    let replaced = scratch
+        .root()
+        .replace(&path("a.json"), b"old", b"new", Access::Shared)
+        .expect("replaced");
+    assert_eq!(replaced, Replaced::Written);
+    assert_eq!(
+        fs::read(scratch.repo().join("a.json")).expect("read"),
+        b"new"
+    );
+    assert_eq!(scratch.names("."), ["a.json"], "nothing staged is left");
+}
+
+#[test]
+fn a_file_that_changed_since_it_was_read_is_left_as_it_is() {
+    let scratch = Scratch::new();
+    fs::write(scratch.repo().join("a.json"), b"changed").expect("written");
+    let replaced = scratch
+        .root()
+        .replace(&path("a.json"), b"old", b"new", Access::Shared)
+        .expect("asked");
+    assert_eq!(replaced, Replaced::Changed);
+    assert_eq!(
+        fs::read(scratch.repo().join("a.json")).expect("read"),
+        b"changed"
+    );
+}
+
+#[test]
+fn a_link_or_nothing_under_the_name_is_not_replaced() {
+    let scratch = Scratch::new();
+    let target = scratch.outside().join("target.json");
+    fs::write(&target, b"old").expect("written");
+    symlink(&target, scratch.repo().join("a.json")).expect("a link is planted");
+    let linked = scratch
+        .root()
+        .replace(&path("a.json"), b"old", b"new", Access::Shared)
+        .expect_err("a link is refused");
+    let missing = scratch
+        .root()
+        .replace(&path("b.json"), b"", b"new", Access::Shared)
+        .expect_err("nothing is there");
+    assert!(
+        matches!(refusal(&linked), Unwritable::Unread(_)),
+        "{linked}"
+    );
+    assert!(
+        matches!(refusal(&missing), Unwritable::Unread(_)),
+        "{missing}"
+    );
+    assert_eq!(fs::read(&target).expect("read"), b"old");
+    assert!(!scratch.repo().join("b.json").exists());
 }

@@ -205,11 +205,13 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   system refuses where anything is there, so a file is never written over, a regular file there
   already is `Added::AlreadyThere`, and many writers at once leave one whole file; `Root::list`
   names a directory's regular files and counts everything else, refused past the entries asked
-  for. `tests/add.rs` holds both to a link on the way and under the name, and eight writers adding
+  for. `Root::replace` writes over a regular file only where it still holds the bytes it was read
+  as, by a staged file renamed over it, a link or nothing under the name refused as reading it is.
+  `tests/add.rs` holds all three to a link on the way and under the name, and eight writers adding
   one name at once.
   `git.rs` is `Git`, which finds the files to read — `git ls-files` of what is tracked and what is
   untracked but not ignored — the commit checked out (`head`, none before the first), the root of
-  the work tree a directory is in (`toplevel`), and the files whose content differs from it, edited, staged or untracked (`changed`, from `git status`), each with how — edited, untracked or removed (`changes`) — and the lines of one that differ, from `git diff HEAD -U0` with no external diff, converter or driver the repository names and the path read literally (`changed_lines`), and the remotes by name and URL (`remotes`, from `git config`), every
+  the work tree a directory is in (`toplevel`), and the files whose content differs from it, edited, staged or untracked (`changed`, from `git status`), each with how — edited, untracked or removed (`changes`) — and the lines of one that differ, from `git diff HEAD -U0` with no external diff, converter or driver the repository names and the path read literally (`changed_lines`), and the remotes by name and URL (`remotes`, from `git config`), and the first commit on the way to the one checked out that added each file under a directory (`added`, from `git log --diff-filter=A` with no signature checked, since that runs the program the configuration names), every
   command with `core.fsmonitor` off, since it names a program a clone's `.git/config` can set, and
   optional locks off, so that `status` refreshes no `.git/index` — run as `program.rs` runs any
   program; each failure a `GitError` naming what was run, with the first line git said, defused;

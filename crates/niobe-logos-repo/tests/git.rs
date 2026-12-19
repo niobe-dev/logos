@@ -625,3 +625,91 @@ fn the_remotes_are_read_by_name_and_url_and_none_is_no_remote() {
         ]
     );
 }
+
+/// Commits what is staged in `scratch` with the message `message`, and
+/// says the commit's full name.
+fn committed(scratch: &Scratch, message: &str) -> String {
+    scratch.git(&[
+        "-c",
+        "user.name=A",
+        "-c",
+        "user.email=a@example.com",
+        "commit",
+        "-qm",
+        message,
+    ]);
+    let named = Command::new("git")
+        .args(["rev-parse", "HEAD"])
+        .current_dir(scratch.repo())
+        .output()
+        .expect("git runs");
+    String::from_utf8_lossy(&named.stdout).trim().to_owned()
+}
+
+#[test]
+fn each_file_under_a_directory_is_dated_by_the_first_commit_that_added_it() {
+    let scratch = Scratch::new();
+    scratch.git(&["init", "-q"]);
+    scratch.write("kept/one.md", b"one\n");
+    scratch.write("elsewhere.md", b"not under it\n");
+    scratch.git(&["add", "."]);
+    let first = committed(&scratch, "first");
+    scratch.write("kept/two.md", b"two\n");
+    scratch.git(&["add", "."]);
+    let second = committed(&scratch, "second");
+    scratch.git(&["rm", "-q", "kept/one.md"]);
+    let _ = committed(&scratch, "gone");
+    scratch.write("kept/one.md", b"one\n");
+    scratch.git(&["add", "."]);
+    let _ = committed(&scratch, "back");
+    scratch.write("kept/three.md", b"never committed\n");
+
+    let added = real_git()
+        .added(&scratch.repo(), &path("kept"), Limits::default())
+        .expect("git answers");
+
+    let shown: Vec<(&str, &str)> = added
+        .iter()
+        .map(|(path, commit)| (path.as_str(), commit.as_str()))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("kept/one.md", first.as_str()),
+            ("kept/two.md", second.as_str())
+        ]
+    );
+}
+
+#[test]
+fn dating_what_was_added_runs_no_signature_program_the_repository_names() {
+    let scratch = Scratch::new();
+    scratch.git(&["init", "-q"]);
+    scratch.write("kept/one.md", b"one\n");
+    scratch.git(&["add", "."]);
+    let first = committed(&scratch, "first");
+    let mark = scratch.0.join("ran");
+    let program = scratch.bin().join("sign");
+    fs::write(
+        &program,
+        format!("#!/bin/sh\ntouch '{}'\nexit 1\n", mark.display()),
+    )
+    .expect("the program is written");
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755))
+        .expect("the program is made executable");
+    let shown = program.display().to_string();
+    scratch.git(&["config", "log.showSignature", "true"]);
+    scratch.git(&["config", "gpg.program", &shown]);
+
+    let added = real_git()
+        .added(&scratch.repo(), &path("kept"), Limits::default())
+        .expect("git answers");
+
+    assert_eq!(
+        added
+            .get(&path("kept/one.md"))
+            .map(|commit| commit.as_str()),
+        Some(first.as_str())
+    );
+    assert!(!mark.exists(), "no program the repository names was run");
+}

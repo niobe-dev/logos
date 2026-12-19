@@ -21,7 +21,7 @@ use rustix::fd::OwnedFd;
 use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags};
 use rustix::io::Errno;
 
-use crate::read::Root;
+use crate::read::{Refusal, Root};
 
 /// How many names a file's bytes are first written under are tried before
 /// adding it is given up: each is new, so a clash means another writer
@@ -63,6 +63,20 @@ pub enum Added {
     AlreadyThere,
 }
 
+/// What replacing a file did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Replaced {
+    /// The file now holds the new bytes.
+    Written,
+    /// The file no longer held the bytes it was to be replaced from, and
+    /// was left as it is.
+    Changed,
+}
+
+/// The most of a file read to see that it still holds what it is to be
+/// replaced from: what Logos replaces is a small file of settings.
+const REPLACED_MOST: u64 = 1 << 20;
+
 /// A directory's regular files, by name.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Listed {
@@ -91,6 +105,29 @@ impl Root {
     /// there is left as it is.
     pub fn add(&self, path: &RepoPath, bytes: &[u8], access: Access) -> Result<Added, WriteError> {
         self.add_file(path, bytes, access)
+            .map_err(|why| WriteError {
+                path: path.clone(),
+                why,
+            })
+    }
+
+    /// Replaces the regular file at `path` with one holding `bytes`, with
+    /// `access`'s mode, where it still holds `was`: the new bytes are
+    /// written to a file of a name nobody else is using, flushed, and
+    /// renamed over it, so a crash leaves the old file or the new one
+    /// whole. A link under the name, or nothing, is refused, as reading it
+    /// is.
+    ///
+    /// What the file holds is read just before the rename, not with it:
+    /// a writer that changes it in between is written over.
+    pub fn replace(
+        &self,
+        path: &RepoPath,
+        was: &[u8],
+        bytes: &[u8],
+        access: Access,
+    ) -> Result<Replaced, WriteError> {
+        self.replace_file(path, was, bytes, access)
             .map_err(|why| WriteError {
                 path: path.clone(),
                 why,
@@ -136,6 +173,36 @@ impl Root {
         removed.map_err(failed)?;
         rustix::fs::fsync(dir).map_err(failed)?;
         Ok(added)
+    }
+
+    fn replace_file(
+        &self,
+        path: &RepoPath,
+        was: &[u8],
+        bytes: &[u8],
+        access: Access,
+    ) -> Result<Replaced, Unwritable> {
+        let held = self
+            .read(path, REPLACED_MOST)
+            .map_err(|error| Unwritable::Unread(error.why().clone()))?;
+        if held != was {
+            return Ok(Replaced::Changed);
+        }
+        let parts: Vec<&str> = path.as_str().split('/').collect();
+        let Some((name, directories)) = parts.split_last() else {
+            return Err(Unwritable::Root);
+        };
+        let dir = self.directories(path, &parts, directories, None)?;
+        let dir = dir.as_ref().unwrap_or(self.held());
+        let (staged, file) = stage(dir, name, access)?;
+        let renamed = write_staged(file, bytes)
+            .and_then(|()| rustix::fs::renameat(dir, &staged, dir, *name).map_err(failed));
+        if renamed.is_err() {
+            let _ = rustix::fs::unlinkat(dir, &staged, AtFlags::empty());
+        }
+        renamed?;
+        rustix::fs::fsync(dir).map_err(failed)?;
+        Ok(Replaced::Written)
     }
 
     fn list_files(&self, path: &RepoPath, most: usize) -> Result<Listed, Unwritable> {
@@ -334,6 +401,8 @@ pub enum Unwritable {
         /// The most that may be listed.
         most: usize,
     },
+    /// The file to replace could not be read as it stands.
+    Unread(Refusal),
     /// The system refused.
     Failed {
         /// What the system said, in its own word.
@@ -354,6 +423,7 @@ impl fmt::Display for Unwritable {
             Self::NotDirectory { at } => write!(f, "`{}` is not a directory", at.as_str()),
             Self::Occupied => f.write_str("something other than a regular file is there"),
             Self::TooMany { most } => write!(f, "more than {most} entries"),
+            Self::Unread(why) => write!(f, "not read: {why}"),
             Self::Failed { kind } => write!(f, "refused: {kind}"),
         }
     }

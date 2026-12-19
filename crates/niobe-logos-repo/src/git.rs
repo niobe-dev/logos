@@ -3,6 +3,7 @@
 
 //! The files of a repository, as git lists them.
 
+use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::fmt;
 use std::io;
@@ -61,6 +62,22 @@ const DIFF: [&str; 7] = [
     "--no-ext-diff",
     "--no-textconv",
     "--no-color",
+    "HEAD",
+];
+
+/// The files each commit on the way to the one checked out added, oldest
+/// commit first: no signature checked, which runs the program the
+/// configuration names, no rename paired, and the path read as written.
+const ADDED: [&str; 10] = [
+    "--literal-pathspecs",
+    "log",
+    "--no-show-signature",
+    "--no-renames",
+    "--reverse",
+    "--diff-filter=A",
+    "--name-only",
+    "-z",
+    "--format=commit %H",
     "HEAD",
 ];
 
@@ -206,6 +223,43 @@ impl Git {
             .collect())
     }
 
+    /// Each file under `dir` of the repository at `root` that a commit on
+    /// the way to the one checked out added, with the first commit that
+    /// did: one removed and added again keeps the commit that added it
+    /// first. A file never committed is not there. A name that is no
+    /// [`RepoPath`] is left out.
+    pub fn added(
+        &self,
+        root: &Path,
+        dir: &RepoPath,
+        limits: Limits,
+    ) -> Result<BTreeMap<RepoPath, CommitId>, GitError> {
+        let mut args: Vec<&str> = ADDED.to_vec();
+        args.extend(["--", dir.as_str()]);
+        let output = success(self.run(root, &args, limits)?)?;
+        let mut added = BTreeMap::new();
+        let mut commit: Option<CommitId> = None;
+        for entry in output.split(|byte| *byte == 0) {
+            let Ok(entry) = std::str::from_utf8(entry) else {
+                continue;
+            };
+            let entry = entry.trim_start_matches('\n');
+            if let Some(named) = entry.strip_prefix("commit ")
+                && let Ok(named) = CommitId::new(named)
+            {
+                commit = Some(named);
+                continue;
+            }
+            let (Some(by), Ok(path)) = (&commit, RepoPath::new(entry)) else {
+                continue;
+            };
+            if under(&path, dir) {
+                added.entry(path).or_insert_with(|| by.clone());
+            }
+        }
+        Ok(added)
+    }
+
     /// The name and URL of each remote of the repository at `root`, in the
     /// order its configuration holds them; none where it has none. A name
     /// or URL that is not UTF-8 is left out.
@@ -251,6 +305,15 @@ fn hunk_lines(line: &[u8]) -> Option<(usize, usize)> {
     };
     let first = first.max(1);
     Some((first, first.saturating_add(count.max(1)) - 1))
+}
+
+/// Whether `path` lies under the directory `dir`.
+fn under(path: &RepoPath, dir: &RepoPath) -> bool {
+    dir.is_root()
+        || path
+            .as_str()
+            .strip_prefix(dir.as_str())
+            .is_some_and(|rest| rest.starts_with('/'))
 }
 
 /// What git wrote, where it succeeded.
