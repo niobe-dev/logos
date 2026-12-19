@@ -9,8 +9,13 @@
 //! file of one — a regular file only, to a stated size, opened by the
 //! directories on the way from the root with no link followed — and every
 //! refusal is a [`ReadError`] that says what was found, never a panic or a
-//! hang.
+//! hang. [`Git`] is how the files to read are found: git's own list of
+//! them, tracked and untracked but not ignored, from a `git` found on the
+//! absolute entries of `PATH`, read to a bound and waited for to a
+//! deadline, every failure a [`GitError`] naming what was run.
 
+mod git;
 mod read;
 
+pub use git::{DEADLINE, Git, GitError, Limits, Listing, OUTPUT, Unlistable, Unlisted};
 pub use read::{ReadError, Refusal, Root};

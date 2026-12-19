@@ -24,9 +24,10 @@ niobe-logos-core = { path = "crates/niobe-logos-core", version = "0.1.0" }
 niobe-logos-syntax = { path = "crates/niobe-logos-syntax", version = "0.1.0" }
 niobe-logos-repo = { path = "crates/niobe-logos-repo", version = "0.1.0" }
 tree-sitter = "0.27"
-# `fs` alone: `openat` and `fstatat` with no link followed, which std lacks.
-# Its `net` feature stays off, and `cargo xtask layering` refuses it.
-rustix = { version = "1.1", default-features = false, features = ["fs", "std"] }
+# `fs` for `openat` and `fstatat` with no link followed, which std lacks;
+# `process` to end the process group git is started in. Its `net` feature
+# stays off, and `cargo xtask layering` refuses it.
+rustix = { version = "1.1", default-features = false, features = ["fs", "process", "std"] }
 tree-sitter-rust = "0.24"
 
 [workspace.lints.rust]

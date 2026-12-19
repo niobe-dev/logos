@@ -166,16 +166,28 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   `LOGOS_READ_DIR` names, printing what it came to.
 - **`crates/niobe-logos-repo/`** — reading a repository safely, since a repository is hostile
   input (§2.4) and every later reader calls this rather than open a file itself. Depends on
-  `niobe-logos-core` only, and on rustix's `fs` for `openat` and `fstatat`, which std lacks.
+  `niobe-logos-core` only, and on rustix's `fs` for `openat` and `fstatat`, which std lacks, and
+  its `process` to end a process group.
   `read.rs` is `Root`, the repository's root held open, and the one way a file of it is read: a
   regular file only, to a stated size, each directory on the way opened from the one above with
   no symbolic link followed, inside the repository or out, since git lists a link's target where
   it is in the repository — the file looked at before it is opened, so a FIFO or a device is
   refused unopened, and what is opened held to be what was looked at; each refusal a
   `ReadError` naming the path and what was found there, never a panic or a wait.
-  `tests/read.rs` provokes each refusal on a scratch directory: a FIFO, a link to `/dev/zero`, a
-  link out of the root, a directory swapped for a link, a file past the limit, bytes that are not
-  UTF-8.
+  `git.rs` is `Git`, which finds the files to read: `git ls-files` of what is tracked and what is
+  untracked but not ignored, with `core.fsmonitor` off since it names a program a clone's
+  `.git/config` can set — `git` found as an executable file on the absolute entries of `PATH`
+  alone and handed those, since Logos runs in the repository, where an empty or relative entry
+  finds a `git` the clone commits — started in a process group of its own with nothing on its
+  standard input, its listing read to a bound and waited for, pipes and all, to a deadline,
+  past either of which the whole group is ended; each failure a `GitError` naming what was run,
+  with the first line git said, defused; and each name that is not UTF-8 or no `RepoPath` kept
+  apart, shown defused, rather than dropped or carried. `tests/read.rs` provokes each refusal on
+  a scratch directory: a FIFO, a link to `/dev/zero`, a link out of the root, a directory
+  swapped for a link, a file past the limit, bytes that are not UTF-8. `tests/git.rs` lists a
+  scratch repository with the real `git`, and runs stand-ins that fail, write names no path can
+  be, flood their output, hang, or end leaving a child holding their output open — that child
+  checked to be ended.
 - **`crates/niobe-logos-cli/`** — the `logos` binary. `main.rs` reads what a run was asked for off
   its first argument: `--version`, `--help`, and a refusal of everything else, an unknown argument
   shown through `printable.rs`, since a terminal acts on what it is sent. `tests/cli.rs` runs the binary.

@@ -1,0 +1,329 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) Viacheslav Shynkarenko
+
+//! Git's list of a repository's files, from the real `git` and from
+//! stand-ins that fail, flood or hang.
+
+#![allow(
+    clippy::expect_used,
+    reason = "test helpers: a failed expectation is the test failing"
+)]
+
+use std::ffi::OsString;
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+
+use niobe_logos_repo::{Git, GitError, Limits, Unlistable};
+
+/// A directory of its own under the system's temporary directory, taken
+/// away when the test ends.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new() -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let at = std::env::temp_dir().join(format!(
+            "logos-git-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir_all(at.join("repo")).expect("a scratch directory is made");
+        fs::create_dir_all(at.join("bin")).expect("a scratch directory is made");
+        Self(at)
+    }
+
+    fn repo(&self) -> PathBuf {
+        self.0.join("repo")
+    }
+
+    fn bin(&self) -> PathBuf {
+        self.0.join("bin")
+    }
+
+    fn write(&self, path: &str, bytes: &[u8]) {
+        let at = self.repo().join(path);
+        if let Some(parent) = at.parent() {
+            fs::create_dir_all(parent).expect("a directory is made");
+        }
+        fs::write(at, bytes).expect("a file is written");
+    }
+
+    /// A stand-in `git` in `bin` running `body` under `/bin/sh`.
+    fn stand_in(&self, body: &str) -> Git {
+        let at = self.bin().join("git");
+        fs::write(&at, format!("#!/bin/sh\n{body}\n")).expect("the stand-in is written");
+        fs::set_permissions(&at, fs::Permissions::from_mode(0o755))
+            .expect("the stand-in is made executable");
+        Git::find(Some(self.bin().as_os_str())).expect("the stand-in is found")
+    }
+
+    /// Runs the real `git` in the repository, away from the operator's own
+    /// configuration.
+    fn git(&self, args: &[&str]) {
+        let status = Command::new("git")
+            .args(args)
+            .current_dir(self.repo())
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .status()
+            .expect("git runs");
+        assert!(status.success(), "git {args:?} succeeds");
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn real_git() -> Git {
+    Git::find(std::env::var_os("PATH").as_deref()).expect("git is on this machine's PATH")
+}
+
+fn shown(git: &Git, root: &Path) -> Vec<String> {
+    git.list(root, Limits::default())
+        .expect("git lists the files")
+        .paths()
+        .iter()
+        .map(|path| path.as_str().to_owned())
+        .collect()
+}
+
+#[test]
+fn the_files_listed_are_those_tracked_and_those_untracked_but_not_ignored() {
+    let scratch = Scratch::new();
+    scratch.git(&["init", "-q"]);
+    scratch.write(".gitignore", b"*.log\ntarget/\n");
+    scratch.write("src/lib.rs", b"pub fn a() {}\n");
+    scratch.git(&["add", "src/lib.rs"]);
+    scratch.write("src/new.rs", b"fn b() {}\n");
+    scratch.write("run.log", b"noise\n");
+    scratch.write("target/debug/out", b"built\n");
+
+    assert_eq!(
+        shown(&real_git(), &scratch.repo()),
+        [".gitignore", "src/lib.rs", "src/new.rs"]
+    );
+}
+
+#[test]
+fn a_path_listed_twice_is_listed_once_and_the_list_is_sorted() {
+    let scratch = Scratch::new();
+    let git = scratch.stand_in(r"printf 'b.rs\0a.rs\0b.rs\0'");
+
+    assert_eq!(shown(&git, &scratch.repo()), ["a.rs", "b.rs"]);
+}
+
+#[test]
+fn a_name_that_is_not_utf8_or_holds_a_control_is_unlisted_and_shown_defused() {
+    let scratch = Scratch::new();
+    let git = scratch.stand_in(r"printf 'ok.rs\0bad\377.rs\0red\033[31m.rs\0'");
+
+    let listing = git
+        .list(&scratch.repo(), Limits::default())
+        .expect("git lists the files");
+
+    assert_eq!(listing.paths().len(), 1);
+    let unlisted: Vec<(String, bool)> = listing
+        .unlisted()
+        .iter()
+        .map(|name| {
+            (
+                name.shown().to_owned(),
+                matches!(name.why(), Unlistable::NotUtf8),
+            )
+        })
+        .collect();
+    assert_eq!(
+        unlisted,
+        [
+            (r"bad\x{ff}.rs".to_owned(), true),
+            (r"red\u{1b}[31m.rs".to_owned(), false),
+        ]
+    );
+}
+
+#[test]
+fn no_git_on_an_absolute_entry_of_path_is_said_as_not_found() {
+    let scratch = Scratch::new();
+    let mut path = OsString::from("relative/bin::");
+    path.push(scratch.bin().as_os_str());
+
+    let error = Git::find(Some(&path)).expect_err("no git is there");
+
+    assert_eq!(error, GitError::NotFound);
+    assert_eq!(
+        error.to_string(),
+        "git was not found on any absolute entry of PATH"
+    );
+    assert_eq!(Git::find(None).expect_err("no PATH"), GitError::NotFound);
+}
+
+#[test]
+fn a_git_that_is_not_executable_is_passed_over() {
+    let scratch = Scratch::new();
+    fs::write(scratch.bin().join("git"), "#!/bin/sh\n").expect("a file is written");
+
+    assert_eq!(
+        Git::find(Some(scratch.bin().as_os_str())).expect_err("it is not executable"),
+        GitError::NotFound
+    );
+}
+
+#[test]
+fn git_outside_a_repository_fails_naming_what_was_run_and_what_it_said() {
+    let scratch = Scratch::new();
+
+    let error = real_git()
+        .list(&scratch.repo(), Limits::default())
+        .expect_err("the directory is no repository");
+
+    let GitError::Failed {
+        command,
+        code,
+        said,
+    } = &error
+    else {
+        panic!("a failure, not {error:?}");
+    };
+    assert!(
+        command.ends_with(
+            "git -c core.fsmonitor=false ls-files -z --cached --others --exclude-standard"
+        ),
+        "{command}"
+    );
+    assert_eq!(*code, Some(128));
+    let direct = Command::new("git")
+        .args(["ls-files"])
+        .current_dir(scratch.repo())
+        .output()
+        .expect("git runs");
+    let first = String::from_utf8_lossy(&direct.stderr);
+    assert_eq!(said, first.lines().next().expect("git says why"));
+}
+
+#[test]
+fn what_a_failing_git_says_is_its_first_line_shown_defused() {
+    let scratch = Scratch::new();
+    let git = scratch.stand_in("printf 'boom\\033[2J\\nsecond\\n' >&2\nexit 3");
+
+    let error = git
+        .list(&scratch.repo(), Limits::default())
+        .expect_err("the stand-in fails");
+
+    let shown = error.to_string();
+    assert!(shown.ends_with(r"exited with 3: boom\u{1b}[2J"), "{shown}");
+    assert!(!shown.contains('\u{1b}'), "{shown:?}");
+}
+
+#[test]
+fn git_is_handed_only_the_absolute_entries_of_path() {
+    let scratch = Scratch::new();
+    let at = scratch.bin().join("git");
+    fs::write(&at, "#!/bin/sh\nprintf '%s' \"$PATH\" >&2\nexit 1\n").expect("written");
+    fs::set_permissions(&at, fs::Permissions::from_mode(0o755)).expect("made executable");
+    let mut path = OsString::from("relative::");
+    path.push(scratch.bin().as_os_str());
+    path.push(":.");
+    let git = Git::find(Some(&path)).expect("the stand-in is found");
+
+    let error = git
+        .list(&scratch.repo(), Limits::default())
+        .expect_err("the stand-in fails");
+
+    let GitError::Failed { said, .. } = error else {
+        panic!("a failure");
+    };
+    assert_eq!(said, scratch.bin().to_string_lossy());
+}
+
+#[test]
+fn a_git_that_writes_past_the_limit_is_ended() {
+    let scratch = Scratch::new();
+    let git = scratch.stand_in(r"while :; do printf 'a.rs\0'; done");
+    let limits = Limits {
+        output: 1024,
+        deadline: Duration::from_secs(20),
+    };
+
+    let error = git
+        .list(&scratch.repo(), limits)
+        .expect_err("the stand-in floods");
+
+    assert!(
+        matches!(error, GitError::TooMuch { most: 1024, .. }),
+        "{error:?}"
+    );
+}
+
+/// Whether the process `pid` the stand-in wrote to `ran` has gone, looked
+/// at for up to two seconds while it is reaped.
+fn ended(ran: &Path) -> bool {
+    let pid = fs::read_to_string(ran).expect("the stand-in ran and wrote its child's pid");
+    let started = Instant::now();
+    while started.elapsed() < Duration::from_secs(2) {
+        let alive = Command::new("kill")
+            .args(["-0", pid.trim()])
+            .status()
+            .expect("kill runs")
+            .success();
+        if !alive {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    false
+}
+
+/// A deadline long enough for a new script's first run to be assessed by
+/// the system, which takes seconds on a loaded machine.
+const DEADLINE: Duration = Duration::from_secs(6);
+
+#[test]
+fn a_git_that_never_ends_is_ended_at_the_deadline_with_what_it_started() {
+    let scratch = Scratch::new();
+    let git = scratch.stand_in("/bin/sleep 30 &\necho $! > \"${0%/*}/ran\"\nwait");
+    let limits = Limits {
+        output: 1024,
+        deadline: DEADLINE,
+    };
+    let started = Instant::now();
+
+    let error = git
+        .list(&scratch.repo(), limits)
+        .expect_err("the stand-in hangs");
+
+    assert!(matches!(error, GitError::TimedOut { .. }), "{error:?}");
+    assert!(started.elapsed() < DEADLINE + Duration::from_secs(5));
+    assert!(
+        ended(&scratch.bin().join("ran")),
+        "the sleep it started is ended"
+    );
+}
+
+#[test]
+fn a_git_that_ends_leaving_its_output_held_open_is_ended_at_the_deadline() {
+    let scratch = Scratch::new();
+    let git = scratch.stand_in("/bin/sleep 30 &\necho $! > \"${0%/*}/ran\"\nprintf 'a.rs\\0'");
+    let limits = Limits {
+        output: 1024,
+        deadline: DEADLINE,
+    };
+    let started = Instant::now();
+
+    let error = git
+        .list(&scratch.repo(), limits)
+        .expect_err("the listing never ends");
+
+    assert!(matches!(error, GitError::TimedOut { .. }), "{error:?}");
+    assert!(started.elapsed() < DEADLINE + Duration::from_secs(5));
+    assert!(
+        ended(&scratch.bin().join("ran")),
+        "the sleep holding it is ended"
+    );
+}
