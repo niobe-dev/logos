@@ -48,8 +48,11 @@ Each answer's shape is in [`schema/answers.schema.json`](../schema/answers.schem
 ### `decide`
 
 `decide` records a decision as `logos decide` does: on the part `about` names, or, with nothing
-named, on what the working tree changed against the commit checked out. With nothing changed, it
-is recorded on the whole repository. The answer says which of these happened (`landed`: `named`,
+named, on what the working tree changed against the commit checked out: each function, type or
+module holding a changed line of code, and the file where a changed line is in none of them. A
+blank line or a comment that documents nothing is not counted, so a function added below another
+lands on the function and not on its file. With nothing changed, it is recorded on the whole
+repository. The answer says which of these happened (`landed`: `named`,
 `changed` or `repository`), lists the parts in words (`said`, `parts`), and gives the record's
 name and where it is kept.
 

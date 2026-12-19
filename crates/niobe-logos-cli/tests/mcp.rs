@@ -224,7 +224,8 @@ fn a_decision_naming_nothing_lands_on_what_changed_or_else_the_repository_and_sa
     assert_eq!(changed["result"]["landed"], "changed", "{changed}");
     assert_eq!(
         changed["result"]["parts"],
-        json!([{ "part": "src/lib.rs", "held_by": "its surface" }])
+        json!([{ "part": "cargo repo . percent().", "held_by": "its signature and body" }]),
+        "the function added, not the blank line above it: {changed}"
     );
     assert!(
         changed["result"]["said"]

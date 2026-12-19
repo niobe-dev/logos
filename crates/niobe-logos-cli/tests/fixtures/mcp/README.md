@@ -10,6 +10,12 @@ every line the server sent back. `tests/mcp.rs` replays the requests against the
 compares each answer with the one recorded. Only the decision's record name and path are masked,
 since the record's bytes hold the moment it was made.
 
+One answer was changed by hand after the recording: the parts of the `decide` answer. When the
+session was recorded, the server put the decision on `src/lib.rs`'s surface, because git's change
+to the file starts on the blank line above `percent` and no part holds that line. The server now
+leaves blank lines out and puts it on `cargo repo . percent().`, by its signature and body, which
+is what the answer holds. Every other byte is as recorded.
+
 ## The repository
 
 A crate of two files:

@@ -136,9 +136,10 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   tree-sitter, before any compiler has answered and for a file changed since the last index.
   Depends on `niobe-logos-core` only. `lib.rs` is what a file reads into: each part's symbol,
   kind, the part holding it, its span — from the doc comments and attributes directly above it,
-  no blank line between, to its last line — its signature as written and three hashes, and the
-  narrowest part holding a range of lines. `rust.rs` reads Rust and names each part as
-  rust-analyzer's SCIP index does, so the compiler's answer joins it by name: a module, a type,
+  no blank line between, to its last line — its signature as written and three hashes, the
+  narrowest part holding a range of lines, and the parts holding some lines (`holding`): for each
+  line the narrowest part holding it, none inside another, and whether a line is in no part.
+  `rust.rs` reads Rust and names each part as rust-analyzer's SCIP index does, so the compiler's answer joins it by name: a module, a type,
   a trait and its methods, a function, and a method under `impl#[<self type>]` — and the trait,
   last segment and arguments, after it — in the file or module where its impl block is written,
   the self type spaced as rust-analyzer writes it and a leading `super::` resolved from the
@@ -332,8 +333,11 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   `<path>[:<line>]`, and `Parts::named` puts it on the narrowest part holding it — a function or
   type by its signature and body hashes, a file or namespace by its surface,
   and a folder or a file the index does not read by its path; with nothing named, `changed` reads
-  the uncommitted change from git and `Parts::diffed` puts it on the narrowest part holding each
-  changed range, an untracked file whole and a removed one by its path, the files themselves past
+  the uncommitted change from git and `Parts::diffed` puts it on the parts holding the lines of
+  code it changed — blank lines and comments that document nothing left out by `code_lines`, read
+  from the file as it is now, since no part holds the space between two — and on the file where
+  a line of code is in no part, an untracked file whole and a removed one by its path, the
+  files themselves past
   32 parts, refused past 32 files, and the repository's root where nothing changed.
   `.logos/` itself is never counted as changed. `freshness.rs` is how a record's part stands
   now: `Now` holds every part the index reads by its node and by its hashes, so a part still at

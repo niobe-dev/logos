@@ -162,7 +162,11 @@ pub(crate) fn record(asked: &Decide, author: Author) -> Result<Outcome, Failure>
         None => {
             let changes =
                 anchoring::changed(&place.git, &place.root, Limits::default()).map_err(failed)?;
-            parts.diffed(&changes, &head).map_err(failed)?
+            let root = Root::open(&place.root).map_err(failed)?;
+            let most = u64::try_from(niobe_logos_syntax::LARGEST).unwrap_or(u64::MAX);
+            parts
+                .diffed(&changes, &head, |path| root.read_text(path, most).ok())
+                .map_err(failed)?
         }
     };
     let draft = Draft {

@@ -118,6 +118,53 @@ pub fn changed(git: &Git, root: &Path, limits: Limits) -> Result<Vec<Changed>, G
         .collect()
 }
 
+/// The lines of `ranges` in `text` that hold code, as ranges: a blank line
+/// and one holding only a comment that documents nothing are left out,
+/// since no part holds the space between two parts. A range holding
+/// nothing else is kept whole; a line past the end of `text` is code.
+pub fn code_lines(text: &str, ranges: &[(usize, usize)]) -> Vec<(usize, usize)> {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut code = Vec::with_capacity(ranges.len());
+    for &(first, last) in ranges {
+        let before = code.len();
+        let mut run: Option<(usize, usize)> = None;
+        // Past the text's last line every line is code, so the walk stops
+        // there and the rest of the range is one run.
+        let read_to = last.min(lines.len());
+        for line in first..=read_to {
+            let holds_code = line
+                .checked_sub(1)
+                .and_then(|at| lines.get(at))
+                .is_none_or(|t| !spacing(t));
+            match (holds_code, run) {
+                (true, Some((start, _))) => run = Some((start, line)),
+                (true, None) => run = Some((line, line)),
+                (false, Some(found)) => {
+                    code.push(found);
+                    run = None;
+                }
+                (false, None) => {}
+            }
+        }
+        if last > read_to {
+            let start = run.map_or(first.max(read_to.saturating_add(1)), |(start, _)| start);
+            run = Some((start, last));
+        }
+        code.extend(run);
+        if code.len() == before {
+            code.push((first, last));
+        }
+    }
+    code
+}
+
+/// Whether `line` is blank or holds only a comment that documents nothing.
+fn spacing(line: &str) -> bool {
+    let line = line.trim();
+    line.is_empty()
+        || (line.starts_with("//") && !line.starts_with("///") && !line.starts_with("//!"))
+}
+
 /// The parts the index read, file by file, to anchor a decision to.
 #[derive(Debug, Clone, Default)]
 pub struct Parts<'a> {
@@ -162,10 +209,18 @@ impl<'a> Parts<'a> {
         Anchor::new(node, part, commit.clone()).map_err(AnchoringError::Anchor)
     }
 
-    /// The parts `changes` touched, each the narrowest holding a changed
-    /// range, at `commit`: the files themselves past [`DIFF_PARTS`] parts,
-    /// and the root where nothing changed.
-    pub fn diffed(&self, changes: &[Changed], commit: &CommitId) -> Result<About, AnchoringError> {
+    /// The parts `changes` touched, at `commit`: for each line of code it
+    /// changed the narrowest part holding it, none inside another, and the
+    /// file where a line of code is in no part; the files themselves past
+    /// [`DIFF_PARTS`] parts, and the root where nothing changed. A changed
+    /// file the index read is asked of `text`, as it is now, for which of
+    /// its lines hold code; where it cannot say, every changed line does.
+    pub fn diffed(
+        &self,
+        changes: &[Changed],
+        commit: &CommitId,
+        text: impl Fn(&RepoPath) -> Option<String>,
+    ) -> Result<About, AnchoringError> {
         let mut parts: BTreeMap<(String, &'static str), (NodeId, Part)> = BTreeMap::new();
         let mut files: BTreeMap<(String, &'static str), (NodeId, Part)> = BTreeMap::new();
         for change in changes {
@@ -181,8 +236,14 @@ impl<'a> Parts<'a> {
             };
             match (self.files.get(path), change) {
                 (Some(items), Changed::Lines(..)) => {
-                    for (first, last) in ranges {
-                        keep(&mut parts, self.in_file(path, items, *first, *last));
+                    let ranges =
+                        text(path).map_or_else(|| ranges.to_vec(), |t| code_lines(&t, ranges));
+                    let holding = items.holding(&ranges);
+                    for item in holding.items() {
+                        keep(&mut parts, held(item));
+                    }
+                    if holding.outside() {
+                        keep(&mut parts, file.clone());
                     }
                 }
                 (Some(_) | None, _) => keep(&mut parts, file.clone()),
@@ -392,7 +453,10 @@ pub trait Declared {
             Changed::Whole(path("docs/notes.md")),
             Changed::Gone(path("old.rs")),
         ];
-        let About::Diff(anchors) = parts.diffed(&changes, &commit()).expect("anchored") else {
+        let About::Diff(anchors) = parts
+            .diffed(&changes, &commit(), |_| None)
+            .expect("anchored")
+        else {
             panic!("not anchored to the change");
         };
         let shown: Vec<String> = anchors.iter().map(shown).collect();
@@ -410,7 +474,7 @@ pub trait Declared {
     #[test]
     fn no_change_lands_on_the_root() {
         let parts = Parts::default();
-        assert_eq!(parts.diffed(&[], &commit()), Ok(About::Root));
+        assert_eq!(parts.diffed(&[], &commit(), |_| None), Ok(About::Root));
     }
 
     #[test]
@@ -420,7 +484,10 @@ pub trait Declared {
         let parts = Parts::new([(&file, &items)]);
         let mut changes = vec![Changed::Lines(file.clone(), vec![(7, 7), (13, 13)])];
         changes.extend((2..DIFF_PARTS).map(|at| Changed::Whole(path(&format!("n/{at}.md")))));
-        let About::Diff(anchors) = parts.diffed(&changes, &commit()).expect("anchored") else {
+        let About::Diff(anchors) = parts
+            .diffed(&changes, &commit(), |_| None)
+            .expect("anchored")
+        else {
             panic!("not anchored to the change");
         };
         let held: Vec<String> = anchors.iter().map(shown).collect();
@@ -434,7 +501,10 @@ pub trait Declared {
             "the parts, not their files: {held:?}"
         );
         changes.push(Changed::Whole(path("n/1.md")));
-        let About::Diff(anchors) = parts.diffed(&changes, &commit()).expect("anchored") else {
+        let About::Diff(anchors) = parts
+            .diffed(&changes, &commit(), |_| None)
+            .expect("anchored")
+        else {
             panic!("not anchored to the change");
         };
         let shown: Vec<String> = anchors.iter().map(shown).collect();
@@ -445,10 +515,66 @@ pub trait Declared {
         );
         changes.push(Changed::Whole(path("n/last.md")));
         assert_eq!(
-            parts.diffed(&changes, &commit()),
+            parts.diffed(&changes, &commit(), |_| None),
             Err(AnchoringError::TooMany {
                 files: DIFF_PARTS + 1
             })
+        );
+    }
+
+    #[test]
+    fn a_blank_or_comment_line_a_change_starts_or_ends_on_is_not_what_it_changed() {
+        let ranges = code_lines(SOURCE, &[(11, 18), (4, 4), (40, 41)]);
+        assert_eq!(ranges, [(12, 14), (16, 18), (4, 4), (40, 41)]);
+        let commented = "fn a() {}\n\n// says why\n/// documents\n//! the module\nfn b() {}\n";
+        assert_eq!(code_lines(commented, &[(2, 6)]), [(4, 6)]);
+        assert_eq!(code_lines(commented, &[(2, 3)]), [(2, 3)]);
+    }
+
+    #[test]
+    fn a_change_over_two_parts_and_the_blank_lines_between_lands_on_each_part() {
+        let items = items();
+        let file = path("src/header.rs");
+        let parts = Parts::new([(&file, &items)]);
+        let changes = [Changed::Lines(file.clone(), vec![(11, 18)])];
+        let About::Diff(anchors) = parts
+            .diffed(&changes, &commit(), |at| {
+                (at == &file).then(|| SOURCE.to_owned())
+            })
+            .expect("anchored")
+        else {
+            panic!("not anchored to the change");
+        };
+        let shown: Vec<String> = anchors.iter().map(shown).collect();
+        assert_eq!(
+            shown,
+            [
+                "cargo example . header/Declared# item",
+                "cargo example . header/inner/ surface",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_change_holding_code_no_part_holds_lands_on_the_file_beside_its_parts() {
+        let items = items();
+        let file = path("src/header.rs");
+        let parts = Parts::new([(&file, &items)]);
+        let changes = [Changed::Lines(file.clone(), vec![(3, 7)])];
+        let About::Diff(anchors) = parts
+            .diffed(&changes, &commit(), |_| Some(SOURCE.to_owned()))
+            .expect("anchored")
+        else {
+            panic!("not anchored to the change");
+        };
+        let shown: Vec<String> = anchors.iter().map(shown).collect();
+        assert_eq!(
+            shown,
+            [
+                "cargo example . header/Header# item",
+                "cargo example . header/impl#[Header]read(). item",
+                "src/header.rs surface",
+            ]
         );
     }
 }
