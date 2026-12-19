@@ -13,6 +13,7 @@
 
 pub mod ids;
 pub mod label;
+pub mod link;
 pub mod node;
 pub mod non_empty;
 pub mod path;
@@ -23,6 +24,7 @@ pub mod time;
 
 pub use ids::{CommitId, ModelId, SessionId, Sha256};
 pub use label::Label;
+pub use link::{Known, Link, LinkKind, Use};
 pub use node::{Node, NodeId, NodeKind, Total, Tree};
 pub use non_empty::NonEmpty;
 pub use path::RepoPath;

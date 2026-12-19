@@ -74,7 +74,15 @@ are the workflow and the reviewers that encode both, for an agent working in thi
   tree is checked once, as it is built, for one root, no duplicate, no missing parent and no
   cycle, and sums any figure up it (`Tree::rolled_up`, by the `Total` a figure adds with, which
   saturates), each part its own plus everything under it, a figure on a part the tree does not
-  hold refused rather than dropped. Depends on no other workspace crate.
+  hold refused rather than dropped, and finds the child of a part that holds another
+  (`Tree::child_holding`). `link.rs` is how parts use one another: a `Use` at the finest parts an
+  analysis named — what it does (calls, references, imports, implements), whether an analysis
+  resolved it or a named rule guessed it, and the namespace or file it was brought in through —
+  rolled up by `Tree::links_at` to the links between the children of one part, each with its
+  count, how many of its uses are exact, its count of each kind, and the part it passes through
+  only where every use behind it does; a use inside one child or outside the level is no link
+  there, and a use naming a part the tree does not hold, or coming from a folder, is refused.
+  Depends on no other workspace crate.
 - **`crates/niobe-logos-cli/`** — the `logos` binary. `main.rs` reads what a run was asked for off
   its first argument: `--version`, `--help`, and a refusal of everything else, an unknown argument
   shown escaped, since a terminal acts on what it is sent. `tests/cli.rs` runs the binary.

@@ -250,6 +250,21 @@ impl Tree {
             .flat_map(|&at| self.children[at].iter().map(|&child| &self.nodes[child]))
     }
 
+    /// The child of `level` that is `id` or holds it, or `None` where `id`
+    /// is `level` itself, is not under it, or either is not in the tree.
+    #[must_use]
+    pub fn child_holding(&self, level: &NodeId, id: &NodeId) -> Option<&Node> {
+        let level = *self.index.get(level)?;
+        let mut at = *self.index.get(id)?;
+        while let Some(above) = self.parent[at] {
+            if above == level {
+                return Some(&self.nodes[at]);
+            }
+            at = above;
+        }
+        None
+    }
+
     /// Each node's figure: its own, from `own`, plus everything under it. A
     /// node `own` does not name counts as nothing of its own.
     ///
@@ -488,6 +503,19 @@ mod tests {
         assert_eq!(tree.get(&read).map(Node::name), Some("read"));
         assert_eq!(tree.get(&lib).map(Node::name), Some("lib.rs"));
         assert_eq!(tree.root().name(), "");
+    }
+
+    #[test]
+    fn the_child_of_a_level_holding_a_node_is_found_by_walking_up() {
+        let (tree, [root, src, lib, header, read, readme]) = small();
+        let found = |level: &NodeId, id: &NodeId| tree.child_holding(level, id).map(Node::id);
+        assert_eq!(found(&root, &read), Some(&src));
+        assert_eq!(found(&root, &readme), Some(&readme));
+        assert_eq!(found(&src, &header), Some(&lib));
+        assert_eq!(found(&lib, &read), Some(&header));
+        assert_eq!(found(&root, &root), None);
+        assert_eq!(found(&src, &readme), None);
+        assert_eq!(found(&root, &path("docs")), None);
     }
 
     #[test]
