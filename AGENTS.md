@@ -69,7 +69,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   file is called: SCIP's symbol grammar with the scheme left out, so two indexers of a language
   name a symbol alike, and the version written `.`, so a release orphans no record —
   `cargo example . header/read().` — read from that form or from an indexer's whole symbol, a
-  `local` symbol refused, and printed back to the same form. `node.rs` is a part of the code and
+  `local` symbol refused, and printed back to the same form, or built from its parts
+  (`Symbol::new`, `Symbol::child`, `Name::new`) only where it prints and reads back as itself. `node.rs` is a part of the code and
   the tree the parts make: a folder or a file by its path, and inside a file a namespace, a type
   or a function by its symbol, each held only by a kind that may hold it — a folder holds folders
   and files, a file or a namespace holds namespaces, types and functions, a type or a function

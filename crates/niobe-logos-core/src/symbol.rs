@@ -67,6 +67,17 @@ pub enum Descriptor {
 pub struct Name(String);
 
 impl Name {
+    /// A name as it reads, unescaped: not empty, and no control character.
+    pub fn new(name: &str) -> Result<Self, SymbolError> {
+        if name.is_empty() {
+            return Err(SymbolError::Empty);
+        }
+        match name.char_indices().find(|(_, c)| c.is_control()) {
+            Some((at, _)) => Err(SymbolError::Control { at }),
+            None => Ok(Self(name.to_owned())),
+        }
+    }
+
     /// The name as it reads, unescaped.
     #[must_use]
     pub fn as_str(&self) -> &str {
@@ -114,6 +125,47 @@ impl Symbol {
             return Err(SymbolError::Fields);
         };
         Self::from_parts(manager, package, descriptors)
+    }
+
+    /// The symbol of `descriptors` in `package`, where it prints in this
+    /// crate's form and reads back as itself: fields with no space or
+    /// control character, at most [`DEEPEST`] descriptors and [`LONGEST`]
+    /// bytes, and a method's disambiguator a simple name.
+    pub fn new(
+        manager: &str,
+        package: &str,
+        descriptors: NonEmpty<Descriptor>,
+    ) -> Result<Self, SymbolError> {
+        let field =
+            |field: &str| !field.is_empty() && !field.chars().any(|c| c == ' ' || c.is_control());
+        if !field(manager) || !field(package) {
+            return Err(SymbolError::Field);
+        }
+        if descriptors.len() > DEEPEST {
+            return Err(SymbolError::TooDeep);
+        }
+        let built = Self {
+            manager: manager.to_owned(),
+            package: package.to_owned(),
+            descriptors,
+        };
+        let written = built.to_string();
+        if written.len() > LONGEST {
+            return Err(SymbolError::TooLong);
+        }
+        match Self::parse(&written)? == built {
+            true => Ok(built),
+            false => Err(SymbolError::Field),
+        }
+    }
+
+    /// This symbol with `descriptor` after its own, on the terms of
+    /// [`Symbol::new`].
+    pub fn child(&self, descriptor: Descriptor) -> Result<Self, SymbolError> {
+        let mut descriptors: Vec<Descriptor> = self.descriptors.iter().cloned().collect();
+        descriptors.push(descriptor);
+        let descriptors = NonEmpty::from_vec(descriptors).ok_or(SymbolError::Empty)?;
+        Self::new(&self.manager, &self.package, descriptors)
     }
 
     fn from_parts(manager: &str, package: &str, descriptors: &str) -> Result<Self, SymbolError> {
@@ -399,7 +451,75 @@ impl std::error::Error for SymbolError {}
 
 #[cfg(test)]
 mod tests {
-    use super::{DEEPEST, Descriptor, LONGEST, Symbol, SymbolError};
+    use super::{DEEPEST, Descriptor, LONGEST, Name, Symbol, SymbolError};
+    use crate::non_empty::NonEmpty;
+
+    fn name(written: &str) -> Name {
+        Name::new(written).expect("a name with no control character")
+    }
+
+    #[test]
+    fn a_name_is_anything_but_empty_or_a_control_character() {
+        assert_eq!(name("Wrap<T>").as_str(), "Wrap<T>");
+        assert_eq!(Name::new(""), Err(SymbolError::Empty));
+        assert_eq!(Name::new("a\u{7}b"), Err(SymbolError::Control { at: 1 }));
+    }
+
+    #[test]
+    fn a_symbol_built_from_parts_prints_and_reads_back_as_itself() {
+        let descriptors = NonEmpty::from_vec(vec![
+            Descriptor::Namespace(name("read")),
+            Descriptor::Type(name("impl")),
+            Descriptor::TypeParameter(name("&'a str")),
+            Descriptor::TypeParameter(name("From<T>")),
+            Descriptor::Method {
+                name: name("from"),
+                disambiguator: None,
+            },
+        ])
+        .expect("five descriptors");
+        let built = Symbol::new("cargo", "probe-pkg", descriptors).expect("a symbol in the form");
+        let written = built.to_string();
+        assert_eq!(
+            written,
+            "cargo probe-pkg . read/impl#[`&'a str`][`From<T>`]from()."
+        );
+        assert_eq!(parsed(&written), built);
+        let child = parsed("cargo example . header/")
+            .child(Descriptor::Type(name("Header")))
+            .expect("one more descriptor");
+        assert_eq!(child, parsed("cargo example . header/Header#"));
+    }
+
+    #[test]
+    fn a_symbol_that_would_not_read_back_is_refused() {
+        let one = || NonEmpty::one(Descriptor::Type(name("A")));
+        assert_eq!(
+            Symbol::new("cargo", "two words", one()),
+            Err(SymbolError::Field)
+        );
+        assert_eq!(Symbol::new("", "example", one()), Err(SymbolError::Field));
+        assert_eq!(
+            Symbol::new("cargo", "a\u{7}", one()),
+            Err(SymbolError::Field)
+        );
+        let odd = NonEmpty::one(Descriptor::Method {
+            name: name("f"),
+            disambiguator: Some(name("a b")),
+        });
+        assert!(Symbol::new("cargo", "example", odd).is_err());
+        let deep = NonEmpty::from_vec(vec![Descriptor::Namespace(name("a")); DEEPEST + 1])
+            .expect("many descriptors");
+        assert_eq!(
+            Symbol::new("cargo", "example", deep),
+            Err(SymbolError::TooDeep)
+        );
+        let long = NonEmpty::one(Descriptor::Type(name(&"a".repeat(LONGEST))));
+        assert_eq!(
+            Symbol::new("cargo", "example", long),
+            Err(SymbolError::TooLong)
+        );
+    }
 
     fn parsed(written: &str) -> Symbol {
         Symbol::parse(written).expect("the symbol is written in the form")
