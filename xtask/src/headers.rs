@@ -54,10 +54,14 @@ pub fn rule_for(path: &str) -> Option<Rule> {
     let is_recorded_text = (path.contains("/tests/snapshots/") || is_fixture)
         && (name.ends_with(".txt") || name.ends_with(".svg"));
     let is_recorded_json = is_fixture && (name.ends_with(".json") || name.ends_with(".jsonl"));
+    // An index a SCIP indexer wrote is bytes of a protocol buffer, which
+    // have nowhere for a comment.
+    let is_recorded_index = is_fixture && name.ends_with(".scip");
     let is_schema = path.starts_with("schema/") && name.ends_with(".schema.json");
     if (path == name && EXEMPT_AT_ROOT.contains(&name))
         || is_recorded_text
         || is_recorded_json
+        || is_recorded_index
         || is_schema
     {
         return Some(Rule::Exempt);
@@ -160,6 +164,10 @@ mod tests {
             Some(Rule::Exempt)
         );
         assert_eq!(
+            rule_for("crates/niobe-logos-scip/tests/fixtures/calls/index.scip"),
+            Some(Rule::Exempt)
+        );
+        assert_eq!(
             rule_for("crates/niobe-logos-cli/tests/snapshots/empty-80x24.txt"),
             Some(Rule::Exempt)
         );
@@ -193,6 +201,7 @@ mod tests {
             Some(Rule::HtmlComment)
         );
         assert_eq!(rule_for("crates/niobe-logos-core/src/data.jsonl"), None);
+        assert_eq!(rule_for("crates/niobe-logos-scip/src/index.scip"), None);
         assert_eq!(rule_for("crates/niobe-logos-core/LICENSE"), None);
         assert_eq!(rule_for("xtask/Cargo.lock"), None);
     }

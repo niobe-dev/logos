@@ -115,6 +115,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "niobe-logos-scip"
+version = "0.1.0"
+dependencies = [
+ "niobe-logos-core",
+]
+
+[[package]]
 name = "niobe-logos-syntax"
 version = "0.1.0"
 dependencies = [

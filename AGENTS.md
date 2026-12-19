@@ -224,6 +224,23 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   a reopened index, a file that is no index and one of another version, two processes saving at
   once and a writer killed ten times mid-save, each leaving a whole index SQLite checks, and
   nothing written beside the directory it is given.
+- **`crates/niobe-logos-scip/`** — the compiler tier: what a SCIP indexer such as `rust-analyzer
+  scip` wrote of a repository, read as hostile, since the indexer ran the repository's own build.
+  Depends on `niobe-logos-core` only. `wire.rs` is as much of the protocol buffer wire format as
+  SCIP uses, every length held to the bytes left, a number of more than ten bytes or a group
+  refusing the whole file with where. `lib.rs` is `read`: the indexer's name and version, and each
+  document — its path, each occurrence's line, column, symbol and whether it defines, imports or
+  uses it there, and which symbols implement which — a symbol local to a function left out, and a
+  symbol not in Logos's form, a range of neither three nor four numbers and a document whose path
+  is not a file inside the repository, or one seen before, counted and left out, so the rest still
+  reads; an index past 512 MiB refused unread. `Document::encode` writes a document back as a SCIP
+  document of just those fields, which an index keeps and `Document::decode` reads on the same
+  terms, refusing one it cannot keep whole, and `Document::only` keeps the occurrences of the
+  symbols asked for. `tests/read.rs` reads the index rust-analyzer wrote of the `calls` fixture —
+  a trait method called on a value, through `dyn` and in a generic, and a module reaching another
+  only through a re-export — against the definitions and references its README works out by hand,
+  stores each document and reads it back, and cuts the index short at every byte, changes every
+  byte and reads random bytes, none of which may panic.
 - **`crates/niobe-logos-cli/`** — the `logos` binary. `main.rs` reads what a run was asked for off
   its first argument: `--version`, `--help`, `index`, `status`, and a refusal of everything else,
   an unknown argument shown through `printable.rs`, since a terminal acts on what it is sent.

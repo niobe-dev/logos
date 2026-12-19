@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) Viacheslav Shynkarenko
+
+# A crate the compiler tier's tests read, and a workspace of its own so that
+# no cargo command run in the repository takes it for a member.
+[workspace]
+
+[package]
+name = "calls"
+version = "0.1.0"
+edition = "2024"
+publish = false

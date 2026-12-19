@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) Viacheslav Shynkarenko
+
+[package]
+name = "niobe-logos-scip"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "The compiler tier: the definitions and references a SCIP indexer wrote, read with every length held to the bytes there are."
+publish = false
+
+[dependencies]
+niobe-logos-core.workspace = true
+
+[lints]
+workspace = true
