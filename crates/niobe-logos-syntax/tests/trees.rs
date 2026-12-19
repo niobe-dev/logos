@@ -13,7 +13,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use niobe_logos_core::RepoPath;
-use niobe_logos_syntax::{FileItems, ReadFile, Resolution, read_rust, resolve};
+use niobe_logos_syntax::{FileItems, ReadFile, Resolution, place, read_rust, resolve};
 
 /// What the random sources are written from: the tokens the reader acts
 /// on, the brackets and quotes that open what it must close, and
@@ -81,6 +81,11 @@ fn random_source(seed: u64) -> String {
 
 /// What holds of every file read, whatever it held.
 fn assert_well_formed(source: &str, items: &FileItems, origin: &str) {
+    assert_eq!(
+        FileItems::decode(&items.encode()).as_ref(),
+        Ok(items),
+        "{origin}: what it was read into reads back as it was stored"
+    );
     let mut last_start = 0;
     for item in items.items() {
         let span = item.span();
@@ -173,24 +178,6 @@ fn thousands_of_random_sources_read_without_a_panic_into_well_formed_parts() {
     assert!(nested > 100, "and parts held by parts: {nested}");
 }
 
-/// The module a file under a crate's `src` is, by the paths Cargo and
-/// rustc give a module: `lib.rs` and `main.rs` the crate root, `mod.rs` its
-/// directory's module, any other file the module of its name.
-fn module_of(relative: &Path) -> Vec<String> {
-    let mut parts: Vec<String> = relative
-        .iter()
-        .map(|part| part.to_string_lossy().into_owned())
-        .collect();
-    if let Some(last) = parts.pop() {
-        let stem = last.strip_suffix(".rs").unwrap_or(&last).to_owned();
-        let root = parts.is_empty() && (stem == "lib" || stem == "main");
-        if !root && stem != "mod" {
-            parts.push(stem);
-        }
-    }
-    parts
-}
-
 fn rust_files(root: &Path, found: &mut Vec<PathBuf>) {
     let mut pending = vec![root.to_path_buf()];
     while let Some(directory) = pending.pop() {
@@ -225,21 +212,6 @@ struct Tally {
     resolution: Resolution,
 }
 
-/// The package a file is in, by the directory under `crates/` that holds
-/// it, as both this repository and Niobe's lay their crates out.
-fn package_of(relative: &Path) -> String {
-    let parts: Vec<String> = relative
-        .iter()
-        .map(|part| part.to_string_lossy().into_owned())
-        .collect();
-    parts
-        .iter()
-        .position(|part| part == "crates")
-        .and_then(|at| parts.get(at + 1))
-        .cloned()
-        .unwrap_or_else(|| "tree".to_owned())
-}
-
 fn read_tree(root: &Path) -> Tally {
     let mut files = Vec::new();
     rust_files(root, &mut files);
@@ -250,14 +222,16 @@ fn read_tree(root: &Path) -> Tally {
             continue;
         };
         let relative = file.strip_prefix(root).unwrap_or(&file);
-        let in_src = relative
-            .iter()
-            .position(|part| part == "src")
-            .map(|at| relative.iter().skip(at + 1).collect::<PathBuf>());
-        let module = in_src.as_deref().map(module_of).unwrap_or_default();
-        let module: Vec<&str> = module.iter().map(String::as_str).collect();
         let origin = relative.display().to_string();
-        match read_rust(&source, &package_of(relative), &module) {
+        let Ok(path) = RepoPath::new(&relative.to_string_lossy()) else {
+            tally
+                .refused
+                .push(format!("{origin}: no path inside the repository"));
+            continue;
+        };
+        let place = place(&path, "tree");
+        let module: Vec<&str> = place.module().iter().map(String::as_str).collect();
+        match read_rust(&source, place.package(), &module) {
             Ok(items) => {
                 assert_well_formed(&source, &items, &origin);
                 tally.files += 1;
@@ -269,9 +243,7 @@ fn read_tree(root: &Path) -> Tally {
                         .iter()
                         .map(|symbol| format!("{origin}: {symbol}")),
                 );
-                if let Ok(path) = RepoPath::new(&relative.to_string_lossy()) {
-                    read.push((path, items));
-                }
+                read.push((path, items));
             }
             Err(error) => tally.refused.push(format!("{origin}: {error}")),
         }

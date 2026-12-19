@@ -158,12 +158,24 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   `Type::method` among the methods of impl blocks of the type the path names, then of any type of
   that name, an inherent impl's before a trait's — each use joined to the one part it reaches, or
   counted unresolved or, where its likeliest path reaches more than one, ambiguous; a re-export
-  is not followed. `tests/read.rs` holds the naming and hashing rules on small sources and
+  is not followed. `layout.rs` is `place`, the package and module a Rust file is read as from
+  its path alone, as Cargo lays a package out by default — the directory holding `src`, `tests`,
+  `benches` or `examples` the package, the path below `src` the module, a test, bench, example
+  or binary each a crate's root — with no `Cargo.toml` or `#[path]` read. `stored.rs` is what a
+  file was read into as bytes an index keeps — Logos's own form, every length held to the bytes
+  left before anything is reserved for it, bytes that are not one whole store refused — and
+  `PARSER`, the version an index keys every store by, so that a store is read only by the
+  reader that wrote it; `tests/stored.rs` reads the fixture's files back as they were stored,
+  refuses every store cut short or run on, reads every store with a byte changed without a
+  panic, and holds the fixture's store to the SHA-256 written beside `PARSER`, so that a change
+  to what a file reads into fails until the version is raised. `tests/layout.rs` places a file of
+  each layout. `tests/read.rs` holds the naming and hashing rules on small sources and
   `tests/uses.rs` the rules uses are joined by; `tests/fixture.rs` holds the fixture's uses to its
   README's table of them, worked out by hand and checked against rust-analyzer's index;
   `tests/trees.rs` reads thousands of seeded random sources and every Rust file of this
-  repository, a use in one crate reaching a part of another among them, and, ignored, the tree
-  `LOGOS_READ_DIR` names, printing what it came to.
+  repository, each placed by `place` and read back from its store as it was, a use in one crate
+  reaching a part of another among them, and, ignored, the tree `LOGOS_READ_DIR` names,
+  printing what it came to.
 - **`crates/niobe-logos-repo/`** — reading a repository safely, since a repository is hostile
   input (§2.4) and every later reader calls this rather than open a file itself. Depends on
   `niobe-logos-core` only, and on rustix's `fs` for `openat` and `fstatat`, which std lacks, and

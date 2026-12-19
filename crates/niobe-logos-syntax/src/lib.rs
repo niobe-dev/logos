@@ -27,9 +27,11 @@
 //! joined it, until a compiler's answer replaces it.
 
 mod grammar;
+mod layout;
 mod reference;
 mod resolve;
 mod rust;
+mod stored;
 mod tokens;
 
 use std::fmt;
@@ -38,9 +40,11 @@ use std::ops::Range;
 use niobe_logos_core::symbol::SymbolError;
 use niobe_logos_core::{NodeKind, Sha256, Symbol};
 
+pub use layout::{Place, place};
 pub use reference::{Candidate, Path, Reference, Root, Rule};
 pub use resolve::{ReadFile, Resolution, Resolved, resolve};
 pub use rust::read_rust;
+pub use stored::{PARSER, Undecodable};
 
 /// The largest file read, in bytes. A source file past it is generated or
 /// data, and is refused rather than held whole.
