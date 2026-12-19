@@ -66,8 +66,15 @@ are the workflow and the reviewers that encode both, for an agent working in thi
   file is called: SCIP's symbol grammar with the scheme left out, so two indexers of a language
   name a symbol alike, and the version written `.`, so a release orphans no record —
   `cargo example . header/read().` — read from that form or from an indexer's whole symbol, a
-  `local` symbol refused, and printed back to the same form. Depends on no other workspace
-  crate.
+  `local` symbol refused, and printed back to the same form. `node.rs` is a part of the code and
+  the tree the parts make: a folder or a file by its path, and inside a file a namespace, a type
+  or a function by its symbol, each held only by a kind that may hold it — a folder holds folders
+  and files, a file or a namespace holds namespaces, types and functions, a type or a function
+  holds types and functions — and a folder or file only by the folder it is directly inside; the
+  tree is checked once, as it is built, for one root, no duplicate, no missing parent and no
+  cycle, and sums any figure up it (`Tree::rolled_up`, by the `Total` a figure adds with, which
+  saturates), each part its own plus everything under it, a figure on a part the tree does not
+  hold refused rather than dropped. Depends on no other workspace crate.
 - **`crates/niobe-logos-cli/`** — the `logos` binary. `main.rs` reads what a run was asked for off
   its first argument: `--version`, `--help`, and a refusal of everything else, an unknown argument
   shown escaped, since a terminal acts on what it is sent. `tests/cli.rs` runs the binary.
