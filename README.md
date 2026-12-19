@@ -26,7 +26,7 @@ stated in, a binary that says its version and how it is run, and the checks ever
 
 ## Building
 
-Rust 1.88 or later.
+Rust 1.90 or later.
 
 ```sh
 cargo build --release

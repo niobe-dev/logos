@@ -6,19 +6,23 @@ resolver = "3"
 members = [
     "crates/niobe-logos-core",
     "crates/niobe-logos-cli",
+    "crates/niobe-logos-syntax",
     "xtask",
 ]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.90"
 license = "Apache-2.0"
 repository = "https://github.com/niobe-dev/logos"
 authors = ["Viacheslav Shynkarenko"]
 
 [workspace.dependencies]
 niobe-logos-core = { path = "crates/niobe-logos-core", version = "0.1.0" }
+niobe-logos-syntax = { path = "crates/niobe-logos-syntax", version = "0.1.0" }
+tree-sitter = "0.27"
+tree-sitter-rust = "0.24"
 
 [workspace.lints.rust]
 unsafe_code = "deny"

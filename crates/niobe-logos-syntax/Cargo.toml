@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) Viacheslav Shynkarenko
+
+[package]
+name = "niobe-logos-syntax"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "The parts of a source file read from its syntax alone, before any compiler has answered."
+publish = false
+
+[dependencies]
+niobe-logos-core.workspace = true
+tree-sitter.workspace = true
+tree-sitter-rust.workspace = true
+
+[lints]
+workspace = true

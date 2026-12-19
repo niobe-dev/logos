@@ -119,6 +119,9 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   written here since the core depends on no crate and a digest names content rather than guarding
   a secret, held to the standard's vectors and to digests another implementation worked out.
   Depends on no other workspace crate.
+- **`crates/niobe-logos-syntax/`** — the parts of a source file read from its syntax alone, with
+  tree-sitter, before any compiler has answered and for a file changed since the last index.
+  Depends on `niobe-logos-core` only.
 - **`crates/niobe-logos-cli/`** — the `logos` binary. `main.rs` reads what a run was asked for off
   its first argument: `--version`, `--help`, and a refusal of everything else, an unknown argument
   shown escaped, since a terminal acts on what it is sent. `tests/cli.rs` runs the binary.

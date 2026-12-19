@@ -44,7 +44,25 @@ pub(crate) const NETWORK_CRATES: &[&str] = &[
 /// list of what is known to talk over the network misses every client
 /// nobody thought to write down, and a new dependency is a decision to be
 /// made on purpose, here, where it can be read.
-pub(crate) const ALLOWED_CRATES: &[&str] = &[];
+pub(crate) const ALLOWED_CRATES: &[&str] = &[
+    // The syntax tier: tree-sitter's runtime, the bundled Rust grammar, and
+    // the glue between them. Their build scripts compile the bundled C with
+    // `cc` and run nothing else.
+    "tree-sitter",
+    "tree-sitter-language",
+    "tree-sitter-rust",
+    "streaming-iterator",
+    // tree-sitter's queries match predicates with `regex`.
+    "regex",
+    "regex-automata",
+    "regex-syntax",
+    "aho-corasick",
+    "memchr",
+    // Build-time only: `cc` finds and runs the C compiler for the grammar.
+    "cc",
+    "find-msvc-tools",
+    "shlex",
+];
 
 /// The crates in `tree`, the output of `cargo tree --prefix none --format
 /// {p}`, that are neither workspace members — whose directories `members`

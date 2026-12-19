@@ -12,7 +12,7 @@ short version; the long one is `AGENTS.md` (how the code is laid out and how to 
 
 ## Getting started
 
-You need Rust 1.88 or later.
+You need Rust 1.90 or later.
 
 ```sh
 cargo build --release

@@ -829,9 +829,13 @@ serde = { version = "0.4.0", features = ["derive"] }
     fn the_members_are_read_from_the_workspace_table() {
         assert_eq!(members(MANIFEST), ["crates/niobe-logos-core"]);
         assert_eq!(
-            members(include_str!("../../Cargo.toml")).len(),
-            3,
-            "two crates and xtask"
+            members(include_str!("../../Cargo.toml")),
+            [
+                "crates/niobe-logos-core",
+                "crates/niobe-logos-cli",
+                "crates/niobe-logos-syntax",
+                "xtask",
+            ]
         );
     }
 
@@ -839,7 +843,7 @@ serde = { version = "0.4.0", features = ["derive"] }
     fn the_workspace_manifest_agrees_with_itself() {
         let manifest = include_str!("../../Cargo.toml");
         let version = current_version(manifest).expect("the workspace manifest agrees with itself");
-        assert_eq!(version_sites(manifest).map(|s| s.len()), Ok(2));
+        assert_eq!(version_sites(manifest).map(|s| s.len()), Ok(3));
         assert!(version.to_string().starts_with("0."));
     }
 }
