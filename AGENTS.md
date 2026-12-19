@@ -60,7 +60,10 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   that refuse what they cannot hold when built: `text.rs` is words a person or an agent wrote,
   never blank, held to a bound in characters for a line and in bytes for a body, with no control
   character but the line breaks and tabs a body allows, and no `Display`, so nothing prints it
-  raw; `label.rs` is a short lowercase name a rule, a namespace or a key is called by; `ids.rs`
+  raw; `printable.rs` is the one way text from a repository is printed or handed on — each
+  control, escape, direction mark and invisible character shown as `\u{..}`, each byte that is
+  not UTF-8 as `\x{..}`, a line break and a tab kept only where the text is shown over lines,
+  and the whole cut at a stated length saying how many bytes were left out; `label.rs` is a short lowercase name a rule, a namespace or a key is called by; `ids.rs`
   is a model's and a session's id as a harness spelled them, a commit's full name, and a SHA-256
   digest written with its algorithm; `path.rs` is a path inside the repository read by its parts,
   the empty path being the root, refused where it climbs, is absolute or holds a control
@@ -163,7 +166,7 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   `LOGOS_READ_DIR` names, printing what it came to.
 - **`crates/niobe-logos-cli/`** — the `logos` binary. `main.rs` reads what a run was asked for off
   its first argument: `--version`, `--help`, and a refusal of everything else, an unknown argument
-  shown escaped, since a terminal acts on what it is sent. `tests/cli.rs` runs the binary.
+  shown through `printable.rs`, since a terminal acts on what it is sent. `tests/cli.rs` runs the binary.
 - **`xtask/`** — workspace automation, run as `cargo xtask <task>`; the checks CI runs.
   `version.rs` is the workspace version: the places the root manifest writes it, and what the
   conventional-commit subjects since the last release tag call for (§8). `headers.rs` is the

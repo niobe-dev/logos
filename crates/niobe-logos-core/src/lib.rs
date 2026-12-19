@@ -21,6 +21,7 @@ pub mod link;
 pub mod node;
 pub mod non_empty;
 pub mod path;
+pub mod printable;
 pub mod provenance;
 pub mod sha256;
 pub mod symbol;

@@ -16,5 +16,8 @@ publish = false
 name = "logos"
 path = "src/main.rs"
 
+[dependencies]
+niobe-logos-core.workspace = true
+
 [lints]
 workspace = true

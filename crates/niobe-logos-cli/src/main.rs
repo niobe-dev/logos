@@ -10,8 +10,13 @@ use std::ffi::OsString;
 use std::io::{self, Write};
 use std::process::ExitCode;
 
+use niobe_logos_core::printable::{Shape, defuse_bytes};
+
 /// The exit status of a run that was asked for something `logos` does not do.
 const USAGE_ERROR: u8 = 2;
+
+/// The most characters of an unknown argument shown back.
+const ARGUMENT_SHOWN: usize = 200;
 
 const HELP: &str = "\
 logos: what is known about a codebase, for the agent and the engineer working in it
@@ -55,13 +60,13 @@ fn main() -> ExitCode {
             write!(io::stderr().lock(), "{HELP}"),
             ExitCode::from(USAGE_ERROR),
         ),
-        // Shown as a quoted, escaped string: an argument is bytes from
-        // outside, and a terminal acts on an escape sequence it is sent.
+        // An argument is bytes from outside, and a terminal acts on an
+        // escape sequence it is sent, so it is shown defused.
         Request::Unknown(argument) => (
             writeln!(
                 io::stderr().lock(),
-                "logos: unknown argument {:?}\n\n{HELP}",
-                argument.to_string_lossy()
+                "logos: unknown argument `{}`\n\n{HELP}",
+                defuse_bytes(argument.as_encoded_bytes(), Shape::Line, ARGUMENT_SHOWN)
             ),
             ExitCode::from(USAGE_ERROR),
         ),

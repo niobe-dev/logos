@@ -9,7 +9,7 @@
 //! to a bound and refused for a character that would act on a terminal or
 //! break the line a field is written on. Direction marks are not refused
 //! here: they change how text reads, not what a terminal does, and the
-//! printer that shows text shows them as marks.
+//! printer that shows text, [`crate::printable`], shows them as marks.
 
 use std::fmt;
 

@@ -66,3 +66,15 @@ fn an_argument_it_does_not_know_is_refused_without_its_escapes() {
     assert!(said.contains("--frobnicate"), "{said}");
     assert!(!said.contains('\x1b'), "{said:?}");
 }
+
+#[test]
+fn an_argument_that_is_not_utf8_is_refused_showing_each_byte_by_its_value() {
+    use std::os::unix::ffi::OsStrExt;
+    let output = Command::new(env!("CARGO_BIN_EXE_logos"))
+        .arg(std::ffi::OsStr::from_bytes(b"--bad\xff\xfe"))
+        .output()
+        .expect("the binary runs");
+    assert_eq!(output.status.code(), Some(2));
+    let said = text(&output.stderr);
+    assert!(said.contains("--bad\\x{ff}\\x{fe}"), "{said}");
+}
