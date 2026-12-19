@@ -118,8 +118,9 @@ impl Sha256 {
             return Err(form);
         }
         let mut bytes = [0; 32];
-        for (byte, pair) in bytes.iter_mut().zip(digits.as_bytes().chunks_exact(2)) {
-            *byte = (nibble(pair[0]) << 4) | nibble(pair[1]);
+        let (pairs, _) = digits.as_bytes().as_chunks::<2>();
+        for (byte, &[high, low]) in bytes.iter_mut().zip(pairs) {
+            *byte = (nibble(high) << 4) | nibble(low);
         }
         Ok(Self(bytes))
     }
