@@ -9,15 +9,18 @@
 //! file of one — a regular file only, to a stated size, opened by the
 //! directories on the way from the root with no link followed — and every
 //! refusal is a [`ReadError`] that says what was found, never a panic or a
-//! hang. [`Git`] is how the files to read are found: git's own list of
+//! hang. [`Root::add`] adds a file the same way, never over one already
+//! there and never through a link. [`Git`] is how the files to read are found: git's own list of
 //! them, tracked and untracked but not ignored, from a `git` found on the
 //! absolute entries of `PATH`, read to a bound and waited for to a
 //! deadline, every failure a [`GitError`] naming what was run.
 
+mod add;
 mod git;
 mod program;
 mod read;
 
+pub use add::{Access, Added, Listed, Unwritable, WriteError};
 pub use git::{Git, GitError, Listing, Unlistable, Unlisted};
 pub use program::{DEADLINE, Limits, OUTPUT, Program, Ran, RunError};
 pub use read::{ReadError, Refusal, Root};

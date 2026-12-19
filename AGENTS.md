@@ -194,6 +194,15 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   it is in the repository — the file looked at before it is opened, so a FIFO or a device is
   refused unopened, and what is opened held to be what was looked at; each refusal a
   `ReadError` naming the path and what was found there, never a panic or a wait.
+  `add.rs` is how a file is added under the root and a directory listed, by the same directories
+  and none followed where it is a link: `Root::add` makes each directory missing on the way with
+  the mode `Access` names — the owner's alone for what is kept private — writes the bytes to a new
+  file of a name nobody can guess, flushes it, and links it under the name asked for, which the
+  system refuses where anything is there, so a file is never written over, a regular file there
+  already is `Added::AlreadyThere`, and many writers at once leave one whole file; `Root::list`
+  names a directory's regular files and counts everything else, refused past the entries asked
+  for. `tests/add.rs` holds both to a link on the way and under the name, and eight writers adding
+  one name at once.
   `git.rs` is `Git`, which finds the files to read — `git ls-files` of what is tracked and what is
   untracked but not ignored — the commit checked out (`head`, none before the first), the root of
   the work tree a directory is in (`toplevel`), and the files whose content differs from it, edited, staged or untracked (`changed`, from `git status`), every

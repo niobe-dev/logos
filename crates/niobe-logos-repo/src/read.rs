@@ -58,6 +58,11 @@ impl Root {
         })
     }
 
+    /// The root directory, held open.
+    pub(crate) const fn held(&self) -> &OwnedFd {
+        &self.dir
+    }
+
     fn read_bytes(&self, path: &RepoPath, most: u64) -> Result<Vec<u8>, Refusal> {
         let parts: Vec<&str> = path.as_str().split('/').collect();
         let Some((name, directories)) = parts.split_last().filter(|_| !path.as_str().is_empty())
