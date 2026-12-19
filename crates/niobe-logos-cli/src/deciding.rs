@@ -24,6 +24,7 @@ use niobe_logos_core::{
 use niobe_logos_records::{Extensions, Recorded, Written, write, written_time};
 use niobe_logos_repo::{Access, Added, Limits, Root};
 
+use crate::registering::{self, Scope};
 use crate::{Failure, PATH_SHOWN, failed, index_syntax, now, place};
 
 /// The most characters of what was decided shown on one line.
@@ -50,6 +51,24 @@ pub(crate) enum Refused {
     Argument(OsString),
     /// What was decided was not given.
     NoWhat,
+}
+
+impl Decide {
+    /// The decision an agent asked to record, as `logos mcp` and
+    /// `logos serve` read it.
+    pub(crate) fn asked(asked: niobe_logos_proto::ask::Decide) -> Self {
+        Self {
+            what: Some(asked.what),
+            why: asked.why,
+            turned_down: asked.turned_down,
+            about: asked.about,
+            rule: asked.rule,
+            test: asked.test,
+            proof: asked.proof,
+            supersedes: asked.supersedes,
+            private: asked.private,
+        }
+    }
 }
 
 /// Reads the arguments after `decide`: what was decided, then any of the
@@ -105,6 +124,20 @@ fn value(args: &mut impl Iterator<Item = OsString>, option: &OsString) -> Result
 /// Records the decision `asked` holds, on the part it lands on, and says
 /// where it landed and where it is kept.
 pub(crate) fn run_decide(asked: &Decide) -> Result<String, Failure> {
+    record(asked, Author::Person).map(|recorded| decided(&recorded))
+}
+
+/// A decision recorded: the record, its bytes as written, and where they
+/// are kept.
+pub(crate) struct Outcome {
+    pub(crate) recorded: Recorded,
+    pub(crate) written: Written,
+    pub(crate) kept: Kept,
+}
+
+/// Records the decision `asked` holds, by `author`, on the part it lands
+/// on.
+pub(crate) fn record(asked: &Decide, author: Author) -> Result<Outcome, Failure> {
     let mut place = place()?;
     index_syntax(&mut place, Instant::now())?;
     let head = place
@@ -137,7 +170,7 @@ pub(crate) fn run_decide(asked: &Decide) -> Result<String, Failure> {
         why: asked.why.clone(),
         turned_down: asked.turned_down.clone(),
         about,
-        author: Author::Person,
+        author,
         at: Timestamp::from_millis(now() / 1_000_000),
         commit: head,
         rule: rule(asked)?,
@@ -149,7 +182,11 @@ pub(crate) fn run_decide(asked: &Decide) -> Result<String, Failure> {
         true => keep_private(&place.root, &written)?,
         false => keep_shared(&place.root, &written)?,
     };
-    Ok(decided(&recorded, &written, &kept))
+    Ok(Outcome {
+        recorded,
+        written,
+        kept,
+    })
 }
 
 /// The rule `asked` sets, and what holds it.
@@ -188,7 +225,7 @@ fn superseded(asked: &Decide) -> Result<Option<Sha256>, Failure> {
 }
 
 /// What is at `path` under `root`, a link looked at and not followed.
-fn on_disk(root: &Path, path: &RepoPath) -> OnDisk {
+pub(crate) fn on_disk(root: &Path, path: &RepoPath) -> OnDisk {
     match std::fs::symlink_metadata(root.join(path.as_str())) {
         Ok(found) if found.is_dir() => OnDisk::Folder,
         Ok(found) if found.is_file() => OnDisk::File,
@@ -197,9 +234,13 @@ fn on_disk(root: &Path, path: &RepoPath) -> OnDisk {
 }
 
 /// Where a record was kept, in words, and whether it was already there.
-struct Kept {
-    shown: String,
-    added: Added,
+pub(crate) struct Kept {
+    pub(crate) shown: String,
+    pub(crate) added: Added,
+    /// Kept on this machine alone.
+    pub(crate) private: bool,
+    /// The file: from the repository's root where it is shared.
+    pub(crate) path: String,
 }
 
 fn keep_shared(root: &Path, written: &Written) -> Result<Kept, Failure> {
@@ -211,6 +252,8 @@ fn keep_shared(root: &Path, written: &Written) -> Result<Kept, Failure> {
     Ok(Kept {
         shown: format!("kept in {}", path.as_str()),
         added,
+        private: false,
+        path: path.as_str().to_owned(),
     })
 }
 
@@ -230,21 +273,26 @@ fn keep_private(root: &Path, written: &Written) -> Result<Kept, Failure> {
         .map_err(failed)?
         .add(&path, written.bytes(), Access::Owner)
         .map_err(failed)?;
+    let at = crate::shown(&data.join(path.as_str()));
     Ok(Kept {
-        shown: format!(
-            "kept on this machine alone, in {}",
-            crate::shown(&data.join(path.as_str()))
-        ),
+        shown: format!("kept on this machine alone, in {at}"),
         added,
+        private: true,
+        path: at,
     })
 }
 
-fn shared_dir() -> RepoPath {
+pub(crate) fn shared_dir() -> RepoPath {
     RepoPath::new(SHARED).unwrap_or_else(|_| RepoPath::root())
 }
 
 /// What `logos decide` says it did.
-fn decided(recorded: &Recorded, written: &Written, kept: &Kept) -> String {
+fn decided(outcome: &Outcome) -> String {
+    let Outcome {
+        recorded,
+        written,
+        kept,
+    } = outcome;
     let decision = recorded.decision();
     let mut out = format!(
         "decided {}: {}\n",
@@ -284,20 +332,25 @@ fn about(about: &About, indent: &str, stand: Option<&Stand<'_>>) -> String {
 
 /// A part a decision is held on, and by which of its hashes.
 fn part(anchor: &Anchor) -> String {
-    let held = match anchor.part() {
+    format!(
+        "{} ({})",
+        defuse(&anchor.node().to_string(), Shape::Line, PATH_SHOWN),
+        held_by(anchor.part())
+    )
+}
+
+/// Which of a part's hashes a decision is held on, in words.
+pub(crate) const fn held_by(part: &Part) -> &'static str {
+    match part {
         Part::Item { body: Some(_), .. } => "its signature and body",
         Part::Item { body: None, .. } => "its signature",
         Part::Surface(_) => "its surface",
         Part::Path => "its path",
-    };
-    format!(
-        "{} ({held})",
-        defuse(&anchor.node().to_string(), Shape::Line, PATH_SHOWN)
-    )
+    }
 }
 
 /// How a part stands now, in words.
-fn standing(part: &Part, freshness: &Freshness) -> String {
+pub(crate) fn standing(part: &Part, freshness: &Freshness) -> String {
     match freshness {
         Freshness::Fresh => "as it was".to_owned(),
         Freshness::SignatureChanged => match part {
@@ -319,7 +372,7 @@ fn standing(part: &Part, freshness: &Freshness) -> String {
 }
 
 /// Whether a part reads as it was, where it stands now or where it moved.
-const fn unchanged(freshness: &Freshness) -> bool {
+pub(crate) const fn unchanged(freshness: &Freshness) -> bool {
     match freshness {
         Freshness::Fresh | Freshness::Moved(_) => true,
         Freshness::SignatureChanged
@@ -344,7 +397,7 @@ fn by(author: &Author) -> String {
 }
 
 /// A record's name shortened to the twelve hex digits that tell it apart.
-fn short(name: &str) -> &str {
+pub(crate) fn short(name: &str) -> &str {
     name.get(..12).unwrap_or(name)
 }
 
@@ -377,7 +430,7 @@ pub(crate) fn run_decisions(asked: Option<&std::ffi::OsStr>) -> Result<String, F
 }
 
 /// How a part a record holds stands now.
-type Stand<'a> = dyn Fn(&Anchor) -> Freshness + 'a;
+pub(crate) type Stand<'a> = dyn Fn(&Anchor) -> Freshness + 'a;
 
 /// The part named, as a node of the tree.
 fn level(asked: Option<&std::ffi::OsStr>) -> Result<NodeId, Failure> {
@@ -387,6 +440,11 @@ fn level(asked: Option<&std::ffi::OsStr>) -> Result<NodeId, Failure> {
     let written = asked
         .to_str()
         .ok_or_else(|| failed("a part is named in UTF-8"))?;
+    named_level(written)
+}
+
+/// The part `written` names, as a node of the tree.
+pub(crate) fn named_level(written: &str) -> Result<NodeId, Failure> {
     match Asked::parse(written).map_err(failed)? {
         Asked::Symbol(symbol) => Ok(NodeId::from(symbol)),
         Asked::Path { path, line: None } => Ok(NodeId::Path(path)),
@@ -398,7 +456,7 @@ fn level(asked: Option<&std::ffi::OsStr>) -> Result<NodeId, Failure> {
 
 /// The private records of the repository at `root`; none where the data
 /// directory was never made.
-fn private_records(root: &Path) -> Result<Records, Failure> {
+pub(crate) fn private_records(root: &Path) -> Result<Records, Failure> {
     let data = store::data_of_this_process().map_err(failed)?;
     match Root::open(&data) {
         Ok(opened) => store::read_all(&opened, &store::private(root)).map_err(failed),
@@ -408,20 +466,27 @@ fn private_records(root: &Path) -> Result<Records, Failure> {
 }
 
 /// One decision as it is listed, with where it is kept.
-struct Listed<'a> {
-    name: &'a str,
-    recorded: &'a Recorded,
-    private: bool,
+pub(crate) struct Listed<'a> {
+    pub(crate) name: &'a str,
+    pub(crate) recorded: &'a Recorded,
+    pub(crate) private: bool,
 }
 
-/// The decisions under `level`, counted and listed.
-fn listed(
+/// The decisions on a level and under it that no other supersedes, the
+/// newest first, and how many others supersede.
+pub(crate) struct Gathered<'a> {
+    pub(crate) shown: Vec<Listed<'a>>,
+    pub(crate) hidden: usize,
+}
+
+/// The decisions under `level`, the newest first.
+pub(crate) fn gathered<'a>(
     tree: &Tree,
     level: &NodeId,
-    shared: &Records,
-    private: &Records,
+    shared: &'a Records,
+    private: &'a Records,
     stand: &Stand<'_>,
-) -> String {
+) -> Gathered<'a> {
     let superseded: BTreeSet<Sha256> = shared
         .superseded()
         .into_iter()
@@ -460,17 +525,32 @@ fn listed(
             .cmp(&a.recorded.decision().at())
             .then_with(|| a.name.cmp(b.name))
     });
+    Gathered { shown, hidden }
+}
+
+/// Whether any part `recorded` holds no longer stands as it was.
+pub(crate) fn on_changed_code(recorded: &Recorded, stand: &Stand<'_>) -> bool {
+    anchors(recorded)
+        .iter()
+        .any(|anchor| !unchanged(&stand(anchor)))
+}
+
+/// The decisions under `level`, counted and listed.
+fn listed(
+    tree: &Tree,
+    level: &NodeId,
+    shared: &Records,
+    private: &Records,
+    stand: &Stand<'_>,
+) -> String {
+    let Gathered { shown, hidden } = gathered(tree, level, shared, private, stand);
     let shown_level = match level {
         NodeId::Path(path) if path.is_root() => "the repository's root".to_owned(),
         other => defuse(&other.to_string(), Shape::Line, PATH_SHOWN),
     };
     let changed = shown
         .iter()
-        .filter(|one| {
-            anchors(one.recorded)
-                .iter()
-                .any(|anchor| !unchanged(&stand(anchor)))
-        })
+        .filter(|one| on_changed_code(one.recorded, stand))
         .count();
     let mut out = format!("decisions on {shown_level}: {}", shown.len());
     let notes: Vec<String> = [
@@ -612,7 +692,7 @@ fn places(recorded: &Recorded, stand: &Stand<'_>) -> Vec<NodeId> {
 }
 
 /// The parts a record holds; none for the whole repository.
-fn anchors(recorded: &Recorded) -> Vec<&Anchor> {
+pub(crate) fn anchors(recorded: &Recorded) -> Vec<&Anchor> {
     match recorded.decision().about() {
         About::Named(anchor) => vec![anchor],
         About::Diff(anchors) => anchors.iter().collect(),
@@ -671,9 +751,10 @@ fn name_of(tree: &Tree, node: &NodeId) -> String {
     name.unwrap_or_else(|| node.to_string())
 }
 
-/// Lays out the shared records' directory and says whether a remote is on
-/// a host that serves public repositories.
-pub(crate) fn run_init() -> Result<String, Failure> {
+/// Lays out the shared records' directory, says whether a remote is on a
+/// host that serves public repositories, and registers the MCP server at
+/// `scope`.
+pub(crate) fn run_init(scope: Scope) -> Result<String, Failure> {
     let place = place()?;
     let root = Root::open(&place.root).map_err(failed)?;
     let mut out = format!("records are kept in {SHARED}/, committed with the code\n");
@@ -700,6 +781,7 @@ pub(crate) fn run_init() -> Result<String, Failure> {
             ));
         }
     }
+    out.push_str(&registering::register(&place.root, scope)?);
     Ok(out)
 }
 

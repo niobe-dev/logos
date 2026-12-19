@@ -3,12 +3,14 @@
 
 //! What the `logos` binary does, apart from reading its arguments: where
 //! the index is kept, indexing a repository into it, where a decision lands,
-//! how the parts it holds stand now, and where records are kept.
+//! how the parts it holds stand now, where records are kept, and how a
+//! JSON-RPC line is read and answered.
 
 pub mod anchoring;
 pub mod cache;
 pub mod freshness;
 pub mod graph;
 pub mod indexing;
+pub mod lines;
 pub mod precise;
 pub mod store;

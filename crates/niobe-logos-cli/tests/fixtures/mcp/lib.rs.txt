@@ -1,0 +1,11 @@
+//! Small conversions between units.
+
+pub mod time;
+
+/// Bytes in a kibibyte.
+pub const KIB: u64 = 1024;
+
+/// How many whole kibibytes `bytes` holds.
+pub fn kibibytes(bytes: u64) -> u64 {
+    bytes / KIB
+}

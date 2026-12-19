@@ -1,0 +1,9 @@
+//! Durations.
+
+/// Seconds in a minute.
+pub const MINUTE: u64 = 60;
+
+/// How many whole minutes `seconds` holds.
+pub fn minutes(seconds: u64) -> u64 {
+    seconds / MINUTE
+}

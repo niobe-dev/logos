@@ -1,0 +1,20 @@
+//! Small conversions between units.
+
+pub mod time;
+
+/// Bytes in a kibibyte.
+pub const KIB: u64 = 1024;
+
+/// How many whole kibibytes `bytes` holds.
+pub fn kibibytes(bytes: u64) -> u64 {
+    bytes / KIB
+}
+
+/// What whole percentage of `whole` the value `part` is, rounded down.
+///
+/// `None` if `whole` is zero or the percentage does not fit in a `u64`.
+pub fn percent(part: u64, whole: u64) -> Option<u64> {
+    let scaled = u128::from(part) * 100;
+    let percentage = scaled.checked_div(u128::from(whole))?;
+    u64::try_from(percentage).ok()
+}

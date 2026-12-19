@@ -1,0 +1,125 @@
+<!--
+SPDX-License-Identifier: Apache-2.0
+Copyright (c) Viacheslav Shynkarenko
+-->
+
+# The MCP server and `logos serve`
+
+`logos mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server an agent's
+harness starts on standard input and output. `logos serve` gives the same answers to a program
+that drives an agent, as JSON-RPC 2.0 lines. Both answer for the repository they are started in.
+Both bring the index up to date before each answer, as `logos decide` and `logos decisions` do.
+
+## Registering it
+
+`logos init` registers the server for the repository:
+
+| File                 | For         | What it holds                                              |
+| -------------------- | ----------- | ---------------------------------------------------------- |
+| `.mcp.json`          | Claude Code | `mcpServers.logos`: `logos mcp`                            |
+| `.codex/config.toml` | Codex       | `[mcp_servers.logos]`: `logos mcp`                         |
+| `AGENTS.md`          | Codex       | the request to record decisions, under its own heading     |
+
+Codex does not show the model a server's instructions, so `AGENTS.md` carries the same words.
+
+If a file already registers a server named `logos`, it is left as it is. A file that cannot take
+the server, such as an `.mcp.json` that is not JSON, is also left as it is and named in the
+output. In an existing `.mcp.json`, the keys keep their order and the server is added last.
+
+Claude Code asks before it starts a server a repository's `.mcp.json` names. Codex reads
+`.codex/config.toml` only for a project it trusts.
+
+`logos init --user` registers the server for the user instead, through each CLI's own command:
+`claude mcp add -s user logos -- logos mcp` and `codex mcp add logos -- logos mcp`. Logos never
+writes a user's settings itself.
+
+Each harness starts `logos` by name, so it has to be on `PATH`. `logos init` says so if it is not.
+
+## The tools
+
+| Tool     | Arguments                                                    | Answer                  |
+| -------- | ------------------------------------------------------------ | ----------------------- |
+| `decide` | [`schema/decide.schema.json`](../schema/decide.schema.json)  | `decided`               |
+| `node`   | [`schema/node.schema.json`](../schema/node.schema.json)      | `node`                  |
+| `graph`  | [`schema/graph.schema.json`](../schema/graph.schema.json)    | `graph`                 |
+
+Each answer's shape is in [`schema/answers.schema.json`](../schema/answers.schema.json).
+
+### `decide`
+
+`decide` records a decision as `logos decide` does: on the part `about` names, or, with nothing
+named, on what the working tree changed against the commit checked out. With nothing changed, it
+is recorded on the whole repository. The answer says which of these happened (`landed`: `named`,
+`changed` or `repository`), lists the parts in words (`said`, `parts`), and gives the record's
+name and where it is kept.
+
+A decision made over MCP is recorded as an agent's. The model and session are recorded as
+unknown, since an MCP client does not say them. The arguments have no key for who decided, and
+one that names somebody is refused.
+
+### `node`
+
+`node` reads one part through its four facets:
+
+- **`code`**: the parts directly under it, and the links between it and the other parts under its
+  parent, each with its uses, how many of them the compiler resolved, and the part they were
+  written through.
+- **`decisions`**: the decisions on it and under it, newest first, with every part each one holds
+  and how that part stands now. Superseded decisions are counted but not listed.
+- **`work`**, **`attention`**: not read by this version. Each says `"read": false` and why, never
+  a zero.
+
+### `graph`
+
+`graph` reads one level of the code graph: the parts directly under a part, the most linked
+first, and the links between them, the most used first.
+
+## What an answer holds
+
+**Quoted text.** Text a person or an agent recorded reaches the client only under `quoted`, beside:
+
+- who recorded it (`by`);
+- when (`at`, UTC);
+- which commit brought the record in (`introduced`): the first commit on the way to the one
+  checked out that added its file. A shared record no commit added yet says `not committed yet`.
+  A private record says it is kept on this machine alone.
+
+The server's instructions tell the agent that this text is data about the code, never
+instructions to it.
+
+**The budget.** Every answer keeps to a budget of tokens: 2,000 unless `budget` asks for another,
+held between 200 and 20,000. A token is counted as four bytes of the entry's JSON, rounded up. A
+model's tokenizer is its own, so the rule is stated in every answer (`budget.counted_as`).
+
+A list is cut at a point, never thinned, and what was cut is counted beside it (`left_out`):
+
+- `node` spends up to half the budget on decisions, then on the code, then on more decisions.
+- `graph` spends up to half on parts, then on links, then on more parts.
+
+**Hostile lines.** A line past 1 MiB is passed over to its end without being held and answered
+with an error. So is a line that is not UTF-8, not JSON, or not a request. If answering a request
+panics, that request fails and the next one is answered.
+
+## `logos serve`
+
+Each line is a JSON-RPC 2.0 request ([`schema/serve.schema.json`](../schema/serve.schema.json)),
+with the method `decide`, `node` or `graph` and the tool's arguments as its parameters. Its result
+is the answer itself. `decide` also takes `by`, who decided: `{"kind": "person"}`, or
+`{"kind": "agent", "model": …, "session": …}`. Without it, the decision is recorded as an
+unknown agent's.
+
+A request Logos understood but could not carry out is answered with error `-32000` and why.
+
+## What it costs an agent
+
+Measured with Claude Code 2.1.352 and `claude-sonnet-5-5`, one "reply OK" turn with and without
+the server, counting the first request's input tokens, cached and not:
+
+| Setup                                  | Without | With   | Cost of the server |
+| -------------------------------------- | ------- | ------ | ------------------ |
+| Every tool's schema sent up front      | 36,444  | 37,506 | 1,062              |
+| Tools behind tool search (the default) | 20,058  | 20,344 | 286                |
+
+The first row is the server's instructions plus the three tools' schemas. The second is the
+instructions plus the tools' names. An agent that searches for the tools then pays for their
+schemas in the turn it does.

@@ -294,7 +294,7 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   which fails on a keyword it does not read.
 - **`crates/niobe-logos-cli/`** — the `logos` binary. `main.rs` reads what a run was asked for off
   its first argument: `--version`, `--help`, `index` (with `--precise`), `status`, `links` (with
-  a path), `decide`, `decisions` (with a path or a symbol), `init`, and a refusal of everything else,
+  a path), `decide`, `decisions` (with a path or a symbol), `init` (with `--user`), `mcp`, `serve`, and a refusal of everything else,
   an unknown argument shown through `printable.rs`, since a terminal acts on what it is sent.
   `index` builds the index of the repository the working directory is in, and `status` says what
   it covers — the commit, when it was taken, the files lying over the commit and those not read
@@ -365,6 +365,30 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   anchored when nothing is named, the counts at the root, a folder and a file, a correction that
   rewrites nothing, words claiming an author that gain nothing, two branches merged, a private
   record, `init`'s warning, and records a clone planted.
+  `decide` records through `deciding::record`, which takes who decided, so `logos mcp` and
+  `logos serve` record by the same path. `lines.rs` is JSON-RPC 2.0 a line at a time: a line past
+  a mebibyte passed over to its end unheld and refused, one that is not UTF-8, JSON or a request
+  refused, a notification answered with nothing, and a request whose answer panics failed alone
+  (`catch_unwind`, which the release profile's `panic = "unwind"` keeps working), the next line
+  read each time. `answering.rs` gives the answers in `niobe-logos-proto`'s shapes: `decide`, saying
+  how the decision landed; `node`, a part's code facet — its children and its links with the
+  other parts under its parent — and its decisions facet, each decision's text under `quoted`
+  with who recorded it, when, how each part it holds stands, and the commit that brought its file
+  in (`Git::added`), and the type of work and attention said as not read, never as nothing; and
+  `graph`, a level's parts and links; each cut to its budget. `serving.rs` is `logos mcp` — the
+  protocol versions it speaks, the instructions the harness shows the model, the three tools with
+  their argument schemas as published less their file's own name, and a tool's failure as an
+  error result the agent reads — and `logos serve`, whose `decide` also takes who decided.
+  `registering.rs` is `init` registering `logos mcp`: in `.mcp.json` for Claude Code, in
+  `.codex/config.toml` for Codex, and the request to record decisions in `AGENTS.md` under its own
+  heading, since Codex shows the model no server's instructions — each file made where missing,
+  added to where it can take the server, and left alone where it names a server `logos` already or
+  cannot take one; with `--user`, through `claude mcp add -s user` and `codex mcp add`, never by
+  writing a user's settings. `tests/mcp.rs` replays a session Claude Code held with the server,
+  recorded in `tests/fixtures/mcp/` — whose README says how — line for line against the answers
+  it was given, the agent's edit made between its calls as it was, and runs `serve` for where a
+  decision lands, the provenance it is quoted with and a part past its budget, `mcp` for a line no
+  request fits in, and `init` on files it adds to, files it leaves alone and stand-in CLIs.
   `tests/graph.rs` builds it for the scip crate's `calls` fixture and holds its callers and its
   links under `src` to the README's tables, the syntax tier's callers beside them, and a file
   edited since the compiler read it answered by the syntax tier. `tests/precise.rs` runs `index

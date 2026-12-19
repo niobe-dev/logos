@@ -1,0 +1,539 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) Viacheslav Shynkarenko
+
+//! `logos mcp`, `logos serve` and `logos init`'s registration, run as the
+//! binary in scratch repositories: a session Claude Code held with the
+//! server replayed line for line against the answers it was given, the
+//! facets and their budget, a line no request fits in, and the files
+//! `logos init` writes and leaves alone.
+
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test helpers: a failed expectation is the test failing"
+)]
+
+mod common;
+
+use std::fs;
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::fs::PermissionsExt;
+use std::process::{Child, ChildStdin, ChildStdout, Command, Output, Stdio};
+
+use common::Scratch;
+use niobe_logos_core::{About, Author};
+use niobe_logos_records::{Read, read_named};
+use serde_json::{Value, json};
+
+/// The session in `tests/fixtures/mcp/`: what Claude Code sent, what
+/// `logos mcp` answered, and the repository it ran in, before and after the
+/// agent's one edit.
+const REQUESTS: &str = include_str!("fixtures/mcp/requests.jsonl");
+const ANSWERS: &str = include_str!("fixtures/mcp/answers.jsonl");
+const CARGO: &str = include_str!("fixtures/mcp/Cargo.toml.txt");
+const LIB: &str = include_str!("fixtures/mcp/lib.rs.txt");
+const LIB_AFTER: &str = include_str!("fixtures/mcp/lib.rs.after.txt");
+const TIME: &str = include_str!("fixtures/mcp/time.rs.txt");
+
+fn logos(scratch: &Scratch, args: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_logos"));
+    command
+        .args(args)
+        .current_dir(scratch.repo())
+        .env("LOGOS_CACHE_DIR", scratch.cache("cache"))
+        .env("LOGOS_DATA_DIR", scratch.cache("data"));
+    command
+}
+
+fn answer(scratch: &Scratch, args: &[&str]) -> String {
+    let output: Output = logos(scratch, args).output().expect("logos runs");
+    let text = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert!(
+        output.status.success(),
+        "logos {args:?} succeeds: {text}{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    text
+}
+
+/// A server started on `args`, spoken to a line at a time.
+struct Server {
+    child: Child,
+    input: ChildStdin,
+    output: BufReader<ChildStdout>,
+}
+
+impl Server {
+    fn start(scratch: &Scratch, command: &str) -> Self {
+        let mut child = logos(scratch, &[command])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("the server starts");
+        let input = child.stdin.take().expect("its input is piped");
+        let output = BufReader::new(child.stdout.take().expect("its output is piped"));
+        Self {
+            child,
+            input,
+            output,
+        }
+    }
+
+    fn send(&mut self, line: &[u8]) {
+        self.input.write_all(line).expect("the line is written");
+        self.input.write_all(b"\n").expect("the line is ended");
+        self.input.flush().expect("the line is sent");
+    }
+
+    fn reply(&mut self) -> Value {
+        let mut line = String::new();
+        self.output.read_line(&mut line).expect("a reply is read");
+        serde_json::from_str(&line).unwrap_or_else(|_| panic!("a reply is JSON: {line:?}"))
+    }
+
+    fn ask(&mut self, request: &Value) -> Value {
+        self.send(request.to_string().as_bytes());
+        self.reply()
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// The crate the session ran in, committed with what `logos init` laid
+/// out, as it was when the session began.
+fn units() -> Scratch {
+    let scratch = Scratch::new();
+    scratch.git(&["init", "-q"]);
+    scratch.write("Cargo.toml", CARGO.as_bytes());
+    scratch.write("src/lib.rs", LIB.as_bytes());
+    scratch.write("src/time.rs", TIME.as_bytes());
+    scratch.commit_all();
+    answer(&scratch, &["init"]);
+    scratch.commit_all();
+    scratch
+}
+
+/// A tool's answer as its JSON, with what differs between two runs — the
+/// record's name, which hashes the moment it was made, and its path —
+/// masked.
+fn masked(reply: &Value) -> Value {
+    let mut reply = reply.clone();
+    if let Some(text) = reply["result"]["content"][0]["text"].as_str() {
+        let mut inner: Value = serde_json::from_str(text).expect("a tool's answer is JSON");
+        if inner.get("record").is_some() {
+            inner["record"] = json!("<record>");
+            inner["kept"]["path"] = json!("<path>");
+        }
+        reply["result"]["content"][0]["text"] = inner;
+    }
+    reply
+}
+
+#[test]
+fn a_session_claude_code_held_is_answered_line_for_line_as_it_was() {
+    let scratch = units();
+    let mut server = Server::start(&scratch, "mcp");
+    let mut answers = ANSWERS.lines();
+    let mut decided = None;
+    for line in REQUESTS.lines() {
+        let request: Value = serde_json::from_str(line).expect("a recorded request is JSON");
+        if request["params"]["name"] == "decide" {
+            // The agent's edit, made between the two calls as it was then.
+            scratch.write("src/lib.rs", LIB_AFTER.as_bytes());
+            decided = Some(request["params"]["arguments"]["what"].clone());
+        }
+        server.send(line.as_bytes());
+        if request.get("id").is_none() {
+            continue;
+        }
+        let recorded: Value = serde_json::from_str(answers.next().expect("an answer was recorded"))
+            .expect("a recorded answer is JSON");
+        let got = server.reply();
+        assert_eq!(masked(&got), masked(&recorded), "the answer to {line}");
+    }
+    assert!(answers.next().is_none(), "every recorded answer was given");
+
+    let dir = scratch.repo().join(".logos/records");
+    let records: Vec<(String, Vec<u8>)> = fs::read_dir(&dir)
+        .expect("the records directory lists")
+        .map(|entry| entry.expect("an entry"))
+        .map(|entry| {
+            (
+                entry.file_name().into_string().expect("a UTF-8 name"),
+                fs::read(entry.path()).expect("a record reads"),
+            )
+        })
+        .filter(|(name, _)| name.ends_with(".md") && name.len() == 67)
+        .collect();
+    assert_eq!(records.len(), 1, "the one decision was recorded");
+    let Read::Decision(recorded) =
+        read_named(&records[0].0, &records[0].1).expect("the record reads")
+    else {
+        panic!("the record is a decision");
+    };
+    let decision = recorded.decision();
+    assert_eq!(
+        Some(decision.what().as_str()),
+        decided.as_ref().and_then(Value::as_str)
+    );
+    assert!(matches!(decision.about(), About::Diff(_)));
+    assert_eq!(
+        decision.author(),
+        &Author::Agent {
+            model: None,
+            session: None
+        },
+        "a decision over MCP is an agent's, of no model or session the client said"
+    );
+}
+
+/// A request to `logos serve`.
+fn serve_request(id: u64, method: &str, params: &Value) -> Value {
+    json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params })
+}
+
+#[test]
+fn a_decision_naming_nothing_lands_on_what_changed_or_else_the_repository_and_says_so() {
+    let scratch = units();
+    let mut server = Server::start(&scratch, "serve");
+    let quiet = server.ask(&serve_request(
+        1,
+        "decide",
+        &json!({ "what": "Keep units small." }),
+    ));
+    assert_eq!(quiet["result"]["landed"], "repository", "{quiet}");
+    assert_eq!(quiet["result"]["parts"], json!([]));
+    assert!(
+        quiet["result"]["said"]
+            .as_str()
+            .expect("words")
+            .contains("whole repository")
+    );
+    scratch.write("src/lib.rs", LIB_AFTER.as_bytes());
+    let changed = server.ask(&serve_request(
+        2,
+        "decide",
+        &json!({ "what": "Percent rounds down." }),
+    ));
+    assert_eq!(changed["result"]["landed"], "changed", "{changed}");
+    assert_eq!(
+        changed["result"]["parts"],
+        json!([{ "part": "src/lib.rs", "held_by": "its surface" }])
+    );
+    assert!(
+        changed["result"]["said"]
+            .as_str()
+            .expect("words")
+            .contains("the part the working tree changed")
+    );
+    let named = server.ask(&serve_request(
+        3,
+        "decide",
+        &json!({ "what": "Minutes round down.", "about": "src/time.rs:7" }),
+    ));
+    assert_eq!(named["result"]["landed"], "named", "{named}");
+    assert_eq!(
+        named["result"]["parts"][0]["held_by"],
+        "its signature and body"
+    );
+}
+
+#[test]
+fn each_decision_is_quoted_with_who_recorded_it_when_and_the_commit_that_brought_it() {
+    let scratch = units();
+    let mut server = Server::start(&scratch, "serve");
+    let first = server.ask(&serve_request(
+        1,
+        "decide",
+        &json!({
+            "what": "Minutes round down.",
+            "why": "As kibibytes do.",
+            "turned_down": ["Round to nearest."],
+            "rule": "Every conversion rounds down.",
+            "about": "src/time.rs",
+            "by": { "kind": "person" }
+        }),
+    ));
+    assert_eq!(
+        first["result"]["by"],
+        json!({ "kind": "person" }),
+        "{first}"
+    );
+    scratch.commit_all();
+    let second = server.ask(&serve_request(
+        2,
+        "decide",
+        &json!({
+            "what": "Minutes stay u64.",
+            "about": "src/time.rs",
+            "by": { "kind": "agent", "model": "a-model", "session": "a-session" }
+        }),
+    ));
+    assert!(second.get("result").is_some(), "{second}");
+    let private = server.ask(&serve_request(
+        3,
+        "decide",
+        &json!({ "what": "Try hours later.", "about": "src/time.rs", "private": true }),
+    ));
+    assert_eq!(private["result"]["kept"]["place"], "private", "{private}");
+
+    let read = server.ask(&serve_request(4, "node", &json!({ "part": "src/time.rs" })));
+    let decisions = &read["result"]["decisions"];
+    assert_eq!(decisions["total"], 3, "{read}");
+    let shown = decisions["shown"].as_array().expect("a list");
+    let by_what = |what: &str| {
+        shown
+            .iter()
+            .find(|one| one["quoted"]["what"] == what)
+            .unwrap_or_else(|| panic!("`{what}` is listed: {read}"))
+    };
+    let committed = by_what("Minutes round down.");
+    assert_eq!(
+        committed["quoted"],
+        json!({
+            "what": "Minutes round down.",
+            "why": "As kibibytes do.",
+            "turned_down": ["Round to nearest."],
+            "rule": "Every conversion rounds down."
+        })
+    );
+    assert_eq!(committed["by"], json!({ "kind": "person" }));
+    assert_eq!(committed["introduced"]["said"], "added in that commit");
+    let head = Command::new("git")
+        .args(["rev-parse", "HEAD"])
+        .current_dir(scratch.repo())
+        .output()
+        .expect("git runs");
+    assert_eq!(
+        committed["introduced"]["commit"],
+        String::from_utf8_lossy(&head.stdout).trim()
+    );
+    assert_eq!(
+        committed["parts"][0],
+        json!({
+            "part": "src/time.rs",
+            "held_by": "its surface",
+            "stands": "as it was",
+            "unchanged": true
+        })
+    );
+    let uncommitted = by_what("Minutes stay u64.");
+    assert_eq!(
+        uncommitted["introduced"],
+        json!({ "said": "not committed yet" })
+    );
+    assert_eq!(
+        uncommitted["by"],
+        json!({ "kind": "agent", "model": "a-model", "session": "a-session" })
+    );
+    let kept_here = by_what("Try hours later.");
+    assert_eq!(kept_here["place"], "private");
+    assert_eq!(
+        kept_here["introduced"],
+        json!({ "said": "kept on this machine alone, never committed" })
+    );
+    for facet in ["work", "attention"] {
+        assert_eq!(
+            read["result"][facet]["read"], false,
+            "{facet} is unread, not zero"
+        );
+    }
+}
+
+#[test]
+fn an_answer_past_its_budget_is_cut_and_says_what_it_left_out() {
+    let scratch = units();
+    let many: String = (0..300)
+        .map(|n| format!("pub fn convert_{n:03}(value: u64) -> u64 {{ value + {n} }}\n"))
+        .collect();
+    scratch.write("src/many.rs", many.as_bytes());
+    scratch.commit_all();
+    let mut server = Server::start(&scratch, "serve");
+    let read = server.ask(&serve_request(
+        1,
+        "node",
+        &json!({ "part": "src/many.rs", "budget": 400 }),
+    ));
+    let result = &read["result"];
+    let children = result["code"]["children"].as_array().expect("a list");
+    let left = result["code"]["left_out"]["parts"]
+        .as_u64()
+        .expect("a count");
+    assert!(!children.is_empty(), "{read}");
+    assert_eq!(
+        usize::try_from(left).expect("a count") + children.len(),
+        300,
+        "what is listed and what is left out are every part"
+    );
+    assert_eq!(
+        children[0]["name"], "convert_000",
+        "a list is cut, never thinned"
+    );
+    let budget = &result["budget"];
+    assert_eq!(budget["tokens"], 400);
+    assert!(
+        budget["used"].as_u64() <= budget["tokens"].as_u64(),
+        "{budget}"
+    );
+    assert_eq!(
+        budget["counted_as"],
+        "a token for every 4 bytes of JSON, rounded up"
+    );
+
+    let level = server.ask(&serve_request(2, "graph", &json!({ "budget": 1 })));
+    assert_eq!(
+        level["result"]["budget"]["tokens"], 200,
+        "held to the least"
+    );
+}
+
+#[test]
+fn a_line_no_request_fits_in_is_refused_and_the_next_is_answered() {
+    let scratch = units();
+    let mut server = Server::start(&scratch, "mcp");
+    let mut long = br#"{"jsonrpc":"2.0","id":1,"method":"ping","params":{"pad":""#.to_vec();
+    long.extend(std::iter::repeat_n(b' ', 1 << 20));
+    long.extend_from_slice(br#""}}"#);
+    server.send(&long);
+    let refused = server.reply();
+    assert_eq!(refused["error"]["code"], -32_600, "{refused}");
+    server.send(b"this is not JSON");
+    let unread = server.reply();
+    assert_eq!(unread["error"]["code"], -32_700, "{unread}");
+    let pong = server.ask(&json!({ "jsonrpc": "2.0", "id": 2, "method": "ping" }));
+    assert_eq!(pong, json!({ "jsonrpc": "2.0", "id": 2, "result": {} }));
+    let wrong = server.ask(&json!({
+        "jsonrpc": "2.0",
+        "id": 3,
+        "method": "tools/call",
+        "params": { "name": "decide", "arguments": { "what": "x", "by": { "kind": "person" } } }
+    }));
+    assert_eq!(wrong["result"]["isError"], true, "{wrong}");
+}
+
+#[test]
+fn init_registers_the_server_for_both_harnesses_and_leaves_what_is_there_alone() {
+    let scratch = Scratch::new();
+    scratch.git(&["init", "-q"]);
+    scratch.write(
+        ".mcp.json",
+        b"{\n  \"zeta\": 1,\n  \"mcpServers\": {\n    \"other\": { \"command\": \"x\" }\n  }\n}\n",
+    );
+    scratch.write(".codex/config.toml", b"model = \"m\"\n");
+    scratch.write("AGENTS.md", b"# Agents\n\nBe brief.");
+    let said = answer(&scratch, &["init"]);
+    assert!(
+        said.contains(".mcp.json now registers logos for Claude Code"),
+        "{said}"
+    );
+    assert!(
+        said.contains(".codex/config.toml now registers logos for Codex"),
+        "{said}"
+    );
+    assert!(said.contains("AGENTS.md now asks"), "{said}");
+
+    let mcp: Value =
+        serde_json::from_slice(&fs::read(scratch.repo().join(".mcp.json")).expect("read"))
+            .expect("still JSON");
+    let keys: Vec<&String> = mcp.as_object().expect("an object").keys().collect();
+    assert_eq!(keys, ["zeta", "mcpServers"], "the operator's order is kept");
+    assert_eq!(
+        mcp["mcpServers"],
+        json!({
+            "other": { "command": "x" },
+            "logos": { "command": "logos", "args": ["mcp"] }
+        })
+    );
+    assert_eq!(
+        fs::read_to_string(scratch.repo().join(".codex/config.toml")).expect("read"),
+        "model = \"m\"\n\n[mcp_servers.logos]\ncommand = \"logos\"\nargs = [\"mcp\"]\n"
+    );
+    let agents = fs::read_to_string(scratch.repo().join("AGENTS.md")).expect("read");
+    assert!(agents.starts_with("# Agents\n\nBe brief.\n\n## Decisions recorded with Logos\n"));
+    assert!(agents.contains("call `decide`"));
+
+    let again = answer(&scratch, &["init"]);
+    assert!(
+        again.contains(".mcp.json already registers logos"),
+        "{again}"
+    );
+    assert!(
+        again.contains(".codex/config.toml already names a server `logos`"),
+        "{again}"
+    );
+    assert!(again.contains("AGENTS.md already asks"), "{again}");
+    assert_eq!(
+        fs::read_to_string(scratch.repo().join("AGENTS.md")).expect("read"),
+        agents,
+        "nothing is added twice"
+    );
+}
+
+#[test]
+fn init_leaves_a_server_of_its_name_and_a_file_it_cannot_add_to_as_they_are() {
+    let scratch = Scratch::new();
+    scratch.git(&["init", "-q"]);
+    let mcp = "{\"mcpServers\":{\"logos\":{\"command\":\"/opt/logos\",\"args\":[\"mcp\"]}}}\n";
+    let codex = "mcp_servers = { other = { command = \"y\" } }\n";
+    scratch.write(".mcp.json", mcp.as_bytes());
+    scratch.write(".codex/config.toml", codex.as_bytes());
+    let said = answer(&scratch, &["init"]);
+    assert!(
+        said.contains(".mcp.json names a server `logos` of its own, left as it is"),
+        "{said}"
+    );
+    assert!(said.contains("so logos was not added to it"), "{said}");
+    assert_eq!(
+        fs::read_to_string(scratch.repo().join(".mcp.json")).expect("read"),
+        mcp
+    );
+    assert_eq!(
+        fs::read_to_string(scratch.repo().join(".codex/config.toml")).expect("read"),
+        codex
+    );
+}
+
+#[test]
+fn init_for_the_user_registers_through_each_cli_and_writes_no_file_of_theirs() {
+    let scratch = Scratch::new();
+    scratch.git(&["init", "-q"]);
+    let bin = scratch.cache("bin");
+    fs::create_dir_all(&bin).expect("a directory is made");
+    let log = scratch.cache("ran");
+    for cli in ["claude", "codex"] {
+        let at = bin.join(cli);
+        fs::write(
+            &at,
+            format!("#!/bin/sh\necho \"{cli} $*\" >> '{}'\n", log.display()),
+        )
+        .expect("a stand-in is written");
+        fs::set_permissions(&at, fs::Permissions::from_mode(0o755)).expect("made executable");
+    }
+    let path = format!("{}:/usr/bin:/bin", bin.display());
+    let output = logos(&scratch, &["init", "--user"])
+        .env("PATH", path)
+        .output()
+        .expect("logos runs");
+    let said = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "{said}");
+    assert!(
+        said.contains("claude: registered logos at user scope"),
+        "{said}"
+    );
+    assert!(
+        said.contains("codex: registered logos at user scope"),
+        "{said}"
+    );
+    assert_eq!(
+        fs::read_to_string(&log).expect("the stand-ins ran"),
+        "claude mcp add -s user logos -- logos mcp\ncodex mcp add logos -- logos mcp\n"
+    );
+    assert!(!scratch.repo().join(".mcp.json").exists());
+    assert!(!scratch.repo().join("AGENTS.md").exists());
+}

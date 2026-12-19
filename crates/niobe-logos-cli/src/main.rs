@@ -7,7 +7,10 @@
 //! shows the links between the parts at one level of it, and records the
 //! decisions made about them on the parts they are about.
 
+mod answering;
 mod deciding;
+mod registering;
+mod serving;
 
 use std::ffi::OsString;
 use std::fmt;
@@ -76,8 +79,19 @@ commands:
   decisions [<part>]
              the decisions on <part>, the repository's root where none is
              given, and on everything under it, counted by the parts under it
-  init       lay out .logos/records/, and say whether a remote is on a host
-             that serves public repositories, where the records may be public
+  init [--user]
+             lay out .logos/records/, say whether a remote is on a host that
+             serves public repositories, where the records may be public, and
+             register `logos mcp` for the repository: in .mcp.json for Claude
+             Code, in .codex/config.toml for Codex, and the request to record
+             decisions in AGENTS.md, since Codex shows the model no server's
+             instructions. With --user it is registered for the user instead,
+             through `claude mcp add -s user` and `codex mcp add`
+  mcp        serve the Model Context Protocol on standard input and output, for
+             an agent's harness to start: the tools decide, node and graph
+  serve      the same answers as JSON-RPC 2.0 lines on standard input and
+             output, for a program driving an agent; its decide also takes who
+             decided (schema/serve.schema.json)
   --version  print the version
   --help     print this
 
@@ -106,8 +120,16 @@ enum Request {
     Decide(Box<deciding::Decide>),
     /// The decisions on a part and under it, the root where none is given.
     Decisions(Option<OsString>),
-    /// The shared records laid out.
-    Init,
+    /// The shared records laid out and the MCP server registered: with the
+    /// user's harnesses where `user`, else in the repository's files.
+    Init {
+        user: bool,
+    },
+    /// The Model Context Protocol served on standard input and output.
+    Mcp,
+    /// The same answers served as JSON-RPC lines, for a program driving an
+    /// agent.
+    Serve,
     /// `decide` with no decision given.
     NoDecision,
     /// No argument at all.
@@ -139,10 +161,17 @@ fn request(mut args: impl Iterator<Item = OsString>) -> Request {
         (Some("status"), None) => Request::Status,
         (Some("links"), path) => Request::Links(path),
         (Some("decisions"), path) => Request::Decisions(path),
-        (Some("init"), None) => Request::Init,
-        (Some("--version" | "-V" | "--help" | "-h" | "index" | "status" | "init"), Some(extra)) => {
-            Request::Unknown(extra)
-        }
+        (Some("init"), None) => Request::Init { user: false },
+        (Some("init"), Some(flag)) if flag == "--user" => Request::Init { user: true },
+        (Some("mcp"), None) => Request::Mcp,
+        (Some("serve"), None) => Request::Serve,
+        (
+            Some(
+                "--version" | "-V" | "--help" | "-h" | "index" | "status" | "init" | "mcp"
+                | "serve",
+            ),
+            Some(extra),
+        ) => Request::Unknown(extra),
         _ => Request::Unknown(first),
     }
 }
@@ -159,7 +188,12 @@ fn main() -> ExitCode {
         Request::Links(path) => answered(run_links(path.as_deref())),
         Request::Decide(asked) => answered(deciding::run_decide(&asked)),
         Request::Decisions(part) => answered(deciding::run_decisions(part.as_deref())),
-        Request::Init => answered(deciding::run_init()),
+        Request::Init { user } => answered(deciding::run_init(match user {
+            true => registering::Scope::User,
+            false => registering::Scope::Project,
+        })),
+        Request::Mcp => answered(serving::run_mcp()),
+        Request::Serve => answered(serving::run_serve()),
         Request::NoDecision => (
             writeln!(
                 io::stderr().lock(),
@@ -563,7 +597,14 @@ mod tests {
             asked(&["links", "src", "more"]),
             Request::Unknown(OsString::from("more"))
         );
-        assert_eq!(asked(&["init"]), Request::Init);
+        assert_eq!(asked(&["init"]), Request::Init { user: false });
+        assert_eq!(asked(&["init", "--user"]), Request::Init { user: true });
+        assert_eq!(asked(&["mcp"]), Request::Mcp);
+        assert_eq!(asked(&["serve"]), Request::Serve);
+        assert_eq!(
+            asked(&["mcp", "--stdio"]),
+            Request::Unknown(OsString::from("--stdio"))
+        );
         assert_eq!(
             asked(&["init", "now"]),
             Request::Unknown(OsString::from("now"))
