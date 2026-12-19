@@ -1,0 +1,398 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) Viacheslav Shynkarenko
+
+//! The index on a real SQLite file: what is saved reads back, a reopened
+//! index is the one closed, a file that is no index is set aside, and two
+//! writers, or one killed mid-write, leave a whole index.
+
+#![allow(
+    clippy::expect_used,
+    reason = "test helpers: a failed expectation is the test failing"
+)]
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
+use niobe_logos_core::{CommitId, RepoPath, Sha256};
+use niobe_logos_index::{Index, Indexed, Skipped, Snapshot, Stat, Store};
+
+/// A directory of its own under the system's temporary directory, taken
+/// away when the test ends.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new() -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let at = std::env::temp_dir().join(format!(
+            "logos-index-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir_all(&at).expect("a scratch directory is made");
+        Self(at)
+    }
+
+    fn cache(&self) -> PathBuf {
+        self.0.join("cache")
+    }
+
+    fn open(&self) -> Index {
+        Index::open(&self.cache()).expect("the index opens")
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn hash(text: &str) -> Sha256 {
+    Sha256::of(text.as_bytes())
+}
+
+fn store(text: &str) -> Store {
+    Store {
+        content: hash(text),
+        parser: "rust/1".to_owned(),
+        facts: format!("facts of {text}").into_bytes(),
+    }
+}
+
+fn indexed(path: &str, text: &str) -> Indexed {
+    Indexed {
+        path: RepoPath::new(path).expect("a path"),
+        content: hash(text),
+        parser: "rust/1".to_owned(),
+        stat: Stat {
+            size: text.len() as u64,
+            modified: 1_700_000_000_000_000_000,
+            changed: 1_700_000_000_000_000_001,
+            inode: u64::MAX - 1,
+        },
+        overlaid: path.ends_with("b.rs"),
+    }
+}
+
+fn snapshot(files: &[(&str, &str)]) -> Snapshot {
+    Snapshot {
+        head: Some(CommitId::new(&"a".repeat(64)).expect("a commit")),
+        taken: 1_700_000_000_500_000_000,
+        listed: files.len() + 3,
+        files: files
+            .iter()
+            .map(|(path, text)| indexed(path, text))
+            .collect(),
+        skipped: vec![Skipped {
+            path: RepoPath::new("big.rs").expect("a path"),
+            why: "past the size read".to_owned(),
+        }],
+    }
+}
+
+fn stores(files: &[(&str, &str)]) -> Vec<Store> {
+    files.iter().map(|(_, text)| store(text)).collect()
+}
+
+const ROOT: &str = "/work/repository";
+
+#[test]
+fn a_store_saved_is_found_by_its_content_and_parser_and_no_other() {
+    let scratch = Scratch::new();
+    let mut index = scratch.open();
+    let files = [("a.rs", "fn a() {}")];
+
+    index
+        .save(Path::new(ROOT), &snapshot(&files), &stores(&files))
+        .expect("the index saves");
+
+    assert_eq!(
+        index
+            .stored(&hash("fn a() {}"), "rust/1")
+            .expect("the index reads"),
+        Some(b"facts of fn a() {}".to_vec())
+    );
+    assert_eq!(
+        index.stored(&hash("fn a() {}"), "rust/2").expect("reads"),
+        None
+    );
+    assert_eq!(index.stored(&hash("other"), "rust/1").expect("reads"), None);
+}
+
+#[test]
+fn a_snapshot_reads_back_as_saved_its_files_in_path_order() {
+    let scratch = Scratch::new();
+    let mut index = scratch.open();
+    let files = [("src/b.rs", "fn b() {}"), ("a.rs", "fn a() {}")];
+    let saved = snapshot(&files);
+
+    index
+        .save(Path::new(ROOT), &saved, &stores(&files))
+        .expect("the index saves");
+
+    let mut expected = saved;
+    expected.files.sort_by(|a, b| a.path.cmp(&b.path));
+    assert_eq!(
+        index.snapshot(Path::new(ROOT)).expect("the index reads"),
+        Some(expected)
+    );
+    assert_eq!(
+        index.snapshot(Path::new("/elsewhere")).expect("reads"),
+        None
+    );
+}
+
+#[test]
+fn a_later_snapshot_replaces_the_earlier_whole() {
+    let scratch = Scratch::new();
+    let mut index = scratch.open();
+    let first = [("a.rs", "fn a() {}"), ("gone.rs", "fn gone() {}")];
+    let second = [("a.rs", "fn a() { 2 }")];
+    index
+        .save(Path::new(ROOT), &snapshot(&first), &stores(&first))
+        .expect("saves");
+
+    let mut later = snapshot(&second);
+    later.head = None;
+    later.skipped.clear();
+    index
+        .save(Path::new(ROOT), &later, &stores(&second))
+        .expect("saves");
+
+    assert_eq!(index.snapshot(Path::new(ROOT)).expect("reads"), Some(later));
+    assert!(
+        index
+            .stored(&hash("fn gone() {}"), "rust/1")
+            .expect("reads")
+            .is_some(),
+        "a store outlives the snapshot that named it, for the next branch that holds it"
+    );
+}
+
+#[test]
+fn two_repositories_keep_their_own_snapshots_and_share_the_stores() {
+    let scratch = Scratch::new();
+    let mut index = scratch.open();
+    let files = [("a.rs", "fn a() {}")];
+    index
+        .save(Path::new(ROOT), &snapshot(&files), &stores(&files))
+        .expect("saves");
+
+    index
+        .save(Path::new("/work/worktree"), &snapshot(&files), &[])
+        .expect("a snapshot whose stores are already kept saves without them");
+
+    assert_eq!(
+        index.snapshot(Path::new("/work/worktree")).expect("reads"),
+        index.snapshot(Path::new(ROOT)).expect("reads")
+    );
+}
+
+#[test]
+fn a_snapshot_naming_a_store_nobody_kept_is_refused_and_nothing_is_saved() {
+    let scratch = Scratch::new();
+    let mut index = scratch.open();
+    let files = [("a.rs", "fn a() {}"), ("b.rs", "fn b() {}")];
+
+    let error = index
+        .save(Path::new(ROOT), &snapshot(&files), &[store("fn a() {}")])
+        .expect_err("b.rs's store is kept nowhere");
+
+    assert!(error.to_string().contains("b.rs"), "{error}");
+    assert_eq!(index.snapshot(Path::new(ROOT)).expect("reads"), None);
+    assert_eq!(
+        index.stored(&hash("fn a() {}"), "rust/1").expect("reads"),
+        None
+    );
+}
+
+#[test]
+fn an_index_reopened_is_the_one_closed() {
+    let scratch = Scratch::new();
+    let files = [("a.rs", "fn a() {}")];
+    {
+        let mut index = scratch.open();
+        index
+            .save(Path::new(ROOT), &snapshot(&files), &stores(&files))
+            .expect("saves");
+    }
+
+    let index = scratch.open();
+
+    assert_eq!(
+        index.snapshot(Path::new(ROOT)).expect("reads"),
+        Some(snapshot(&files))
+    );
+}
+
+#[test]
+fn a_file_that_is_no_index_is_replaced_by_an_empty_one() {
+    let scratch = Scratch::new();
+    fs::create_dir_all(scratch.cache()).expect("the cache directory is made");
+    fs::write(
+        scratch.cache().join("index.sqlite"),
+        b"not a database at all, just text\n",
+    )
+    .expect("written");
+
+    let index = scratch.open();
+
+    assert_eq!(index.snapshot(Path::new(ROOT)).expect("reads"), None);
+}
+
+#[test]
+fn an_index_laid_out_by_another_version_is_emptied() {
+    let scratch = Scratch::new();
+    let files = [("a.rs", "fn a() {}")];
+    let mut index = scratch.open();
+    index
+        .save(Path::new(ROOT), &snapshot(&files), &stores(&files))
+        .expect("saves");
+    drop(index);
+    rusqlite::Connection::open(scratch.cache().join("index.sqlite"))
+        .expect("the file opens")
+        .pragma_update(None, "user_version", 99)
+        .expect("the version is set");
+
+    let index = scratch.open();
+
+    assert_eq!(index.snapshot(Path::new(ROOT)).expect("reads"), None);
+    assert_eq!(
+        index.stored(&hash("fn a() {}"), "rust/1").expect("reads"),
+        None
+    );
+}
+
+#[test]
+fn the_index_keeps_to_the_directory_it_is_given_and_its_owner() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = Scratch::new();
+    let mut index = scratch.open();
+    let files = [("a.rs", "fn a() {}")];
+    index
+        .save(Path::new(ROOT), &snapshot(&files), &stores(&files))
+        .expect("saves");
+
+    let mode = fs::metadata(scratch.cache())
+        .expect("made")
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o700);
+    let outside: Vec<_> = fs::read_dir(&scratch.0)
+        .expect("lists")
+        .map(|entry| entry.expect("an entry").file_name())
+        .collect();
+    assert_eq!(outside, ["cache"]);
+    assert_eq!(index.path(), scratch.cache().join("index.sqlite"));
+}
+
+/// The two snapshots a writer saves in turn, large enough that a kill
+/// lands in the middle of saving one.
+fn turns() -> [Vec<(String, String)>; 2] {
+    [0, 1].map(|turn| {
+        (0..3000)
+            .map(|n| (format!("src/m{n}.rs"), format!("fn f{n}() {{ {turn} }}")))
+            .collect()
+    })
+}
+
+fn borrowed(files: &[(String, String)]) -> Vec<(&str, &str)> {
+    files
+        .iter()
+        .map(|(p, t)| (p.as_str(), t.as_str()))
+        .collect()
+}
+
+/// Not a test of its own: the writer the tests below start in a process of
+/// its own, saving `LOGOS_INDEX_SAVES` snapshots, or forever.
+#[test]
+fn writer_started_by_another_test() {
+    let Some(cache) = std::env::var_os("LOGOS_INDEX_WRITER") else {
+        return;
+    };
+    let saves: usize = std::env::var("LOGOS_INDEX_SAVES")
+        .ok()
+        .and_then(|saves| saves.parse().ok())
+        .unwrap_or(usize::MAX);
+    let mut index = Index::open(Path::new(&cache)).expect("the index opens");
+    let turns = turns();
+    for n in 0..saves {
+        let files = borrowed(&turns[n % 2]);
+        index
+            .save(Path::new(ROOT), &snapshot(&files), &stores(&files))
+            .expect("the index saves");
+    }
+}
+
+fn writer(cache: &Path, saves: Option<usize>) -> std::process::Child {
+    let mut command = Command::new(std::env::current_exe().expect("the test binary is known"));
+    command
+        .args(["--exact", "writer_started_by_another_test", "--nocapture"])
+        .env("LOGOS_INDEX_WRITER", cache)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    if let Some(saves) = saves {
+        command.env("LOGOS_INDEX_SAVES", saves.to_string());
+    }
+    command.spawn().expect("the writer starts")
+}
+
+/// Whether the index holds nothing, or one of the writer's snapshots whole.
+fn whole(index: &Index) -> bool {
+    let read = index.snapshot(Path::new(ROOT)).expect("the index reads");
+    let turns = turns();
+    read.is_none_or(|read| {
+        turns.iter().any(|files| {
+            read == snapshot(&borrowed(files)) || {
+                let mut sorted = snapshot(&borrowed(files));
+                sorted.files.sort_by(|a, b| a.path.cmp(&b.path));
+                read == sorted
+            }
+        })
+    })
+}
+
+#[test]
+fn two_processes_saving_at_once_both_end_with_a_whole_index() {
+    let scratch = Scratch::new();
+    drop(scratch.open());
+
+    let first = writer(&scratch.cache(), Some(3));
+    let second = writer(&scratch.cache(), Some(4));
+    let ended = [first, second].map(|child| child.wait_with_output().expect("waited"));
+
+    assert!(
+        ended.iter().all(|output| output.status.success()),
+        "{ended:?}"
+    );
+    let index = scratch.open();
+    assert!(
+        index.whole_on_disk().expect("checked"),
+        "SQLite finds the file whole"
+    );
+    assert!(whole(&index));
+    assert!(index.snapshot(Path::new(ROOT)).expect("reads").is_some());
+}
+
+#[test]
+fn a_writer_killed_mid_save_leaves_the_old_snapshot_or_the_new() {
+    let scratch = Scratch::new();
+    drop(scratch.open());
+
+    for (round, wait) in [37, 120, 75, 250, 15, 180, 95, 300, 55, 140]
+        .into_iter()
+        .enumerate()
+    {
+        let mut child = writer(&scratch.cache(), None);
+        std::thread::sleep(Duration::from_millis(wait));
+        child.kill().expect("the writer is killed");
+        child.wait().expect("the writer is reaped");
+
+        let index = scratch.open();
+        assert!(index.whole_on_disk().expect("checked"), "round {round}");
+        assert!(whole(&index), "round {round}");
+    }
+}

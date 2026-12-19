@@ -835,6 +835,7 @@ serde = { version = "0.4.0", features = ["derive"] }
                 "crates/niobe-logos-cli",
                 "crates/niobe-logos-syntax",
                 "crates/niobe-logos-repo",
+                "crates/niobe-logos-index",
                 "xtask",
             ]
         );
@@ -844,7 +845,7 @@ serde = { version = "0.4.0", features = ["derive"] }
     fn the_workspace_manifest_agrees_with_itself() {
         let manifest = include_str!("../../Cargo.toml");
         let version = current_version(manifest).expect("the workspace manifest agrees with itself");
-        assert_eq!(version_sites(manifest).map(|s| s.len()), Ok(4));
+        assert_eq!(version_sites(manifest).map(|s| s.len()), Ok(5));
         assert!(version.to_string().starts_with("0."));
     }
 }

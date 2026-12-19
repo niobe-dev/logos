@@ -202,6 +202,23 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   scratch repository with the real `git`, and runs stand-ins that fail, write names no path can
   be, flood their output, hang, or end leaving a child holding their output open — that child
   checked to be ended — and holds asking what changed to leaving `.git` byte for byte as it was.
+- **`crates/niobe-logos-index/`** — the index, a cache (§2.7): one SQLite file, `index.sqlite`, in
+  a directory the caller names — the user's cache directory, made for its owner alone, never the
+  repository — shared by every repository indexed, so two worktrees read each file once. Depends
+  on `niobe-logos-core` only, and on rusqlite over the SQLite it bundles, so the index behaves the
+  same on every machine. `lib.rs` is `Index`: a `Store` of what a file was read into, kept by the
+  SHA-256 of its bytes and the parser version that read it, in the reader's own form, which the
+  crate does not read, and outliving every snapshot that names it, so a branch switched back to
+  reads nothing again; and each repository's `Snapshot`, keyed by its root — the commit checked
+  out, when its files were looked at, how many git listed, each file read with its content, what
+  it looked like on disk and whether it lies over the commit, and each file skipped and why —
+  replaced whole in one transaction, so a writer killed on the way or another saving at once
+  leaves the old snapshot or the new, and refused where it names a file whose store is kept
+  nowhere. A file there that is no SQLite database, or an index of another layout, is emptied
+  and laid out again. `tests/index.rs` runs it on a real file: a store and a snapshot read back,
+  a reopened index, a file that is no index and one of another version, two processes saving at
+  once and a writer killed ten times mid-save, each leaving a whole index SQLite checks, and
+  nothing written beside the directory it is given.
 - **`crates/niobe-logos-cli/`** — the `logos` binary. `main.rs` reads what a run was asked for off
   its first argument: `--version`, `--help`, and a refusal of everything else, an unknown argument
   shown through `printable.rs`, since a terminal acts on what it is sent. `tests/cli.rs` runs the binary.

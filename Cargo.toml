@@ -8,6 +8,7 @@ members = [
     "crates/niobe-logos-cli",
     "crates/niobe-logos-syntax",
     "crates/niobe-logos-repo",
+    "crates/niobe-logos-index",
     "xtask",
 ]
 
@@ -23,12 +24,16 @@ authors = ["Viacheslav Shynkarenko"]
 niobe-logos-core = { path = "crates/niobe-logos-core", version = "0.1.0" }
 niobe-logos-syntax = { path = "crates/niobe-logos-syntax", version = "0.1.0" }
 niobe-logos-repo = { path = "crates/niobe-logos-repo", version = "0.1.0" }
+niobe-logos-index = { path = "crates/niobe-logos-index", version = "0.1.0" }
 tree-sitter = "0.27"
 # `fs` for `openat` and `fstatat` with no link followed, which std lacks;
 # `process` to end the process group git is started in. Its `net` feature
 # stays off, and `cargo xtask layering` refuses it.
 rustix = { version = "1.1", default-features = false, features = ["fs", "process", "std"] }
 tree-sitter-rust = "0.24"
+# SQLite built from the source rusqlite bundles, so the index behaves the same
+# on every machine rather than on whatever libsqlite3 the system carries.
+rusqlite = { version = "0.40", default-features = false, features = ["bundled"] }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

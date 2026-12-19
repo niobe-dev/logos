@@ -1,0 +1,549 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) Viacheslav Shynkarenko
+
+//! The index: a cache of what each file of a repository was read into, by
+//! the file's content, and of each repository's files as last indexed.
+//!
+//! One SQLite file in a directory the caller names — the user's cache
+//! directory, never the repository — shared by every repository indexed, so
+//! that two worktrees of one repository read each file once. A store is
+//! keyed by the SHA-256 of the file's bytes and the version of the reader
+//! that read it, and holds what the reader made in the reader's own form,
+//! which this crate does not read. Removing the file loses nothing that
+//! reading the repository again does not give back.
+
+use std::fmt;
+use std::fs::{self, DirBuilder};
+use std::os::unix::fs::DirBuilderExt;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use niobe_logos_core::{CommitId, RepoPath, Sha256};
+use rusqlite::{Connection, ErrorCode, OptionalExtension, TransactionBehavior, params};
+
+/// What a file was read into, kept by the file's content and the parser
+/// version that read it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Store {
+    /// The SHA-256 of the file's bytes.
+    pub content: Sha256,
+    /// The version of the reader that read it.
+    pub parser: String,
+    /// What it was read into, in the reader's own stored form.
+    pub facts: Vec<u8>,
+}
+
+/// What a file looked like on disk when it was read, so that a file
+/// unchanged since is not read again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Stat {
+    /// Its length in bytes.
+    pub size: u64,
+    /// When its content last changed, in nanoseconds since the epoch.
+    pub modified: i64,
+    /// When its inode last changed, in nanoseconds since the epoch.
+    pub changed: i64,
+    /// Its inode number.
+    pub inode: u64,
+}
+
+/// A file of a repository as last indexed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Indexed {
+    /// Where it is.
+    pub path: RepoPath,
+    /// The SHA-256 of its bytes, by which its [`Store`] is kept.
+    pub content: Sha256,
+    /// The version of the reader that read it.
+    pub parser: String,
+    /// What it looked like on disk when read.
+    pub stat: Stat,
+    /// Whether its content differs from the commit checked out.
+    pub overlaid: bool,
+}
+
+/// A file of a repository that was not read, and why.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Skipped {
+    /// Where it is.
+    pub path: RepoPath,
+    /// Why it was not read, as the reader said.
+    pub why: String,
+}
+
+/// A repository's files as last indexed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Snapshot {
+    /// The commit checked out, or `None` before the first.
+    pub head: Option<CommitId>,
+    /// When the files were looked at, in nanoseconds since the epoch.
+    pub taken: i64,
+    /// How many files git listed, those no reader reads among them.
+    pub listed: usize,
+    /// The files read, in path order once read back.
+    pub files: Vec<Indexed>,
+    /// The files a reader was handed and did not read.
+    pub skipped: Vec<Skipped>,
+}
+
+/// The file the index is kept in, in the directory it is opened in.
+pub const FILE: &str = "index.sqlite";
+
+/// The version of the tables below. An index of another version is
+/// emptied and laid out again, since it is a cache.
+const SCHEMA: i64 = 1;
+
+/// How long a writer waits for another to finish before giving up.
+const BUSY: Duration = Duration::from_secs(30);
+
+const TABLES: &str = "
+    CREATE TABLE IF NOT EXISTS stores (
+        content BLOB NOT NULL,
+        parser TEXT NOT NULL,
+        facts BLOB NOT NULL,
+        PRIMARY KEY (content, parser)
+    ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS repositories (
+        id INTEGER PRIMARY KEY,
+        root BLOB NOT NULL UNIQUE,
+        head TEXT,
+        taken INTEGER NOT NULL,
+        listed INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS files (
+        repository INTEGER NOT NULL REFERENCES repositories (id) ON DELETE CASCADE,
+        path TEXT NOT NULL,
+        content BLOB NOT NULL,
+        parser TEXT NOT NULL,
+        size INTEGER NOT NULL,
+        modified INTEGER NOT NULL,
+        changed INTEGER NOT NULL,
+        inode INTEGER NOT NULL,
+        overlaid INTEGER NOT NULL,
+        PRIMARY KEY (repository, path)
+    ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS skipped (
+        repository INTEGER NOT NULL REFERENCES repositories (id) ON DELETE CASCADE,
+        path TEXT NOT NULL,
+        why TEXT NOT NULL,
+        PRIMARY KEY (repository, path)
+    ) WITHOUT ROWID;
+";
+
+const DROP: &str = "
+    DROP TABLE IF EXISTS skipped;
+    DROP TABLE IF EXISTS files;
+    DROP TABLE IF EXISTS repositories;
+    DROP TABLE IF EXISTS stores;
+";
+
+/// The index, open: a SQLite file of what each file was read into, by its
+/// content and the parser version that read it, and of each repository's
+/// files as last indexed.
+///
+/// It is a cache: removing it loses nothing but the time to read the
+/// files again. A store is kept whatever snapshot names it, so a branch
+/// switched back to reads nothing it has read before.
+#[derive(Debug)]
+pub struct Index {
+    path: PathBuf,
+    connection: Connection,
+}
+
+impl Index {
+    /// Opens the index in `dir`, made for its owner alone where it is not
+    /// there. A file there that is no SQLite database is removed and an
+    /// empty index laid out, and so is an index of another layout.
+    pub fn open(dir: &Path) -> Result<Self, IndexError> {
+        let path = dir.join(FILE);
+        let failed = |why: &dyn fmt::Display| IndexError::Open {
+            path: path.clone(),
+            why: why.to_string(),
+        };
+        DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(dir)
+            .map_err(|error| failed(&error))?;
+        match Self::connect(&path) {
+            Err(Failed::NotAnIndex) => {
+                for suffix in ["", "-wal", "-shm"] {
+                    let mut aside = path.clone().into_os_string();
+                    aside.push(suffix);
+                    let _ = fs::remove_file(aside);
+                }
+                Self::connect(&path).map_err(|failure| failed(&failure))
+            }
+            connected => connected.map_err(|failure| failed(&failure)),
+        }
+    }
+
+    fn connect(path: &Path) -> Result<Self, Failed> {
+        let connection = Connection::open(path)?;
+        connection.busy_timeout(BUSY)?;
+        connection.pragma_update(None, "journal_mode", "wal")?;
+        connection.pragma_update(None, "synchronous", "normal")?;
+        connection.pragma_update(None, "foreign_keys", true)?;
+        let mut index = Self {
+            path: path.to_path_buf(),
+            connection,
+        };
+        index.lay_out()?;
+        Ok(index)
+    }
+
+    /// Lays the tables out where they are not, emptying an index of another
+    /// layout, inside one transaction so two processes opening at once lay
+    /// it out once.
+    fn lay_out(&mut self) -> Result<(), Failed> {
+        let transaction = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let version: i64 =
+            transaction.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        if version != SCHEMA {
+            transaction.execute_batch(DROP)?;
+            transaction.pragma_update(None, "user_version", SCHEMA)?;
+        }
+        transaction.execute_batch(TABLES)?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// Where the index's file is.
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// What `content` was read into by `parser`, where it is kept.
+    pub fn stored(&self, content: &Sha256, parser: &str) -> Result<Option<Vec<u8>>, IndexError> {
+        self.connection
+            .query_row(
+                "SELECT facts FROM stores WHERE content = ?1 AND parser = ?2",
+                params![content.bytes().as_slice(), parser],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|error| self.failed("read a store", &error))
+    }
+
+    /// The repository at `root` as last indexed, its files in path order.
+    pub fn snapshot(&self, root: &Path) -> Result<Option<Snapshot>, IndexError> {
+        let key = root.as_os_str().as_encoded_bytes();
+        let found: Option<(i64, Option<String>, i64, i64)> = self
+            .connection
+            .query_row(
+                "SELECT id, head, taken, listed FROM repositories WHERE root = ?1",
+                params![key],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .optional()
+            .map_err(|error| self.failed("read a repository", &error))?;
+        let Some((id, head, taken, listed)) = found else {
+            return Ok(None);
+        };
+        let head = head
+            .map(|head| CommitId::new(&head).map_err(|_| self.corrupt("a commit's name")))
+            .transpose()?;
+        Ok(Some(Snapshot {
+            head,
+            taken,
+            listed: usize::try_from(listed).map_err(|_| self.corrupt("a count"))?,
+            files: self.files(id)?,
+            skipped: self.skipped(id)?,
+        }))
+    }
+
+    fn files(&self, id: i64) -> Result<Vec<Indexed>, IndexError> {
+        let read = |what: &dyn fmt::Display| self.failed("read the files", what);
+        let mut statement = self
+            .connection
+            .prepare(
+                "SELECT path, content, parser, size, modified, changed, inode, overlaid
+                 FROM files WHERE repository = ?1 ORDER BY path",
+            )
+            .map_err(|error| read(&error))?;
+        let rows = statement
+            .query_map(params![id], |row| {
+                Ok(Row {
+                    path: row.get(0)?,
+                    content: row.get(1)?,
+                    parser: row.get(2)?,
+                    size: row.get(3)?,
+                    modified: row.get(4)?,
+                    changed: row.get(5)?,
+                    inode: row.get(6)?,
+                    overlaid: row.get(7)?,
+                })
+            })
+            .map_err(|error| read(&error))?;
+        let mut files = Vec::new();
+        for row in rows {
+            let row = row.map_err(|error| read(&error))?;
+            files.push(self.indexed(row)?);
+        }
+        Ok(files)
+    }
+
+    fn indexed(&self, row: Row) -> Result<Indexed, IndexError> {
+        Ok(Indexed {
+            path: RepoPath::new(&row.path).map_err(|_| self.corrupt("a path"))?,
+            content: sha256(&row.content).ok_or_else(|| self.corrupt("a content hash"))?,
+            parser: row.parser,
+            stat: Stat {
+                size: u64::from_ne_bytes(row.size.to_ne_bytes()),
+                modified: row.modified,
+                changed: row.changed,
+                inode: u64::from_ne_bytes(row.inode.to_ne_bytes()),
+            },
+            overlaid: row.overlaid,
+        })
+    }
+
+    fn skipped(&self, id: i64) -> Result<Vec<Skipped>, IndexError> {
+        let read = |what: &dyn fmt::Display| self.failed("read the files skipped", what);
+        let mut statement = self
+            .connection
+            .prepare("SELECT path, why FROM skipped WHERE repository = ?1 ORDER BY path")
+            .map_err(|error| read(&error))?;
+        let rows = statement
+            .query_map(params![id], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
+            .map_err(|error| read(&error))?;
+        let mut skipped = Vec::new();
+        for row in rows {
+            let (path, why) = row.map_err(|error| read(&error))?;
+            skipped.push(Skipped {
+                path: RepoPath::new(&path).map_err(|_| self.corrupt("a path"))?,
+                why,
+            });
+        }
+        Ok(skipped)
+    }
+
+    /// Keeps `stores` and replaces the repository at `root`'s snapshot with
+    /// `snapshot`, in one transaction: a process killed on the way, or
+    /// another saving at once, leaves the old snapshot or the new, never a
+    /// part of either. A snapshot naming a file whose store is neither kept
+    /// nor among `stores` is refused, and nothing is saved.
+    pub fn save(
+        &mut self,
+        root: &Path,
+        snapshot: &Snapshot,
+        stores: &[Store],
+    ) -> Result<(), IndexError> {
+        let path = self.path.clone();
+        let failed = |what: &dyn fmt::Display| IndexError::Sqlite {
+            path: path.clone(),
+            doing: "save",
+            why: what.to_string(),
+        };
+        let transaction = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|error| failed(&error))?;
+        write(&transaction, root, snapshot, stores).map_err(|failure| match failure {
+            Written::Unstored(path) => IndexError::Unstored { path },
+            Written::Sqlite(error) => failed(&error),
+        })?;
+        transaction.commit().map_err(|error| failed(&error))
+    }
+
+    /// Whether SQLite finds the index's file whole.
+    pub fn whole_on_disk(&self) -> Result<bool, IndexError> {
+        let answer: String = self
+            .connection
+            .query_row("PRAGMA integrity_check", [], |row| row.get(0))
+            .map_err(|error| self.failed("check the file", &error))?;
+        Ok(answer == "ok")
+    }
+
+    fn failed(&self, doing: &'static str, why: &dyn fmt::Display) -> IndexError {
+        IndexError::Sqlite {
+            path: self.path.clone(),
+            doing,
+            why: why.to_string(),
+        }
+    }
+
+    fn corrupt(&self, what: &'static str) -> IndexError {
+        IndexError::Corrupt {
+            path: self.path.clone(),
+            what,
+        }
+    }
+}
+
+/// A row of `files` as SQLite holds it.
+struct Row {
+    path: String,
+    content: Vec<u8>,
+    parser: String,
+    size: i64,
+    modified: i64,
+    changed: i64,
+    inode: i64,
+    overlaid: bool,
+}
+
+fn sha256(bytes: &[u8]) -> Option<Sha256> {
+    <[u8; 32]>::try_from(bytes).ok().map(Sha256::from_bytes)
+}
+
+/// Why a save inside its transaction failed.
+enum Written {
+    Unstored(String),
+    Sqlite(rusqlite::Error),
+}
+
+impl From<rusqlite::Error> for Written {
+    fn from(error: rusqlite::Error) -> Self {
+        Self::Sqlite(error)
+    }
+}
+
+fn write(
+    transaction: &Connection,
+    root: &Path,
+    snapshot: &Snapshot,
+    stores: &[Store],
+) -> Result<(), Written> {
+    let mut keep = transaction
+        .prepare("INSERT OR IGNORE INTO stores (content, parser, facts) VALUES (?1, ?2, ?3)")?;
+    for store in stores {
+        keep.execute(params![
+            store.content.bytes().as_slice(),
+            store.parser,
+            store.facts
+        ])?;
+    }
+    let key = root.as_os_str().as_encoded_bytes();
+    transaction.execute("DELETE FROM repositories WHERE root = ?1", params![key])?;
+    transaction.execute(
+        "INSERT INTO repositories (root, head, taken, listed) VALUES (?1, ?2, ?3, ?4)",
+        params![
+            key,
+            snapshot.head.as_ref().map(CommitId::as_str),
+            snapshot.taken,
+            i64::try_from(snapshot.listed).unwrap_or(i64::MAX)
+        ],
+    )?;
+    let id = transaction.last_insert_rowid();
+    let mut file = transaction.prepare(
+        "INSERT INTO files (repository, path, content, parser, size, modified, changed, inode, overlaid)
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9
+         WHERE EXISTS (SELECT 1 FROM stores WHERE content = ?3 AND parser = ?4)",
+    )?;
+    for indexed in &snapshot.files {
+        let inserted = file.execute(params![
+            id,
+            indexed.path.as_str(),
+            indexed.content.bytes().as_slice(),
+            indexed.parser,
+            i64::from_ne_bytes(indexed.stat.size.to_ne_bytes()),
+            indexed.stat.modified,
+            indexed.stat.changed,
+            i64::from_ne_bytes(indexed.stat.inode.to_ne_bytes()),
+            indexed.overlaid
+        ])?;
+        if inserted == 0 {
+            return Err(Written::Unstored(indexed.path.as_str().to_owned()));
+        }
+    }
+    let mut skip = transaction
+        .prepare("INSERT OR REPLACE INTO skipped (repository, path, why) VALUES (?1, ?2, ?3)")?;
+    for skipped in &snapshot.skipped {
+        skip.execute(params![id, skipped.path.as_str(), skipped.why])?;
+    }
+    Ok(())
+}
+
+/// Why a connection could not be made ready.
+enum Failed {
+    /// The file is there and is no SQLite database.
+    NotAnIndex,
+    Sqlite(rusqlite::Error),
+}
+
+impl From<rusqlite::Error> for Failed {
+    fn from(error: rusqlite::Error) -> Self {
+        match error.sqlite_error_code() {
+            Some(ErrorCode::NotADatabase) => Self::NotAnIndex,
+            _ => Self::Sqlite(error),
+        }
+    }
+}
+
+impl fmt::Display for Failed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotAnIndex => f.write_str("the file is no SQLite database"),
+            Self::Sqlite(error) => error.fmt(f),
+        }
+    }
+}
+
+/// Why the index could not be opened, read or saved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum IndexError {
+    /// The index could not be opened or laid out.
+    Open {
+        /// The index's file.
+        path: PathBuf,
+        /// What went wrong.
+        why: String,
+    },
+    /// SQLite refused a read or a write.
+    Sqlite {
+        /// The index's file.
+        path: PathBuf,
+        /// What was being done.
+        doing: &'static str,
+        /// What SQLite said.
+        why: String,
+    },
+    /// The index holds a value no index writes.
+    Corrupt {
+        /// The index's file.
+        path: PathBuf,
+        /// What kind of value.
+        what: &'static str,
+    },
+    /// A snapshot names a file whose store is kept nowhere.
+    Unstored {
+        /// The file.
+        path: String,
+    },
+}
+
+impl fmt::Display for IndexError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Open { path, why } => {
+                write!(
+                    f,
+                    "{}: the index could not be opened: {why}",
+                    path.display()
+                )
+            }
+            Self::Sqlite { path, doing, why } => {
+                write!(f, "{}: could not {doing}: {why}", path.display())
+            }
+            Self::Corrupt { path, what } => write!(
+                f,
+                "{}: the index holds {what} no index writes; removing the file rebuilds it",
+                path.display()
+            ),
+            Self::Unstored { path } => {
+                write!(
+                    f,
+                    "{path}: the snapshot names it, and no store of it is kept"
+                )
+            }
+        }
+    }
+}
+
+impl std::error::Error for IndexError {}

@@ -76,6 +76,18 @@ pub(crate) const ALLOWED_CRATES: &[&str] = &[
     "linux-raw-sys",
     "windows-sys",
     "windows-link",
+    // The index: rusqlite over the SQLite it bundles, compiled from C by `cc`
+    // above, with `fallible-iterator`, `fallible-streaming-iterator` and
+    // `smallvec` for its rows and statements. `pkg-config` and `vcpkg` are
+    // build-time only and find a system SQLite, which `bundled` never asks
+    // them for. SQLite opens files and nothing else.
+    "rusqlite",
+    "libsqlite3-sys",
+    "fallible-iterator",
+    "fallible-streaming-iterator",
+    "smallvec",
+    "pkg-config",
+    "vcpkg",
 ];
 
 /// The crates in `tree`, the output of `cargo tree --prefix none --format
