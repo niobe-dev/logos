@@ -22,6 +22,7 @@ pub mod node;
 pub mod non_empty;
 pub mod path;
 pub mod provenance;
+pub mod sha256;
 pub mod symbol;
 pub mod text;
 pub mod time;

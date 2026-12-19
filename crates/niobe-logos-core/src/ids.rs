@@ -125,6 +125,14 @@ impl Sha256 {
         Ok(Self(bytes))
     }
 
+    /// The digest of `bytes`.
+    #[must_use]
+    pub fn of(bytes: &[u8]) -> Self {
+        let mut hasher = crate::sha256::Hasher::new();
+        hasher.update(bytes);
+        hasher.finish()
+    }
+
     /// The digest's bytes.
     #[must_use]
     pub const fn bytes(&self) -> &[u8; 32] {
