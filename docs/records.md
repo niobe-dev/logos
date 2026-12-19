@@ -125,6 +125,25 @@ The same decision is written as the same bytes, and so under the same name, on e
   second as well, and refuses one finer than a millisecond or with another offset than `Z`.
 - Every part is held at the record's commit; a part held at another cannot be written.
 
+## Where records live
+
+- `.logos/records/` in the repository holds the shared ones, committed with the code: a record
+  there is as public as the repository. `logos init` lays the directory out with a README and a
+  `.gitattributes` marking `*.md` as `-text`, so that no checkout rewrites a record's line endings
+  and with them the hash it is named by. Two branches that each add records merge with no
+  conflict, since no file is ever changed and two records of the same bytes are one file.
+- `logos decide --private` keeps a record on this machine alone, under the data directory —
+  `LOGOS_DATA_DIR`, else `$XDG_DATA_HOME/logos`, else `~/Library/Application Support/logos` on
+  macOS and `~/.local/share/logos` elsewhere — in `private/<SHA-256 of the repository's root
+  path>/records/`, readable by its owner alone. A data directory inside the repository is refused.
+- A record is added and never written over: it is staged under a name nobody can guess, flushed,
+  and linked under its own name, each directory on the way opened without following a link, so a
+  link a clone planted is refused rather than written through.
+- A record another `supersedes` is not listed by `logos decisions`, which counts it as hidden.
+  What a record's words say of its author, its freshness or its confirmation gains it nothing: the
+  author is the `[author]` table alone, which `logos decide` writes as a person, model and session
+  unknown.
+
 ## Reading a record
 
 A record is read as bytes that could have come from anyone: a file larger than 32 KiB is refused

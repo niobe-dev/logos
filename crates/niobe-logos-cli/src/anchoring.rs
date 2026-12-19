@@ -28,6 +28,11 @@ use niobe_logos_syntax::{FileItems, Item};
 /// much says nothing about any of it.
 pub const DIFF_PARTS: usize = 32;
 
+/// Where Logos keeps its own records in a repository, which no change a
+/// decision is anchored to counts: a decision is never about the record of
+/// the one before it.
+const OWN: &str = ".logos/";
+
 /// What the decider named with `--about`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Asked {
@@ -91,7 +96,8 @@ pub enum Changed {
 /// checked out, each with the lines that do. Past [`DIFF_PARTS`] files the
 /// lines are not asked for, since a decision is then anchored to the files.
 pub fn changed(git: &Git, root: &Path, limits: Limits) -> Result<Vec<Changed>, GitError> {
-    let changes = git.changes(root, limits)?;
+    let mut changes = git.changes(root, limits)?;
+    changes.retain(|(path, _)| !path.as_str().starts_with(OWN));
     let lines_wanted = changes.len() <= DIFF_PARTS;
     changes
         .into_iter()

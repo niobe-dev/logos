@@ -64,6 +64,10 @@ const DIFF: [&str; 7] = [
     "HEAD",
 ];
 
+/// Each remote's URL, as the repository's configuration holds it: each
+/// key, a line break, then its value, and a NUL after each.
+const REMOTES: [&str; 4] = ["config", "-z", "--get-regexp", r"^remote\..*\.url$"];
+
 /// How a file differs from the commit checked out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Change {
@@ -199,6 +203,26 @@ impl Git {
         Ok(output
             .split(|byte| *byte == b'\n')
             .filter_map(hunk_lines)
+            .collect())
+    }
+
+    /// The name and URL of each remote of the repository at `root`, in the
+    /// order its configuration holds them; none where it has none. A name
+    /// or URL that is not UTF-8 is left out.
+    pub fn remotes(&self, root: &Path, limits: Limits) -> Result<Vec<(String, String)>, GitError> {
+        let ran = self.run(root, &REMOTES, limits)?;
+        if ran.status.code() == Some(1) && ran.output.is_empty() {
+            return Ok(Vec::new());
+        }
+        let output = success(ran)?;
+        Ok(output
+            .split(|byte| *byte == 0)
+            .filter_map(|entry| {
+                let entry = std::str::from_utf8(entry).ok()?;
+                let (key, url) = entry.split_once('\n')?;
+                let name = key.strip_prefix("remote.")?.strip_suffix(".url")?;
+                Some((name.to_owned(), url.to_owned()))
+            })
             .collect())
     }
 

@@ -594,3 +594,34 @@ fn the_lines_changed_are_read_with_no_program_the_repository_names_and_by_the_li
 fn path(text: &str) -> niobe_logos_core::RepoPath {
     niobe_logos_core::RepoPath::new(text).expect("the test names a path")
 }
+
+#[test]
+fn the_remotes_are_read_by_name_and_url_and_none_is_no_remote() {
+    let scratch = Scratch::new();
+    scratch.git(&["init", "-q"]);
+    assert_eq!(
+        real_git()
+            .remotes(&scratch.repo(), Limits::default())
+            .expect("git answers"),
+        Vec::<(String, String)>::new()
+    );
+    scratch.git(&[
+        "remote",
+        "add",
+        "origin",
+        "git@github.com:someone/thing.git",
+    ]);
+    scratch.git(&["remote", "add", "mirror.two", "/srv/git/thing"]);
+    assert_eq!(
+        real_git()
+            .remotes(&scratch.repo(), Limits::default())
+            .expect("git answers"),
+        [
+            (
+                "origin".to_owned(),
+                "git@github.com:someone/thing.git".to_owned()
+            ),
+            ("mirror.two".to_owned(), "/srv/git/thing".to_owned()),
+        ]
+    );
+}

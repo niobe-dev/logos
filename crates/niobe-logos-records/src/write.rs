@@ -10,8 +10,7 @@ use std::fmt::{self, Write as _};
 use niobe_logos_core::fact::{Scalar, Value};
 use niobe_logos_core::{About, Anchor, Author, Decision, HeldBy, Label, NodeId, Part, Sha256};
 
-use crate::civil::Civil;
-use crate::{FILE, Recorded, VERSION, name_of};
+use crate::{FILE, Recorded, VERSION, name_of, written_time};
 
 /// A record's bytes, and the name they are kept under.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -76,9 +75,9 @@ impl std::error::Error for WriteError {}
 /// `recorded` in the one form records are written in, or why it cannot be.
 pub fn write(recorded: &Recorded) -> Result<Written, WriteError> {
     let decision = recorded.decision();
-    let civil = Civil::of(decision.at()).ok_or(WriteError::Time)?;
+    let at = written_time(decision.at()).ok_or(WriteError::Time)?;
     let mut out = String::from("+++\n");
-    head(&mut out, decision, civil);
+    head(&mut out, decision, &at);
     about(&mut out, decision)?;
     author(&mut out, decision.author());
     rule(&mut out, decision);
@@ -97,14 +96,10 @@ pub fn write(recorded: &Recorded) -> Result<Written, WriteError> {
 }
 
 /// The keys at the top of the header.
-fn head(out: &mut String, decision: &Decision, at: Civil) {
+fn head(out: &mut String, decision: &Decision, at: &str) {
     let _ = writeln!(out, "logos = {VERSION}");
     out.push_str("kind = \"decision\"\n");
-    let _ = writeln!(
-        out,
-        "at = {:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",
-        at.year, at.month, at.day, at.hour, at.minute, at.second, at.milli
-    );
+    let _ = writeln!(out, "at = {at}");
     key_string(out, "commit", decision.commit().as_str());
     key_string(out, "what", decision.what().as_str());
     if !decision.turned_down().is_empty() {

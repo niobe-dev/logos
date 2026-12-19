@@ -19,6 +19,7 @@ path = "src/main.rs"
 [dependencies]
 niobe-logos-core.workspace = true
 niobe-logos-index.workspace = true
+niobe-logos-records.workspace = true
 niobe-logos-repo.workspace = true
 niobe-logos-scip.workspace = true
 niobe-logos-syntax.workspace = true

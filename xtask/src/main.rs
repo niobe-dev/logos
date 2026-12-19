@@ -39,6 +39,7 @@ const ALLOWED_WORKSPACE_DEPS: &[(&str, &[&str])] = &[
             "niobe-logos-repo",
             "niobe-logos-index",
             "niobe-logos-scip",
+            "niobe-logos-records",
         ],
     ),
     ("niobe-logos-syntax", &["niobe-logos-core"]),

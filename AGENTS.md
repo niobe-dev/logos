@@ -205,7 +205,7 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   one name at once.
   `git.rs` is `Git`, which finds the files to read — `git ls-files` of what is tracked and what is
   untracked but not ignored — the commit checked out (`head`, none before the first), the root of
-  the work tree a directory is in (`toplevel`), and the files whose content differs from it, edited, staged or untracked (`changed`, from `git status`), each with how — edited, untracked or removed (`changes`) — and the lines of one that differ, from `git diff HEAD -U0` with no external diff, converter or driver the repository names and the path read literally (`changed_lines`), every
+  the work tree a directory is in (`toplevel`), and the files whose content differs from it, edited, staged or untracked (`changed`, from `git status`), each with how — edited, untracked or removed (`changes`) — and the lines of one that differ, from `git diff HEAD -U0` with no external diff, converter or driver the repository names and the path read literally (`changed_lines`), and the remotes by name and URL (`remotes`, from `git config`), every
   command with `core.fsmonitor` off, since it names a program a clone's `.git/config` can set, and
   optional locks off, so that `status` refreshes no `.git/index` — run as `program.rs` runs any
   program; each failure a `GitError` naming what was run, with the first line git said, defused;
@@ -271,12 +271,13 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   each key taken by the reader that knows it, so a key left over refuses the record; a kind it does
   not know is `Read::OtherKind` and a newer version `Read::Newer`, neither read further.
   `extensions.rs` is the `[x.<namespace>]` tables, kept and written back in order, each value as a
-  fact holds one. `civil.rs` turns a moment into its UTC date and back. `tests/records.rs` writes
+  fact holds one. `civil.rs` turns a moment into its UTC date and back, and `written_time` is a
+  moment as a record writes it. `tests/records.rs` writes
   thousands of seeded decisions — with quotes, backslashes, header lines and wide characters in
   their words — and reads each back as itself, and refuses what the format page refuses.
 - **`crates/niobe-logos-cli/`** — the `logos` binary. `main.rs` reads what a run was asked for off
   its first argument: `--version`, `--help`, `index` (with `--precise`), `status`, `links` (with
-  a path), and a refusal of everything else,
+  a path), `decide`, `decisions` (with a path or a symbol), `init`, and a refusal of everything else,
   an unknown argument shown through `printable.rs`, since a terminal acts on what it is sent.
   `index` builds the index of the repository the working directory is in, and `status` says what
   it covers — the commit, when it was taken, the files lying over the commit and those not read
@@ -317,6 +318,23 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   the uncommitted change from git and `Parts::diffed` puts it on the narrowest part holding each
   changed range, an untracked file whole and a removed one by its path, the files themselves past
   32 parts, refused past 32 files, and the repository's root where nothing changed.
+  `.logos/` itself is never counted as changed. `deciding.rs` is `decide`, `decisions` and
+  `init`: `decide` brings the index up to date, anchors the decision, writes it as a person's,
+  model and session unknown, and adds it under `.logos/records/` — or, with `--private`, under the
+  data directory `store.rs` names, readable by its owner alone — saying where it landed and where
+  it is kept; `decisions` lists every record on a part and under it, newest first, the superseded
+  hidden and counted, each part below counted by the step under the one asked about, a part since
+  removed counted on the root, and every record not read said with why; `init` lays the records'
+  directory out with a README and a `.gitattributes`, and says, for each remote on a host that
+  serves public repositories, by its name and never its URL, that the shared records are as public
+  as it. `store.rs` is where records live — the shared directory, the private one under
+  `LOGOS_DATA_DIR`, `$XDG_DATA_HOME/logos` or the platform's own, by the SHA-256 of the root's
+  path — and reads every record in one, each through `Root::read` to the format's bound and under
+  its own name, what cannot be read kept apart with why. `tests/decide.rs` runs the binary on a
+  scratch repository with the real `git`: a line anchored to its function, the change and the root
+  anchored when nothing is named, the counts at the root, a folder and a file, a correction that
+  rewrites nothing, words claiming an author that gain nothing, two branches merged, a private
+  record, `init`'s warning, and records a clone planted.
   `tests/graph.rs` builds it for the scip crate's `calls` fixture and holds its callers and its
   links under `src` to the README's tables, the syntax tier's callers beside them, and a file
   edited since the compiler read it answered by the syntax tier. `tests/precise.rs` runs `index

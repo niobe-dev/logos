@@ -1,0 +1,667 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) Viacheslav Shynkarenko
+
+//! `logos decide`, `logos decisions` and `logos init`: a decision recorded
+//! on the part it is about, the decisions on a part and under it, counted,
+//! and the shared records laid out.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsString;
+use std::path::Path;
+use std::time::Instant;
+
+use niobe_logos_cli::anchoring::{self, Asked, OnDisk, Parts};
+use niobe_logos_cli::graph;
+use niobe_logos_cli::store::{self, ATTRIBUTES, README, Records, SHARED};
+use niobe_logos_core::decision::TestName;
+use niobe_logos_core::node::Tree;
+use niobe_logos_core::printable::{Shape, defuse};
+use niobe_logos_core::{
+    About, Anchor, Author, Decision, Draft, HeldBy, NodeId, RepoPath, Rule, Sha256, Timestamp,
+};
+use niobe_logos_records::{Extensions, Recorded, Written, write, written_time};
+use niobe_logos_repo::{Access, Added, Limits, Root};
+
+use crate::{Failure, PATH_SHOWN, failed, index_syntax, now, place};
+
+/// The most characters of what was decided shown on one line.
+const WHAT_SHOWN: usize = 300;
+
+/// What `logos decide` was asked to record.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Decide {
+    what: Option<String>,
+    why: Option<String>,
+    turned_down: Vec<String>,
+    about: Option<String>,
+    rule: Option<String>,
+    test: Option<String>,
+    proof: Option<String>,
+    supersedes: Option<String>,
+    private: bool,
+}
+
+/// Why the arguments of `logos decide` could not be read.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Refused {
+    /// An argument it does not take, or one given twice, as it was given.
+    Argument(OsString),
+    /// What was decided was not given.
+    NoWhat,
+}
+
+/// Reads the arguments after `decide`: what was decided, then any of the
+/// options, each value the argument after its option.
+pub(crate) fn parse(args: impl Iterator<Item = OsString>) -> Result<Decide, Refused> {
+    let mut asked = Decide::default();
+    let mut args = args;
+    while let Some(arg) = args.next() {
+        let Some(text) = arg.to_str() else {
+            return Err(Refused::Argument(arg));
+        };
+        if text == "--private" && !asked.private {
+            asked.private = true;
+            continue;
+        }
+        if text == "--turned-down" {
+            let value = value(&mut args, &arg)?;
+            asked.turned_down.push(value);
+            continue;
+        }
+        let slot = match text {
+            "--why" => &mut asked.why,
+            "--about" => &mut asked.about,
+            "--rule" => &mut asked.rule,
+            "--test" => &mut asked.test,
+            "--proof" => &mut asked.proof,
+            "--supersedes" => &mut asked.supersedes,
+            _ if !text.starts_with("--") => &mut asked.what,
+            _ => return Err(Refused::Argument(arg)),
+        };
+        if slot.is_some() {
+            return Err(Refused::Argument(arg));
+        }
+        *slot = Some(match text.starts_with("--") {
+            true => value(&mut args, &arg)?,
+            false => text.to_owned(),
+        });
+    }
+    match asked.what {
+        Some(_) => Ok(asked),
+        None => Err(Refused::NoWhat),
+    }
+}
+
+/// The argument after the option `option`, as text.
+fn value(args: &mut impl Iterator<Item = OsString>, option: &OsString) -> Result<String, Refused> {
+    let value = args
+        .next()
+        .ok_or_else(|| Refused::Argument(option.clone()))?;
+    value.into_string().map_err(Refused::Argument)
+}
+
+/// Records the decision `asked` holds, on the part it lands on, and says
+/// where it landed and where it is kept.
+pub(crate) fn run_decide(asked: &Decide) -> Result<String, Failure> {
+    let mut place = place()?;
+    index_syntax(&mut place, Instant::now())?;
+    let head = place
+        .git
+        .head(&place.root, Limits::default())
+        .map_err(failed)?
+        .ok_or_else(|| {
+            failed("there is no commit yet, and a record names the commit it is made at")
+        })?;
+    let loaded = graph::load(&place.index, &place.root)
+        .map_err(failed)?
+        .ok_or_else(|| failed("the repository is not indexed"))?;
+    let parts = Parts::new(loaded.files());
+    let about = match &asked.about {
+        Some(written) => {
+            let named = Asked::parse(written).map_err(failed)?;
+            let anchor = parts
+                .named(&named, &head, |path| on_disk(&place.root, path))
+                .map_err(failed)?;
+            About::Named(anchor)
+        }
+        None => {
+            let changes =
+                anchoring::changed(&place.git, &place.root, Limits::default()).map_err(failed)?;
+            parts.diffed(&changes, &head).map_err(failed)?
+        }
+    };
+    let draft = Draft {
+        what: asked.what.clone().unwrap_or_default(),
+        why: asked.why.clone(),
+        turned_down: asked.turned_down.clone(),
+        about,
+        author: Author::Person,
+        at: Timestamp::from_millis(now() / 1_000_000),
+        commit: head,
+        rule: rule(asked)?,
+        supersedes: superseded(asked)?,
+    };
+    let recorded = Recorded::new(Decision::new(draft).map_err(failed)?, Extensions::new());
+    let written = write(&recorded).map_err(failed)?;
+    let kept = match asked.private {
+        true => keep_private(&place.root, &written)?,
+        false => keep_shared(&place.root, &written)?,
+    };
+    Ok(decided(&recorded, &written, &kept))
+}
+
+/// The rule `asked` sets, and what holds it.
+fn rule(asked: &Decide) -> Result<Option<Rule>, Failure> {
+    let held_by = match (&asked.test, &asked.proof) {
+        (None, None) => HeldBy::Nothing,
+        (Some(test), None) => HeldBy::Test(TestName::new(test).map_err(failed)?),
+        (None, Some(proof)) => HeldBy::Proof(RepoPath::new(proof).map_err(failed)?),
+        (Some(_), Some(_)) => {
+            return Err(failed("a rule is held by a test or by a proof, not both"));
+        }
+    };
+    match (&asked.rule, &held_by) {
+        (Some(text), _) => Rule::new(text, held_by).map(Some).map_err(failed),
+        (None, HeldBy::Nothing) => Ok(None),
+        (None, HeldBy::Test(_) | HeldBy::Proof(_)) => Err(failed(
+            "--test and --proof say what holds the rule --rule sets",
+        )),
+    }
+}
+
+/// The record `asked` corrects, where it names one.
+fn superseded(asked: &Decide) -> Result<Option<Sha256>, Failure> {
+    asked
+        .supersedes
+        .as_deref()
+        .map(|written| {
+            store::superseded_named(written).ok_or_else(|| {
+                failed(format!(
+                    "`{}` names no record: give its file's name, or its hash",
+                    defuse(written, Shape::Line, PATH_SHOWN)
+                ))
+            })
+        })
+        .transpose()
+}
+
+/// What is at `path` under `root`, a link looked at and not followed.
+fn on_disk(root: &Path, path: &RepoPath) -> OnDisk {
+    match std::fs::symlink_metadata(root.join(path.as_str())) {
+        Ok(found) if found.is_dir() => OnDisk::Folder,
+        Ok(found) if found.is_file() => OnDisk::File,
+        Ok(_) | Err(_) => OnDisk::Nothing,
+    }
+}
+
+/// Where a record was kept, in words, and whether it was already there.
+struct Kept {
+    shown: String,
+    added: Added,
+}
+
+fn keep_shared(root: &Path, written: &Written) -> Result<Kept, Failure> {
+    let path = shared_dir().child(&written.name()).map_err(failed)?;
+    let added = Root::open(root)
+        .map_err(failed)?
+        .add(&path, written.bytes(), Access::Shared)
+        .map_err(failed)?;
+    Ok(Kept {
+        shown: format!("kept in {}", path.as_str()),
+        added,
+    })
+}
+
+fn keep_private(root: &Path, written: &Written) -> Result<Kept, Failure> {
+    let data = store::data_of_this_process().map_err(failed)?;
+    if data.starts_with(root) {
+        return Err(failed(format!(
+            "the data directory {} is inside the repository, and a private record is kept outside it",
+            crate::shown(&data)
+        )));
+    }
+    std::fs::create_dir_all(&data).map_err(failed)?;
+    let path = store::private(root)
+        .child(&written.name())
+        .map_err(failed)?;
+    let added = Root::open(&data)
+        .map_err(failed)?
+        .add(&path, written.bytes(), Access::Owner)
+        .map_err(failed)?;
+    Ok(Kept {
+        shown: format!(
+            "kept on this machine alone, in {}",
+            crate::shown(&data.join(path.as_str()))
+        ),
+        added,
+    })
+}
+
+fn shared_dir() -> RepoPath {
+    RepoPath::new(SHARED).unwrap_or_else(|_| RepoPath::root())
+}
+
+/// What `logos decide` says it did.
+fn decided(recorded: &Recorded, written: &Written, kept: &Kept) -> String {
+    let decision = recorded.decision();
+    let mut out = format!(
+        "decided {}: {}\n",
+        short(&written.name()),
+        defuse(decision.what().as_str(), Shape::Line, WHAT_SHOWN)
+    );
+    out.push_str(&about(decision.about(), "  "));
+    out.push_str(&format!("  {}\n", by(decision.author())));
+    match kept.added {
+        Added::Written => out.push_str(&format!("  {}\n", kept.shown)),
+        Added::AlreadyThere => out.push_str(&format!("  already {}\n", kept.shown)),
+    }
+    out
+}
+
+/// Where a decision landed, in words, each line opening with `indent`.
+fn about(about: &About, indent: &str) -> String {
+    match about {
+        About::Named(anchor) => format!("{indent}about {}\n", part(anchor)),
+        About::Diff(anchors) => {
+            let mut out = format!("{indent}about the uncommitted change, nothing being named:\n");
+            for anchor in anchors.iter() {
+                out.push_str(&format!("{indent}  {}\n", part(anchor)));
+            }
+            out
+        }
+        About::Root => format!(
+            "{indent}about the whole repository: nothing was named and nothing is changed\n"
+        ),
+    }
+}
+
+/// A part a decision is held on, and by which of its hashes.
+fn part(anchor: &Anchor) -> String {
+    let held = match anchor.part().name() {
+        "signature" => "its signature",
+        "body" => "its body",
+        "surface" => "its surface",
+        _ => "its path",
+    };
+    format!(
+        "{} ({held})",
+        defuse(&anchor.node().to_string(), Shape::Line, PATH_SHOWN)
+    )
+}
+
+/// Who decided, as the writer supplied it.
+fn by(author: &Author) -> String {
+    let shown = |id: Option<&str>| id.map_or_else(|| "unknown".to_owned(), ToOwned::to_owned);
+    match author {
+        Author::Person => "by a person, no model or session given".to_owned(),
+        Author::Agent { model, session } => format!(
+            "by an agent, model {}, session {}",
+            shown(model.as_ref().map(|model| model.as_str())),
+            shown(session.as_ref().map(|session| session.as_str()))
+        ),
+    }
+}
+
+/// A record's name shortened to the twelve hex digits that tell it apart.
+fn short(name: &str) -> &str {
+    name.get(..12).unwrap_or(name)
+}
+
+/// The decisions on the part `asked` names, the root where none, and on
+/// everything under it, counted by the parts directly under it.
+pub(crate) fn run_decisions(asked: Option<&std::ffi::OsStr>) -> Result<String, Failure> {
+    let mut place = place()?;
+    index_syntax(&mut place, Instant::now())?;
+    let loaded = graph::load(&place.index, &place.root)
+        .map_err(failed)?
+        .ok_or_else(|| failed("the repository is not indexed"))?;
+    let graph = loaded.graph().map_err(failed)?;
+    let tree = graph.tree();
+    let level = level(asked)?;
+    let on_disk_path =
+        matches!(&level, NodeId::Path(path) if on_disk(&place.root, path) != OnDisk::Nothing);
+    if tree.get(&level).is_none() && !on_disk_path {
+        return Err(failed(format!(
+            "`{}` is no part the index holds",
+            defuse(&level.to_string(), Shape::Line, PATH_SHOWN)
+        )));
+    }
+    let shared = store::read_all(&Root::open(&place.root).map_err(failed)?, &shared_dir())
+        .map_err(failed)?;
+    let private = private_records(&place.root)?;
+    Ok(listed(tree, &level, &shared, &private))
+}
+
+/// The part named, as a node of the tree.
+fn level(asked: Option<&std::ffi::OsStr>) -> Result<NodeId, Failure> {
+    let Some(asked) = asked else {
+        return Ok(NodeId::Path(RepoPath::root()));
+    };
+    let written = asked
+        .to_str()
+        .ok_or_else(|| failed("a part is named in UTF-8"))?;
+    match Asked::parse(written).map_err(failed)? {
+        Asked::Symbol(symbol) => Ok(NodeId::from(symbol)),
+        Asked::Path { path, line: None } => Ok(NodeId::Path(path)),
+        Asked::Path { line: Some(_), .. } => Err(failed(
+            "name a part, not a line, to list the decisions on it",
+        )),
+    }
+}
+
+/// The private records of the repository at `root`; none where the data
+/// directory was never made.
+fn private_records(root: &Path) -> Result<Records, Failure> {
+    let data = store::data_of_this_process().map_err(failed)?;
+    match Root::open(&data) {
+        Ok(opened) => store::read_all(&opened, &store::private(root)).map_err(failed),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Records::default()),
+        Err(error) => Err(failed(error)),
+    }
+}
+
+/// One decision as it is listed, with where it is kept.
+struct Listed<'a> {
+    name: &'a str,
+    recorded: &'a Recorded,
+    private: bool,
+}
+
+/// The decisions under `level`, counted and listed.
+fn listed(tree: &Tree, level: &NodeId, shared: &Records, private: &Records) -> String {
+    let superseded: BTreeSet<Sha256> = shared
+        .superseded()
+        .into_iter()
+        .chain(private.superseded())
+        .collect();
+    let all = shared
+        .decisions
+        .iter()
+        .map(|(name, recorded)| (name, recorded, false))
+        .chain(
+            private
+                .decisions
+                .iter()
+                .map(|(name, recorded)| (name, recorded, true)),
+        )
+        .filter(|(_, recorded, _)| {
+            places(recorded)
+                .iter()
+                .any(|at| step(tree, at, level) != Step::Outside)
+        });
+    let (mut shown, mut hidden) = (Vec::new(), 0_usize);
+    for (name, recorded, private) in all {
+        match store::superseded_named(name).is_some_and(|hash| superseded.contains(&hash)) {
+            true => hidden = hidden.saturating_add(1),
+            false => shown.push(Listed {
+                name,
+                recorded,
+                private,
+            }),
+        }
+    }
+    shown.sort_by(|a, b| {
+        b.recorded
+            .decision()
+            .at()
+            .cmp(&a.recorded.decision().at())
+            .then_with(|| a.name.cmp(b.name))
+    });
+    let shown_level = match level {
+        NodeId::Path(path) if path.is_root() => "the repository's root".to_owned(),
+        other => defuse(&other.to_string(), Shape::Line, PATH_SHOWN),
+    };
+    let mut out = format!("decisions on {shown_level}: {}", shown.len());
+    if hidden > 0 {
+        out.push_str(&format!(" ({hidden} superseded, hidden)"));
+    }
+    out.push('\n');
+    out.push_str(&counted(tree, level, &shown_level, &shown));
+    for one in &shown {
+        out.push_str(&entry(one));
+    }
+    out.push_str(&unread(shared, private));
+    out
+}
+
+/// How many of `shown` are on `level` itself and on each part directly
+/// under it.
+fn counted(tree: &Tree, level: &NodeId, shown_level: &str, shown: &[Listed<'_>]) -> String {
+    let mut itself = 0_usize;
+    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+    for one in shown {
+        let steps: Vec<Step> = places(one.recorded)
+            .iter()
+            .map(|at| step(tree, at, level))
+            .collect();
+        if steps.contains(&Step::Itself) {
+            itself = itself.saturating_add(1);
+        }
+        let children: BTreeSet<&String> = steps
+            .iter()
+            .filter_map(|step| match step {
+                Step::Under(child) => Some(child),
+                Step::Itself | Step::Outside => None,
+            })
+            .collect();
+        for child in children {
+            let count = counts.entry(child.clone()).or_default();
+            *count = count.saturating_add(1);
+        }
+    }
+    let mut out = String::new();
+    if itself > 0 {
+        out.push_str(&format!("  on {shown_level} itself: {itself}\n"));
+    }
+    let mut counts: Vec<(String, usize)> = counts.into_iter().collect();
+    counts.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    for (name, count) in counts {
+        out.push_str(&format!(
+            "  {}: {count}\n",
+            defuse(&name, Shape::Line, PATH_SHOWN)
+        ));
+    }
+    out
+}
+
+/// One decision, listed.
+fn entry(one: &Listed<'_>) -> String {
+    let decision = one.recorded.decision();
+    let when = written_time(decision.at())
+        .and_then(|at| at.get(..16).map(|minute| minute.replacen('T', " ", 1)))
+        .unwrap_or_default();
+    let mut out = format!(
+        "\n{}  {when} UTC  {}\n    {}\n",
+        short(one.name),
+        by(decision.author()),
+        defuse(decision.what().as_str(), Shape::Line, WHAT_SHOWN)
+    );
+    out.push_str(&about(decision.about(), "    "));
+    if one.private {
+        out.push_str("    private: kept on this machine alone\n");
+    }
+    out
+}
+
+/// The record files that were not read as decisions, and why.
+fn unread(shared: &Records, private: &Records) -> String {
+    let mut out = String::new();
+    let unreadable: Vec<&(String, String)> = shared
+        .unreadable
+        .iter()
+        .chain(&private.unreadable)
+        .collect();
+    if !unreadable.is_empty() {
+        out.push_str(&format!("\nnot read: {}\n", unreadable.len()));
+        for (name, why) in unreadable {
+            out.push_str(&format!(
+                "  {}: {}\n",
+                short(name),
+                defuse(why, Shape::Line, PATH_SHOWN)
+            ));
+        }
+    }
+    let other = shared
+        .other_kinds
+        .len()
+        .saturating_add(private.other_kinds.len());
+    if other > 0 {
+        out.push_str(&format!(
+            "\nof a kind this version does not know: {other}\n"
+        ));
+    }
+    let newer = shared.newer.len().saturating_add(private.newer.len());
+    if newer > 0 {
+        out.push_str(&format!("\nwritten by a newer version of logos: {newer}\n"));
+    }
+    out
+}
+
+/// The nodes a decision is about: the root for one about the whole
+/// repository.
+fn places(recorded: &Recorded) -> Vec<NodeId> {
+    match recorded.decision().about() {
+        About::Named(anchor) => vec![anchor.node().clone()],
+        About::Diff(anchors) => anchors.iter().map(|anchor| anchor.node().clone()).collect(),
+        About::Root => vec![NodeId::Path(RepoPath::root())],
+    }
+}
+
+/// Where a node stands against a level.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Step {
+    /// It is the level, or lies under it with no part between that is
+    /// known: a symbol the code no longer holds, under the root.
+    Itself,
+    /// It lies under the part of this name directly under the level.
+    Under(String),
+    /// It is not under the level.
+    Outside,
+}
+
+/// Where `node` stands against `level`: by the tree where the tree holds
+/// it, by its path where it is a path the tree does not hold, as a file
+/// the index does not read is not.
+fn step(tree: &Tree, node: &NodeId, level: &NodeId) -> Step {
+    let root = matches!(level, NodeId::Path(path) if path.is_root());
+    let mut below: Option<NodeId> = None;
+    let mut at = node.clone();
+    loop {
+        if &at == level {
+            return below.map_or(Step::Itself, |child| Step::Under(name_of(tree, &child)));
+        }
+        let up = match tree.get(&at) {
+            Some(found) => found.parent().cloned(),
+            None => match &at {
+                NodeId::Path(path) => path.parent().map(NodeId::Path),
+                NodeId::Symbol(_) => None,
+            },
+        };
+        match up {
+            Some(parent) => {
+                below = Some(at);
+                at = parent;
+            }
+            None if root => return Step::Itself,
+            None => return Step::Outside,
+        }
+    }
+}
+
+/// The name a node is shown by under the one holding it.
+fn name_of(tree: &Tree, node: &NodeId) -> String {
+    let name = match (tree.get(node), node) {
+        (Some(found), _) if !found.name().is_empty() => Some(found.name().to_owned()),
+        (_, NodeId::Path(path)) => path.name().map(ToOwned::to_owned),
+        (Some(_) | None, NodeId::Symbol(_)) => None,
+    };
+    name.unwrap_or_else(|| node.to_string())
+}
+
+/// Lays out the shared records' directory and says whether a remote is on
+/// a host that serves public repositories.
+pub(crate) fn run_init() -> Result<String, Failure> {
+    let place = place()?;
+    let root = Root::open(&place.root).map_err(failed)?;
+    let mut out = format!("records are kept in {SHARED}/, committed with the code\n");
+    for (name, bytes) in [("README.md", README), (".gitattributes", ATTRIBUTES)] {
+        let path = shared_dir().child(name).map_err(failed)?;
+        let added = root
+            .add(&path, bytes.as_bytes(), Access::Shared)
+            .map_err(failed)?;
+        let done = match added {
+            Added::Written => "made",
+            Added::AlreadyThere => "already there",
+        };
+        out.push_str(&format!("  {} {done}\n", path.as_str()));
+    }
+    let remotes = place
+        .git
+        .remotes(&place.root, Limits::default())
+        .map_err(failed)?;
+    for (name, url) in remotes {
+        if store::on_public_host(&url) {
+            out.push_str(&format!(
+                "  records under .logos/ are committed with the code: if {} is public, so are they; `logos decide --private` keeps one on this machine\n",
+                defuse(&name, Shape::Line, PATH_SHOWN)
+            ));
+        }
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parsed(args: &[&str]) -> Result<Decide, Refused> {
+        parse(args.iter().map(OsString::from))
+    }
+
+    #[test]
+    fn the_arguments_of_decide_are_what_was_decided_and_its_options() {
+        let asked = parsed(&[
+            "Refuse it.",
+            "--why",
+            "Because.",
+            "--turned-down",
+            "Cut it.",
+            "--turned-down",
+            "Keep it.",
+            "--about",
+            "src/a.rs:3",
+            "--private",
+        ])
+        .expect("read");
+        assert_eq!(asked.what.as_deref(), Some("Refuse it."));
+        assert_eq!(asked.why.as_deref(), Some("Because."));
+        assert_eq!(asked.turned_down, ["Cut it.", "Keep it."]);
+        assert_eq!(asked.about.as_deref(), Some("src/a.rs:3"));
+        assert!(asked.private);
+    }
+
+    #[test]
+    fn decide_refuses_an_option_twice_an_unknown_one_one_with_no_value_and_no_what() {
+        assert_eq!(
+            parsed(&["a", "--why", "x", "--why", "y"]),
+            Err(Refused::Argument(OsString::from("--why")))
+        );
+        assert_eq!(
+            parsed(&["a", "b"]),
+            Err(Refused::Argument(OsString::from("b")))
+        );
+        assert_eq!(
+            parsed(&["a", "--fast"]),
+            Err(Refused::Argument(OsString::from("--fast")))
+        );
+        assert_eq!(
+            parsed(&["a", "--about"]),
+            Err(Refused::Argument(OsString::from("--about")))
+        );
+        assert_eq!(parsed(&["--private"]), Err(Refused::NoWhat));
+        assert_eq!(
+            parsed(&["a", "--private", "--private"]),
+            Err(Refused::Argument(OsString::from("--private")))
+        );
+    }
+}

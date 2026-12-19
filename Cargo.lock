@@ -112,6 +112,7 @@ version = "0.1.0"
 dependencies = [
  "niobe-logos-core",
  "niobe-logos-index",
+ "niobe-logos-records",
  "niobe-logos-repo",
  "niobe-logos-scip",
  "niobe-logos-syntax",

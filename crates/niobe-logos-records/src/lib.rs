@@ -16,7 +16,7 @@ mod extensions;
 mod read;
 mod write;
 
-use niobe_logos_core::{Decision, Sha256};
+use niobe_logos_core::{Decision, Sha256, Timestamp};
 
 pub use extensions::{EXTENSION_TEXT, Extensions};
 pub use read::{Read, ReadError, read, read_named};
@@ -65,4 +65,16 @@ pub fn name_of(hash: &Sha256) -> String {
     let written = hash.to_string();
     let hex = written.strip_prefix(Sha256::PREFIX).unwrap_or(&written);
     format!("{hex}.md")
+}
+
+/// `at` as a record writes it, `2026-12-19T14:02:00.123Z`; `None` outside
+/// the years 0 to 9999, which no record holds.
+#[must_use]
+pub fn written_time(at: Timestamp) -> Option<String> {
+    civil::Civil::of(at).map(|at| {
+        format!(
+            "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",
+            at.year, at.month, at.day, at.hour, at.minute, at.second, at.milli
+        )
+    })
 }

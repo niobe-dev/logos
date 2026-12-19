@@ -2,10 +2,12 @@
 // Copyright (c) Viacheslav Shynkarenko
 
 //! What the `logos` binary does, apart from reading its arguments: where
-//! the index is kept, and indexing a repository into it.
+//! the index is kept, indexing a repository into it, where a decision lands
+//! and where records are kept.
 
 pub mod anchoring;
 pub mod cache;
 pub mod graph;
 pub mod indexing;
 pub mod precise;
+pub mod store;

@@ -3,8 +3,11 @@
 
 //! The `logos` binary.
 //!
-//! It indexes the repository it is run in, says what the index covers and
-//! shows the links between the parts at one level of it.
+//! It indexes the repository it is run in, says what the index covers,
+//! shows the links between the parts at one level of it, and records the
+//! decisions made about them on the parts they are about.
+
+mod deciding;
 
 use std::ffi::OsString;
 use std::fmt;
@@ -60,13 +63,30 @@ commands:
              <path>, the repository's root where none is given: how many uses
              each stands for, how many the compiler resolved, and the module a
              link passes through where every use names one
+  decide <what> [--about <part>] [--why <text>] [--turned-down <text>]...
+         [--rule <text> [--test <name> | --proof <path>]]
+         [--supersedes <record>] [--private]
+             record a decision on the part it is about: <part> is a symbol, a
+             path or <path>:<line>, and the decision lands on the narrowest part
+             holding it; with no --about it lands on the parts the uncommitted
+             change touches, and with nothing changed on the repository's root.
+             It is kept under .logos/records/, committed with the code, or with
+             --private on this machine alone. A record is never changed: a
+             correction is a new decision that --supersedes the old one
+  decisions [<part>]
+             the decisions on <part>, the repository's root where none is
+             given, and on everything under it, counted by the parts under it
+  init       lay out .logos/records/, and say whether a remote is on a host
+             that serves public repositories, where the records may be public
   --version  print the version
   --help     print this
 
 The index is a cache in the user's cache directory (LOGOS_CACHE_DIR, else
 XDG_CACHE_HOME, else ~/Library/Caches on macOS and ~/.cache elsewhere), never in
 the repository; removing it loses nothing, and rust-analyzer's build is kept
-there too. Only Rust files are read so far. A link from a file changed since
+there too. Private records are kept in the user's data directory (LOGOS_DATA_DIR,
+else XDG_DATA_HOME, else ~/Library/Application Support on macOS and
+~/.local/share elsewhere). Only Rust files are read so far. A link from a file changed since
 rust-analyzer last ran is read from the text alone, and says best effort.
 ";
 
@@ -82,6 +102,14 @@ enum Request {
     Status,
     /// The links under a path, the root where none is given.
     Links(Option<OsString>),
+    /// A decision to record.
+    Decide(Box<deciding::Decide>),
+    /// The decisions on a part and under it, the root where none is given.
+    Decisions(Option<OsString>),
+    /// The shared records laid out.
+    Init,
+    /// `decide` with no decision given.
+    NoDecision,
     /// No argument at all.
     Nothing,
     /// An argument `logos` does not know, as it was given.
@@ -92,6 +120,13 @@ fn request(mut args: impl Iterator<Item = OsString>) -> Request {
     let Some(first) = args.next() else {
         return Request::Nothing;
     };
+    if first == "decide" {
+        return match deciding::parse(args) {
+            Ok(asked) => Request::Decide(Box::new(asked)),
+            Err(deciding::Refused::Argument(argument)) => Request::Unknown(argument),
+            Err(deciding::Refused::NoWhat) => Request::NoDecision,
+        };
+    }
     let second = args.next();
     if let Some(third) = args.next() {
         return Request::Unknown(third);
@@ -103,7 +138,9 @@ fn request(mut args: impl Iterator<Item = OsString>) -> Request {
         (Some("index"), Some(flag)) if flag == "--precise" => Request::Index { precise: true },
         (Some("status"), None) => Request::Status,
         (Some("links"), path) => Request::Links(path),
-        (Some("--version" | "-V" | "--help" | "-h" | "index" | "status"), Some(extra)) => {
+        (Some("decisions"), path) => Request::Decisions(path),
+        (Some("init"), None) => Request::Init,
+        (Some("--version" | "-V" | "--help" | "-h" | "index" | "status" | "init"), Some(extra)) => {
             Request::Unknown(extra)
         }
         _ => Request::Unknown(first),
@@ -120,6 +157,16 @@ fn main() -> ExitCode {
         Request::Index { precise } => answered(run_index(precise)),
         Request::Status => answered(run_status()),
         Request::Links(path) => answered(run_links(path.as_deref())),
+        Request::Decide(asked) => answered(deciding::run_decide(&asked)),
+        Request::Decisions(part) => answered(deciding::run_decisions(part.as_deref())),
+        Request::Init => answered(deciding::run_init()),
+        Request::NoDecision => (
+            writeln!(
+                io::stderr().lock(),
+                "logos: decide needs what was decided\n\n{HELP}"
+            ),
+            ExitCode::from(USAGE_ERROR),
+        ),
         Request::Nothing => (
             write!(io::stderr().lock(), "{HELP}"),
             ExitCode::from(USAGE_ERROR),
@@ -515,6 +562,25 @@ mod tests {
         assert_eq!(
             asked(&["links", "src", "more"]),
             Request::Unknown(OsString::from("more"))
+        );
+        assert_eq!(asked(&["init"]), Request::Init);
+        assert_eq!(
+            asked(&["init", "now"]),
+            Request::Unknown(OsString::from("now"))
+        );
+        assert_eq!(asked(&["decisions"]), Request::Decisions(None));
+        assert_eq!(
+            asked(&["decisions", "src"]),
+            Request::Decisions(Some(OsString::from("src")))
+        );
+        assert_eq!(asked(&["decide"]), Request::NoDecision);
+        assert!(matches!(
+            asked(&["decide", "Refuse it."]),
+            Request::Decide(_)
+        ));
+        assert_eq!(
+            asked(&["decide", "Refuse it.", "--fast"]),
+            Request::Unknown(OsString::from("--fast"))
         );
         assert_eq!(
             asked(&["indexes"]),

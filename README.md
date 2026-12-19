@@ -21,8 +21,11 @@ meant for any coding agent.
 
 ## Status
 
-**Early.** This build answers nothing about a repository yet: it carries the vocabulary a fact is
-stated in, a binary that says its version and how it is run, and the checks every change passes.
+**Early.** This build indexes a Rust repository (`logos index`, with `--precise` for the
+compiler's view through `rust-analyzer`), says what the index covers (`logos status`) and the
+links between the parts under a path (`logos links`), and keeps decisions as records on the part
+they are about (`logos decide`, `logos decisions`, `logos init`; the format is in
+[`docs/records.md`](docs/records.md)). `logos --help` lists every command.
 
 ## Building
 
