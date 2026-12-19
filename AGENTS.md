@@ -49,7 +49,10 @@ At the root beside this file: `PRINCIPLES.md` is the binding standard a change i
 each principle with its trigger and its check, the change-risk tiers, the one severity rubric a
 review cites, and the order a change is made in — make it work, then make it right, then practise;
 `CONTRIBUTING.md` is the short version for a contributor; `.claude/skills/` and `.claude/agents/`
-are the workflow and the reviewers that encode both, for an agent working in this tree.
+are the workflow and the reviewers that encode both, for an agent working in this tree;
+`docs/records.md` is the format of a record file — the TOML header between `+++` lines, its keys
+and bounds, the markdown body, and what a reader does with a kind, a key or a version it does not
+know — which `decision.rs` and `anchor.rs` hold the values of.
 
 - **`crates/niobe-logos-core/`** — the shared vocabulary. `provenance.rs` is where a fact came
   from — `Derived` from the code itself, `Recorded` from something that happened, `Asserted` by an
