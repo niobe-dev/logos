@@ -82,7 +82,12 @@ are the workflow and the reviewers that encode both, for an agent working in thi
   count, how many of its uses are exact, its count of each kind, and the part it passes through
   only where every use behind it does; a use inside one child or outside the level is no link
   there, and a use naming a part the tree does not hold, or coming from a folder, is refused.
-  Depends on no other workspace crate.
+  `work.rs` is the type of work a commit did — feature, bug fix, performance, refactoring, tests,
+  docs, upkeep, or unknown — read from its subject: the conventional type, after an emoji where
+  one opens it, as `🐛 fix: …`, or else the emoji's gitmoji meaning where that names one type of
+  work, written as the emoji with or without its variation selector or as its `:code:`; and the
+  commits and lines added and removed a part saw, kept per type of work (`CodeChanges`), which
+  adds up the tree. Merges are the caller's to leave out. Depends on no other workspace crate.
 - **`crates/niobe-logos-cli/`** — the `logos` binary. `main.rs` reads what a run was asked for off
   its first argument: `--version`, `--help`, and a refusal of everything else, an unknown argument
   shown escaped, since a terminal acts on what it is sent. `tests/cli.rs` runs the binary.

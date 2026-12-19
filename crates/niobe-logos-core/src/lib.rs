@@ -21,6 +21,7 @@ pub mod provenance;
 pub mod symbol;
 pub mod text;
 pub mod time;
+pub mod work;
 
 pub use ids::{CommitId, ModelId, SessionId, Sha256};
 pub use label::Label;
@@ -32,3 +33,4 @@ pub use provenance::Provenance;
 pub use symbol::Symbol;
 pub use text::{Bound, Text};
 pub use time::Timestamp;
+pub use work::{Changes, CodeChanges, WorkType};
