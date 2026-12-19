@@ -87,7 +87,14 @@ are the workflow and the reviewers that encode both, for an agent working in thi
   one opens it, as `🐛 fix: …`, or else the emoji's gitmoji meaning where that names one type of
   work, written as the emoji with or without its variation selector or as its `:code:`; and the
   commits and lines added and removed a part saw, kept per type of work (`CodeChanges`), which
-  adds up the tree. Merges are the caller's to leave out. Depends on no other workspace crate.
+  adds up the tree. Merges are the caller's to leave out. `attention.rs` is the tokens spent on
+  the code per model — input, output, cache writes and cache reads — measured for a session and
+  given to parts as shares: `apportion` shares a total out by weights by largest remainder, so the
+  shares add up to it exactly and a weight of zero gets nothing, an `Attention` is a part's tokens
+  per model with the rules that shared them, built only with a rule and keeping every rule when
+  two are added, and the `Ledger` is each model's measured total beside what no part was given,
+  the total less what was shared out, a share of a model never measured or beyond what it spent
+  refused. Depends on no other workspace crate.
 - **`crates/niobe-logos-cli/`** — the `logos` binary. `main.rs` reads what a run was asked for off
   its first argument: `--version`, `--help`, and a refusal of everything else, an unknown argument
   shown escaped, since a terminal acts on what it is sent. `tests/cli.rs` runs the binary.

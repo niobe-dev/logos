@@ -11,6 +11,7 @@
 //! constructor that refuses what it cannot hold, so a value that exists is a
 //! valid one.
 
+pub mod attention;
 pub mod ids;
 pub mod label;
 pub mod link;
@@ -23,6 +24,7 @@ pub mod text;
 pub mod time;
 pub mod work;
 
+pub use attention::{Attention, Ledger, Tokens, apportion};
 pub use ids::{CommitId, ModelId, SessionId, Sha256};
 pub use label::Label;
 pub use link::{Known, Link, LinkKind, Use};
