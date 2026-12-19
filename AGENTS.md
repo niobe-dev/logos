@@ -52,8 +52,17 @@ review cites, and the order a change is made in — make it work, then make it r
 are the workflow and the reviewers that encode both, for an agent working in this tree.
 
 - **`crates/niobe-logos-core/`** — the shared vocabulary. `provenance.rs` is where a fact came
-  from — `Derived` from the code itself, `Recorded` from something that happened, `Asserted` by an agent
-  or a person — and the word each is shown with. Depends on no other workspace crate.
+  from — `Derived` from the code itself, `Recorded` from something that happened, `Asserted` by an
+  agent or a person — and the word each is shown with. What came from outside is held in types
+  that refuse what they cannot hold when built: `text.rs` is words a person or an agent wrote,
+  never blank, held to a bound in characters for a line and in bytes for a body, with no control
+  character but the line breaks and tabs a body allows, and no `Display`, so nothing prints it
+  raw; `label.rs` is a short lowercase name a rule, a namespace or a key is called by; `ids.rs`
+  is a model's and a session's id as a harness spelled them, a commit's full name, and a SHA-256
+  digest written with its algorithm; `path.rs` is a path inside the repository read by its parts,
+  the empty path being the root, refused where it climbs, is absolute or holds a control
+  character; `time.rs` is a moment handed in, since nothing here reads the clock; `non_empty.rs`
+  is a list that cannot be empty. Depends on no other workspace crate.
 - **`crates/niobe-logos-cli/`** — the `logos` binary. `main.rs` reads what a run was asked for off
   its first argument: `--version`, `--help`, and a refusal of everything else, an unknown argument
   shown escaped, since a terminal acts on what it is sent. `tests/cli.rs` runs the binary.

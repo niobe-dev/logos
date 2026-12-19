@@ -6,7 +6,23 @@
 //! Every other crate of the workspace states what it knows about a codebase
 //! in these terms, and this crate names none of them, so that a parser's, a
 //! store's or a protocol's own types cannot become what a fact is.
+//!
+//! Every type here that holds something from outside is built through a
+//! constructor that refuses what it cannot hold, so a value that exists is a
+//! valid one.
 
+pub mod ids;
+pub mod label;
+pub mod non_empty;
+pub mod path;
 pub mod provenance;
+pub mod text;
+pub mod time;
 
+pub use ids::{CommitId, ModelId, SessionId, Sha256};
+pub use label::Label;
+pub use non_empty::NonEmpty;
+pub use path::RepoPath;
 pub use provenance::Provenance;
+pub use text::{Bound, Text};
+pub use time::Timestamp;
