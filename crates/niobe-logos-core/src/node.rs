@@ -265,6 +265,26 @@ impl Tree {
         None
     }
 
+    /// The narrowest node that is or holds both `one` and `other`; `None`
+    /// where either is not in the tree.
+    #[must_use]
+    pub fn holding_both(&self, one: &NodeId, other: &NodeId) -> Option<&Node> {
+        let mut above_one = Vec::new();
+        let mut at = Some(*self.index.get(one)?);
+        while let Some(here) = at {
+            above_one.push(here);
+            at = self.parent[here];
+        }
+        let mut at = Some(*self.index.get(other)?);
+        while let Some(here) = at {
+            if above_one.contains(&here) {
+                return Some(&self.nodes[here]);
+            }
+            at = self.parent[here];
+        }
+        None
+    }
+
     /// Each node's figure: its own, from `own`, plus everything under it. A
     /// node `own` does not name counts as nothing of its own.
     ///

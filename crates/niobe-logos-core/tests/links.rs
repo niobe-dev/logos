@@ -7,9 +7,10 @@
 //! Each seed lays out folders, files, types and functions at random, makes
 //! random uses between the parts inside files, and holds every link at
 //! every level to the uses whose two ends sit under two different children
-//! of that level: their count, how many are exact, each kind's count, and
-//! the part they pass through where every one that names a way names the
-//! same, none came directly and one names it at all.
+//! of that level: their count, how many are exact, each kind's count, how
+//! many came directly and through each part, and the part they pass through
+//! — the narrowest holding every part one names, where one names any and
+//! none came directly, under the level and neither end of the link.
 
 #![allow(
     clippy::expect_used,
@@ -183,23 +184,59 @@ fn expected(laid: &Laid, level: &NodeId, uses: &[Use]) -> BTreeMap<(NodeId, Node
     all
 }
 
-/// The part a link passes through: the one every use that names a way
-/// names, where none came directly and at least one names a part.
-fn through(routes: &[Route]) -> Option<&NodeId> {
+/// `id` and every part above it, by walking parents.
+fn ancestry(laid: &Laid, id: &NodeId) -> Vec<NodeId> {
+    let mut all = vec![id.clone()];
+    while let Some(above) = all.last().and_then(|at| laid.parent.get(at)) {
+        all.push(above.clone());
+    }
+    all
+}
+
+/// The part a link from `from` to `to` under `level` passes through.
+fn through(
+    laid: &Laid,
+    level: &NodeId,
+    ends: (&NodeId, &NodeId),
+    routes: &[Route],
+) -> Option<NodeId> {
     if routes.contains(&Route::Direct) {
         return None;
     }
-    let mut parts = routes.iter().filter_map(|route| match route {
-        Route::Through(part) => Some(part),
-        Route::Direct | Route::Unwritten => None,
-    });
-    let first = parts.next()?;
-    parts.all(|part| part == first).then_some(first)
+    let parts: Vec<&NodeId> = routes
+        .iter()
+        .filter_map(|route| match route {
+            Route::Through(part) => Some(part),
+            Route::Direct | Route::Unwritten => None,
+        })
+        .collect();
+    let (first, rest) = parts.split_first()?;
+    let holding = ancestry(laid, first).into_iter().find(|candidate| {
+        rest.iter()
+            .all(|part| ancestry(laid, part).contains(candidate))
+    })?;
+    let strictly_under = holding != *level && ancestry(laid, &holding).contains(level);
+    (strictly_under && holding != *ends.0 && holding != *ends.1).then_some(holding)
+}
+
+/// How many routes came directly, and through each part.
+fn passed(routes: &[Route]) -> (u64, BTreeMap<NodeId, u64>) {
+    let mut direct = 0;
+    let mut parts = BTreeMap::new();
+    for route in routes {
+        match route {
+            Route::Direct => direct += 1,
+            Route::Through(part) => *parts.entry(part.clone()).or_insert(0) += 1,
+            Route::Unwritten => {}
+        }
+    }
+    (direct, parts)
 }
 
 #[test]
 fn every_link_at_every_level_counts_the_uses_between_the_parts_under_its_two_ends() {
     let mut links_seen = 0_u64;
+    let mut passing = 0_u64;
     for seed in 0..500 {
         let mut random = Seeded(seed);
         let laid = lay_out(&mut random);
@@ -223,12 +260,19 @@ fn every_link_at_every_level_counts_the_uses_between_the_parts_under_its_two_end
                 );
                 assert_eq!(
                     link.through(),
-                    through(&wanted.routes),
+                    through(&laid, level, (&key.0, &key.1), &wanted.routes).as_ref(),
                     "seed {seed}, level {level}"
                 );
+                if link.through().is_some() {
+                    passing += 1;
+                }
+                let (direct, parts) = passed(&wanted.routes);
+                assert_eq!(link.direct(), direct, "seed {seed}, level {level}");
+                assert_eq!(link.passed(), &parts, "seed {seed}, level {level}");
                 links_seen += 1;
             }
         }
     }
     assert!(links_seen > 2_000, "the seeds made {links_seen} links");
+    assert!(passing > 100, "{passing} links passed through a part");
 }

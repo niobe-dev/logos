@@ -82,15 +82,18 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   cycle, and sums any figure up it (`Tree::rolled_up`, by the `Total` a figure adds with, which
   saturates), each part its own plus everything under it, a figure on a part the tree does not
   hold refused rather than dropped, and finds the child of a part that holds another
-  (`Tree::child_holding`). `link.rs` is how parts use one another: a `Use` at the finest parts an
+  (`Tree::child_holding`) and the narrowest part that is or holds two (`Tree::holding_both`).
+  `link.rs` is how parts use one another: a `Use` at the finest parts an
   analysis named — what it does (calls, references, imports, implements), whether an analysis
   resolved it or a named rule guessed it, and its `Route`: written directly, written through a
   namespace or file that is not where the part is — a re-export — or unwritten, as a method called
   on a value names no path —
   rolled up by `Tree::links_at` to the links between the children of one part, each with its
-  count, how many of its uses are exact, its count of each kind, and the part it passes through
-  where every use that names a way names that part and none came directly, an unwritten use saying
-  nothing either way; a use inside one child or outside the level is no link
+  count, how many of its uses are exact, its count of each kind, how many came directly and
+  through each part (`Link::passed`), and the part it passes through — the narrowest holding every
+  part a use came through, where one did and none came directly, under the level and neither end
+  of the link — an unwritten use saying nothing either way; a use inside one child or outside the
+  level is no link
   there, and a use naming a part the tree does not hold, or coming from a folder, is refused.
   `work.rs` is the type of work a commit did — feature, bug fix, performance, refactoring, tests,
   docs, upkeep, or unknown — read from its subject: the conventional type, after an emoji where

@@ -74,37 +74,9 @@ pub struct Link {
     uses: u64,
     exact: u64,
     by_kind: BTreeMap<LinkKind, u64>,
-    way: Way,
-}
-
-/// The way the uses behind a link came, as far as they have been counted.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum Way {
-    /// None of them said.
-    Unsaid,
-    /// Every one that said came through this part.
-    Through(NodeId),
-    /// One came directly, or two came through different parts.
-    Mixed,
-}
-
-impl Way {
-    fn of(route: &Route) -> Self {
-        match route {
-            Route::Direct => Self::Mixed,
-            Route::Through(part) => Self::Through(part.clone()),
-            Route::Unwritten => Self::Unsaid,
-        }
-    }
-
-    fn and(self, route: &Route) -> Self {
-        match (self, Self::of(route)) {
-            (Self::Mixed, _) | (_, Self::Mixed) => Self::Mixed,
-            (Self::Unsaid, other) | (other, Self::Unsaid) => other,
-            (Self::Through(one), Self::Through(two)) if one == two => Self::Through(one),
-            (Self::Through(_), Self::Through(_)) => Self::Mixed,
-        }
-    }
+    direct: u64,
+    passed: BTreeMap<NodeId, u64>,
+    through: Option<NodeId>,
 }
 
 impl Link {
@@ -145,16 +117,28 @@ impl Link {
         &self.by_kind
     }
 
-    /// The part the uses behind the link were brought in through, where
-    /// at least one says it was and every one that says how came through
-    /// it; `None` where any came directly or through another part, or none
-    /// says. A use with no path written ([`Route::Unwritten`]) says nothing.
+    /// How many uses behind the link were written with a path straight to
+    /// where their part is.
+    #[must_use]
+    pub const fn direct(&self) -> u64 {
+        self.direct
+    }
+
+    /// Each part a use behind the link was written through, with how many
+    /// were; a use with no path written ([`Route::Unwritten`]) is in none.
+    #[must_use]
+    pub const fn passed(&self) -> &BTreeMap<NodeId, u64> {
+        &self.passed
+    }
+
+    /// The part the uses behind the link were brought in through: the
+    /// narrowest part holding every part one of them was written through,
+    /// where at least one was and none came directly, and where that part is
+    /// under the level and neither end of the link, either of which says
+    /// nothing of the way. A use with no path written says nothing either.
     #[must_use]
     pub const fn through(&self) -> Option<&NodeId> {
-        match &self.way {
-            Way::Through(part) => Some(part),
-            Way::Unsaid | Way::Mixed => None,
-        }
+        self.through.as_ref()
     }
 }
 
@@ -208,7 +192,28 @@ impl Tree {
                 }
             }
         }
-        Ok(links.into_values().collect())
+        Ok(links
+            .into_values()
+            .map(|mut link| {
+                link.through = self.passed_through(level, &link);
+                link
+            })
+            .collect())
+    }
+
+    /// The part `link`'s uses passed through, as [`Link::through`] says.
+    fn passed_through(&self, level: &NodeId, link: &Link) -> Option<NodeId> {
+        if link.direct > 0 {
+            return None;
+        }
+        let mut parts = link.passed.keys();
+        let first = parts.next()?;
+        let mut holding = self.get(first)?.id();
+        for part in parts {
+            holding = self.holding_both(holding, part)?.id();
+        }
+        let under_level = self.child_holding(level, holding).is_some();
+        (under_level && holding != &link.from && holding != &link.to).then(|| holding.clone())
     }
 
     /// A use whose every part is in the tree and which comes from code.
@@ -235,18 +240,21 @@ impl Tree {
 impl Link {
     /// The link one use makes between the two parts it joins.
     fn first((from, to): (NodeId, NodeId), one: &Use) -> Self {
-        Self {
+        let mut link = Self {
             from,
             to,
-            uses: 1,
-            exact: u64::from(one.known == Known::Exact),
-            by_kind: BTreeMap::from([(one.kind, 1)]),
-            way: Way::of(&one.route),
-        }
+            uses: 0,
+            exact: 0,
+            by_kind: BTreeMap::new(),
+            direct: 0,
+            passed: BTreeMap::new(),
+            through: None,
+        };
+        link.add(one);
+        link
     }
 
-    /// Counts one more use in, keeping the part passed through only while
-    /// every use shares it.
+    /// Counts one more use in.
     fn add(&mut self, one: &Use) {
         self.uses = self.uses.saturating_add(1);
         if one.known == Known::Exact {
@@ -254,7 +262,14 @@ impl Link {
         }
         let kind = self.by_kind.entry(one.kind).or_insert(0);
         *kind = kind.saturating_add(1);
-        self.way = std::mem::replace(&mut self.way, Way::Mixed).and(&one.route);
+        match &one.route {
+            Route::Direct => self.direct = self.direct.saturating_add(1),
+            Route::Through(part) => {
+                let passed = self.passed.entry(part.clone()).or_insert(0);
+                *passed = passed.saturating_add(1);
+            }
+            Route::Unwritten => {}
+        }
     }
 }
 
@@ -421,6 +436,49 @@ mod tests {
             .links_at(&path(""), &one_direct)
             .expect("in the tree");
         assert_eq!(links[0].through(), None);
+    }
+
+    #[test]
+    fn uses_through_two_parts_pass_through_the_narrowest_part_holding_both() {
+        let repo = repo();
+        let mir_facts = path("mir/facts.rs");
+        let through = |part: &NodeId| exact(&repo.emit, &repo.check, LinkKind::Calls, Some(part));
+        let both_in_mir = [
+            through(&repo.mir_mod),
+            through(&mir_facts),
+            through(&mir_facts),
+        ];
+        let links = repo
+            .tree
+            .links_at(&path(""), &both_in_mir)
+            .expect("in the tree");
+        assert_eq!(links[0].through(), Some(&path("mir")));
+        assert_eq!(
+            links[0].passed().iter().collect::<Vec<_>>(),
+            [(&mir_facts, &2), (&repo.mir_mod, &1)]
+        );
+        assert_eq!(links[0].direct(), 0);
+        let only_the_root_holds_both = [through(&repo.mir_mod), through(&path("codegen/emit.rs"))];
+        let links = repo
+            .tree
+            .links_at(&path(""), &only_the_root_holds_both)
+            .expect("in the tree");
+        assert_eq!(links[0].through(), None);
+        let into_the_end_itself = [exact(
+            &repo.emit,
+            &repo.facts,
+            LinkKind::Calls,
+            Some(&path("mir")),
+        )];
+        let links = repo
+            .tree
+            .links_at(&path(""), &into_the_end_itself)
+            .expect("in the tree");
+        assert_eq!(
+            links[0].through(),
+            None,
+            "a link to mir through mir says nothing"
+        );
     }
 
     #[test]
