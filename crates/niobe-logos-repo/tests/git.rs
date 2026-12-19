@@ -449,3 +449,39 @@ fn asking_what_changed_writes_nothing_in_the_repository() {
     assert_eq!(fs::read(&index).expect("the index is there"), before);
     assert_eq!(entries(&scratch.repo().join(".git")), listed);
 }
+
+#[test]
+fn the_top_of_a_work_tree_is_found_from_a_directory_inside_it() {
+    let scratch = Scratch::new();
+    scratch.git(&["init", "-q"]);
+    scratch.write("deep/er/a.rs", b"fn a() {}\n");
+
+    let top = real_git()
+        .toplevel(&scratch.repo().join("deep/er"), Limits::default())
+        .expect("git answers");
+
+    assert_eq!(
+        fs::canonicalize(top).expect("the top is there"),
+        fs::canonicalize(scratch.repo()).expect("the repository is there")
+    );
+}
+
+#[test]
+fn outside_a_work_tree_there_is_no_top_and_git_says_why() {
+    let scratch = Scratch::new();
+
+    let error = real_git()
+        .toplevel(&scratch.repo(), Limits::default())
+        .expect_err("no repository is there");
+
+    assert!(
+        matches!(
+            error,
+            GitError::Failed {
+                code: Some(128),
+                ..
+            }
+        ),
+        "{error:?}"
+    );
+}

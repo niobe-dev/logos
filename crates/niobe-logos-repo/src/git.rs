@@ -7,6 +7,7 @@ use std::ffi::{OsStr, OsString};
 use std::fmt;
 use std::fs;
 use std::io::{self, Read};
+use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -42,6 +43,9 @@ const LIST: [&str; 5] = [
     "--others",
     "--exclude-standard",
 ];
+
+/// The top of the work tree a directory is in.
+const TOPLEVEL: [&str; 2] = ["rev-parse", "--show-toplevel"];
 
 /// The commit checked out, or nothing where there is none yet.
 const HEAD: [&str; 4] = ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"];
@@ -125,6 +129,23 @@ impl Git {
     pub fn list(&self, root: &Path, limits: Limits) -> Result<Listing, GitError> {
         let output = self.run(root, &LIST, limits)?.into_success()?;
         Ok(Listing::read(&output))
+    }
+
+    /// The top of the work tree `dir` is in, as git writes it.
+    pub fn toplevel(&self, dir: &Path, limits: Limits) -> Result<PathBuf, GitError> {
+        let ran = self.run(dir, &TOPLEVEL, limits)?;
+        let command = ran.command.clone();
+        let mut output = ran.into_success()?;
+        if output.last() == Some(&b'\n') {
+            output.pop();
+        }
+        match output.is_empty() || output.contains(&b'\n') || output.contains(&0) {
+            true => Err(GitError::Malformed {
+                command,
+                what: "a directory",
+            }),
+            false => Ok(PathBuf::from(OsString::from_vec(output))),
+        }
     }
 
     /// The commit checked out in the repository at `root`, or `None` where
