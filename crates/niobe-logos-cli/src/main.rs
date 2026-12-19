@@ -32,6 +32,9 @@ const FAILED: u8 = 1;
 /// The most files lying over the commit `status` names one by one.
 const OVERLAID_SHOWN: usize = 20;
 
+/// The most parts a link passed through `links` names one by one.
+const PASSED_SHOWN: usize = 5;
+
 /// The most bytes of a path or a reason `status` shows.
 const PATH_SHOWN: usize = 300;
 
@@ -380,11 +383,35 @@ fn shown_links(loaded: &Loaded, graph: &Graph, level: &NodeId, links: &[Link]) -
                 ", through {}",
                 defuse(&through.to_string(), Shape::Line, PATH_SHOWN)
             ));
+            if link.passed().len() > 1 {
+                line.push_str(&format!(" ({})", passed(link)));
+            }
         }
         out.push_str(&line);
         out.push('\n');
     }
     out
+}
+
+/// The parts a link's uses were written through, the most used first, with
+/// how many uses each.
+fn passed(link: &Link) -> String {
+    let mut parts: Vec<(&NodeId, &u64)> = link.passed().iter().collect();
+    parts.sort_by(|a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
+    let mut shown: Vec<String> = parts
+        .iter()
+        .take(PASSED_SHOWN)
+        .map(|(part, uses)| {
+            format!(
+                "{} {uses}",
+                defuse(&part.to_string(), Shape::Line, PATH_SHOWN)
+            )
+        })
+        .collect();
+    if parts.len() > PASSED_SHOWN {
+        shown.push(format!("and {} more", parts.len() - PASSED_SHOWN));
+    }
+    shown.join(", ")
 }
 
 fn run_status() -> Result<String, Failure> {

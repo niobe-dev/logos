@@ -144,11 +144,12 @@ fn the_compiler_finds_the_callers_through_a_trait_a_generic_and_a_re_export() {
                 "geometry/square/impl#[Square][Shape]area().",
                 &["report/describe()."]
             ),
+            ("report/build().", &["report/named/built()."]),
         ])
     );
     assert_eq!(
         graph.uses().len(),
-        28,
+        30,
         "one use for each reference the README lists"
     );
     assert!(graph.uses().iter().all(|one| one.known == Known::Exact));
@@ -163,7 +164,10 @@ fn without_the_compiler_the_syntax_tier_answers_each_use_best_effort() {
 
     assert_eq!(
         callers(&graph),
-        expected(&[("geometry/total().", &["stats/of_squares()."])])
+        expected(&[
+            ("geometry/total().", &["stats/of_squares()."]),
+            ("report/build().", &["report/named/built()."]),
+        ])
     );
     assert!(!graph.uses().is_empty());
     assert!(
@@ -216,7 +220,7 @@ fn each_link_under_src_counts_the_uses_between_the_parts_under_its_ends() {
             (
                 path("src/report.rs"),
                 path("src/geometry"),
-                6,
+                7,
                 facade.clone()
             ),
             (path("src/report.rs"), path("src/geometry.rs"), 1, facade),

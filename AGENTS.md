@@ -278,13 +278,16 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   for each. A run that fails, an index cut short or one too large is said after what the syntax
   tier did, which stands, as does what the compiler kept of each file before. `links` builds the
   graph from the index (`graph::load`) and prints the links between the parts under a path: their
-  uses, how many the compiler resolved, best effort where not all, and the module a link passes
-  through. `graph.rs` is the code graph: a tree of the folders and files git lists and the parts
+  uses, how many the compiler resolved, best effort where not all, and the part a link passes
+  through, with each part its uses came through and how many where there are several. `graph.rs` is the code graph: a tree of the folders and files git lists and the parts
   each file's syntax names, a part named twice kept once and counted, and the uses between them —
   the compiler's, exact, for each file whose content is what its SCIP document was read from, and
   the syntax tier's, best effort, for every other — each compiler use's kind and way read from the
   path the file writes on its line: through the longest module that path names before the part's
-  own name, direct where that module holds the part, unsaid where no path is written.
+  own name, direct where that module holds the part, unsaid where no path is written or where it
+  runs through the module the use is in or one around it other than the crate's root — `super::`
+  from an inline module or a `mod tests;` reaches what the module above imported, and that import
+  says the way.
   `tests/graph.rs` builds it for the scip crate's `calls` fixture and holds its callers and its
   links under `src` to the README's tables, the syntax tier's callers beside them, and a file
   edited since the compiler read it answered by the syntax tier. `tests/precise.rs` runs `index

@@ -11,7 +11,7 @@ A crate small enough to read whole, written for the compiler tier. It has:
   (`stats::largest`) and inside a generic (`geometry::total`);
 - a trait's associated function called through a type parameter (`T::sides()`);
 - a module, `report`, that names the shapes only through another module's re-exports
-  (`facade`).
+  (`facade`), and a module inside it, `report::named`, that names them through `super::`.
 
 `index.scip` is what `rust-analyzer scip` 1.91.0 (f8297e35 2025-10-28) wrote of the crate. It was
 run on a copy outside the repository with `CARGO_TARGET_DIR` set outside it too, since the indexer
@@ -53,6 +53,8 @@ A module is defined on the first line of its own file.
 | `src/report.rs` | 1 | `cargo calls . report/` |
 | `src/report.rs` | 9 | `cargo calls . report/build().` |
 | `src/report.rs` | 14 | `cargo calls . report/describe().` |
+| `src/report.rs` | 19 | `cargo calls . report/named/` |
+| `src/report.rs` | 21 | `cargo calls . report/named/built().` |
 | `src/geometry.rs` | 1 | `cargo calls . geometry/` |
 | `src/geometry.rs` | 9 | `cargo calls . geometry/Shape#` |
 | `src/geometry.rs` | 11 | `cargo calls . geometry/Shape#area().` |
@@ -89,6 +91,8 @@ named both as the field and as the parameter it takes its value from; the parame
 | `src/report.rs` | 10 | `cargo calls . geometry/square/impl#[Square]new().` |
 | `src/report.rs` | 14 | `cargo calls . geometry/square/Square#` |
 | `src/report.rs` | 15 | `cargo calls . geometry/square/impl#[Square][Shape]area().` |
+| `src/report.rs` | 21 | `cargo calls . geometry/square/Square#` |
+| `src/report.rs` | 22 | `cargo calls . report/build().` |
 | `src/geometry.rs` | 20 | `cargo calls . geometry/Shape#` |
 | `src/geometry.rs` | 21 | `cargo calls . geometry/Shape#area().` |
 | `src/geometry.rs` | 22 | `cargo calls . geometry/Shape#sides().` |
@@ -121,20 +125,22 @@ reads the text alone, so it finds a call only where a path names the function: `
 | `geometry/square/impl#[Square]new().` | `report/build().` | none |
 | `geometry/square/impl#[Square][Shape]area().` | `report/describe().` | none |
 | `geometry/square/impl#[Square][Shape]sides().` | none | none |
-| `report/build().`, `report/describe().`, `stats/of_squares().`, `stats/largest().` | none | none |
+| `report/build().` | `report/named/built().` | `report/named/built().` |
+| `report/describe().`, `report/named/built().`, `stats/of_squares().`, `stats/largest().` | none | none |
 
 ## Links under `src`
 
-The 28 references above, each a use, rolled up to the children of `src`: the files `lib.rs`,
+The 30 references above, each a use, rolled up to the children of `src`: the files `lib.rs`,
 `facade.rs`, `geometry.rs`, `report.rs` and `stats.rs`, and the folder `geometry`, which holds
 `square.rs`. A use inside one child is no link at this level: the three in `geometry.rs` (lines
-20, 21, 22) and the seven in `square.rs` (lines 14, 16, 17 twice, 21 naming `Square`, 23 twice).
-That leaves 18, each counted once below.
+20, 21, 22), the seven in `square.rs` (lines 14, 16, 17 twice, 21 naming `Square`, 23 twice) and
+the one on line 22 of `report.rs`. That leaves 19, each counted once below.
 
 A use's way is read from the path written on its line: the longest module the path names before
 the part's own name, direct where that module holds the part. `report.rs` writes every path to the
-shapes through `crate::facade`, and `square.area()` on its line 15 writes none, which says nothing
-of the way, so both of its links name `facade.rs`.
+shapes through `crate::facade`; `square.area()` on its line 15 writes no path, and
+`super::Square` on its line 21 writes one through `report.rs` itself, whose own import is where
+that name came in, so neither says anything of the way, and both of its links name `facade.rs`.
 
 | From | To | Uses | The references | Through |
 | --- | --- | --- | --- | --- |
@@ -142,6 +148,6 @@ of the way, so both of its links name `facade.rs`.
 | `facade.rs` | `geometry` | 1 | line 7 | — |
 | `geometry` | `geometry.rs` | 2 | `square.rs` lines 6 and 21 naming `Shape` | — |
 | `report.rs` | `geometry.rs` | 1 | line 6 naming `Shape` | `facade.rs` |
-| `report.rs` | `geometry` | 6 | line 6 naming `Square`, 9, 10 twice, 14, 15 | `facade.rs` |
+| `report.rs` | `geometry` | 7 | line 6 naming `Square`, 9, 10 twice, 14, 15, 21 | `facade.rs` |
 | `stats.rs` | `geometry.rs` | 5 | line 7 twice, 11, 15, 16 | — |
 | `stats.rs` | `geometry` | 2 | lines 6 and 10 | — |

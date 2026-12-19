@@ -454,7 +454,14 @@ fn exact(
         let written_as = written_path(file, occurrence, symbol.name().as_str());
         let kind = kind(written_as.as_ref().map(|written| written.kind), &symbol);
         let route = written_as.map_or(Route::Unwritten, |written| {
-            route(file, parts, tree, &to, written.candidate, written.at)
+            route(
+                file,
+                parts,
+                tree,
+                (&from, &to),
+                written.candidate,
+                written.at,
+            )
         });
         uses.push(Use {
             from,
@@ -531,26 +538,37 @@ fn kind(written: Option<LinkKind>, symbol: &Symbol) -> LinkKind {
 /// The way a use came, from the longest module its path names before the
 /// part's own name: direct where that module holds the part, through it
 /// otherwise, unsaid where the path names no module.
+///
+/// A path through the module the use is written in, or one around it other
+/// than the crate's root, is unsaid too: `super::` from an inline module or
+/// from `mod tests;` reaches a name the module above brought in by its own
+/// import, whose use says the way. The root is around every module, and a
+/// path through it names the crate's own re-exports, so it says the way.
 fn route(
     file: &File<'_>,
     parts: &Parts,
     tree: &Tree,
-    to: &NodeId,
+    (from, to): (&NodeId, &NodeId),
     candidate: &Candidate,
     at: usize,
 ) -> Route {
     let segments = candidate.path().segments();
     let before = segments.get(..at).unwrap_or_default();
     let named = (0..=before.len()).rev().find_map(|length| {
-        parts.module(
-            file.items.package(),
-            candidate.path().root(),
-            before.get(..length).unwrap_or_default(),
-        )
+        let names = before.get(..length).unwrap_or_default();
+        parts
+            .module(file.items.package(), candidate.path().root(), names)
+            .map(|module| (names, module))
     });
-    let Some(named) = named else {
+    let Some((names, named)) = named else {
         return Route::Unwritten;
     };
+    let around = matches!(candidate.path().root(), Root::This)
+        && !names.is_empty()
+        && file.items.module().starts_with(names);
+    if around || named == from || tree.child_holding(named, from).is_some() {
+        return Route::Unwritten;
+    }
     match holder(tree, to) {
         Some(holder) if holder == named => Route::Direct,
         Some(_) | None => Route::Through(named.clone()),

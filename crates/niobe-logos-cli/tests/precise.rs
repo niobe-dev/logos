@@ -125,7 +125,7 @@ fn the_indexer_starts_only_when_asked_for_by_name_whatever_the_repository_says()
     assert_eq!(marks.len(), 1, "{marks:?}");
     let links = text(&logos(&scratch, &bin, &["links", "src"]).stdout);
     assert!(
-        links.contains("report.rs -> geometry  6 uses, through src/facade.rs\n"),
+        links.contains("report.rs -> geometry  7 uses, through src/facade.rs\n"),
         "{links}"
     );
     assert!(!links.contains("best effort ("), "{links}");
@@ -234,7 +234,7 @@ fn a_file_edited_while_the_indexer_runs_is_left_to_the_syntax_tier() {
         "{links}"
     );
     assert!(
-        links.contains("report.rs -> geometry  6 uses, through src/facade.rs"),
+        links.contains("report.rs -> geometry  7 uses, through src/facade.rs"),
         "{links}"
     );
 }

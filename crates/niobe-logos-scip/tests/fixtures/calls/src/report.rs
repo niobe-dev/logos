@@ -14,3 +14,11 @@ pub fn build() -> Square {
 pub fn describe(square: &Square) -> u32 {
     square.area()
 }
+
+/// Reports by name, which take the shapes through the module above.
+pub mod named {
+    /// The square `build` makes.
+    pub fn built() -> super::Square {
+        super::build()
+    }
+}
