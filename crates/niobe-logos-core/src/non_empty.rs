@@ -38,6 +38,12 @@ impl<T> NonEmpty<T> {
         &self.first
     }
 
+    /// The last thing, which is the first where there is one.
+    #[must_use]
+    pub fn last(&self) -> &T {
+        self.rest.last().unwrap_or(&self.first)
+    }
+
     /// How many things there are, never 0.
     #[must_use]
     pub fn len(&self) -> usize {
@@ -65,6 +71,8 @@ mod tests {
         assert_eq!(NonEmpty::<u8>::from_vec(Vec::new()), None);
         let three = NonEmpty::from_vec(vec![3, 1, 2]).expect("three things");
         assert_eq!(three.first(), &3);
+        assert_eq!(three.last(), &2);
+        assert_eq!(NonEmpty::one(7).last(), &7);
         assert_eq!(three.len(), 3);
         assert_eq!(three.iter().copied().collect::<Vec<_>>(), [3, 1, 2]);
         assert_eq!(NonEmpty::one(7).len(), 1);

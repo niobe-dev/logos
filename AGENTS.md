@@ -62,7 +62,12 @@ are the workflow and the reviewers that encode both, for an agent working in thi
   digest written with its algorithm; `path.rs` is a path inside the repository read by its parts,
   the empty path being the root, refused where it climbs, is absolute or holds a control
   character; `time.rs` is a moment handed in, since nothing here reads the clock; `non_empty.rs`
-  is a list that cannot be empty. Depends on no other workspace crate.
+  is a list that cannot be empty. `symbol.rs` is what a namespace, a type or a function inside a
+  file is called: SCIP's symbol grammar with the scheme left out, so two indexers of a language
+  name a symbol alike, and the version written `.`, so a release orphans no record —
+  `cargo example . header/read().` — read from that form or from an indexer's whole symbol, a
+  `local` symbol refused, and printed back to the same form. Depends on no other workspace
+  crate.
 - **`crates/niobe-logos-cli/`** — the `logos` binary. `main.rs` reads what a run was asked for off
   its first argument: `--version`, `--help`, and a refusal of everything else, an unknown argument
   shown escaped, since a terminal acts on what it is sent. `tests/cli.rs` runs the binary.

@@ -16,6 +16,7 @@ pub mod label;
 pub mod non_empty;
 pub mod path;
 pub mod provenance;
+pub mod symbol;
 pub mod text;
 pub mod time;
 
@@ -24,5 +25,6 @@ pub use label::Label;
 pub use non_empty::NonEmpty;
 pub use path::RepoPath;
 pub use provenance::Provenance;
+pub use symbol::Symbol;
 pub use text::{Bound, Text};
 pub use time::Timestamp;
