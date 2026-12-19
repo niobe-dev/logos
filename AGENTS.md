@@ -119,6 +119,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   of at most 4 KiB, a whole number, a flag, or a list of at most 64 of them — how it is known and
   when; a namespace from outside may be any label but `logos`, whose keys Logos alone writes, and
   a fact is summed nowhere, since adding two of a kind Logos does not know may mean nothing.
+  `tests/links.rs` rolls random uses up random trees of folders, files, types and functions and
+  holds every link at every level to counts worked out by walking each use's own parents.
   `sha256.rs` is SHA-256 as FIPS 180-4 defines it, fed in pieces (`Hasher`, `Sha256::of`),
   written here since the core depends on no crate and a digest names content rather than guarding
   a secret, held to the standard's vectors and to digests another implementation worked out.
