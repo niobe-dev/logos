@@ -15,7 +15,9 @@
 //! deadline, every failure a [`GitError`] naming what was run.
 
 mod git;
+mod program;
 mod read;
 
-pub use git::{DEADLINE, Git, GitError, Limits, Listing, OUTPUT, Unlistable, Unlisted};
+pub use git::{Git, GitError, Listing, Unlistable, Unlisted};
+pub use program::{DEADLINE, Limits, OUTPUT, Program, Ran, RunError};
 pub use read::{ReadError, Refusal, Root};

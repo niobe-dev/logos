@@ -195,18 +195,21 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   untracked but not ignored — the commit checked out (`head`, none before the first), the root of
   the work tree a directory is in (`toplevel`), and the files whose content differs from it, edited, staged or untracked (`changed`, from `git status`), every
   command with `core.fsmonitor` off, since it names a program a clone's `.git/config` can set, and
-  optional locks off, so that `status` refreshes no `.git/index` — `git` found as an executable file on the absolute entries of `PATH`
-  alone and handed those, since Logos runs in the repository, where an empty or relative entry
-  finds a `git` the clone commits — started in a process group of its own with nothing on its
-  standard input, its listing read to a bound and waited for, pipes and all, to a deadline,
-  past either of which the whole group is ended; each failure a `GitError` naming what was run,
-  with the first line git said, defused; and each name that is not UTF-8 or no `RepoPath` kept
-  apart, shown defused, rather than dropped or carried. `tests/read.rs` provokes each refusal on
+  optional locks off, so that `status` refreshes no `.git/index` — run as `program.rs` runs any
+  program; each failure a `GitError` naming what was run, with the first line git said, defused;
+  and each name that is not UTF-8 or no `RepoPath` kept apart, shown defused, rather than dropped
+  or carried. `program.rs` is `Program`, how every program Logos starts is found and run: an
+  executable file on the absolute entries of `PATH` alone, handed those, since Logos runs in the
+  repository, where an empty or relative entry finds a program the clone commits — started in
+  the directory and with the variables the caller names, in a process group of its own with
+  nothing on its standard input, its output read to a bound and waited for, pipes and all, to a
+  deadline, past either of which the whole group is ended (`RunError`). `tests/read.rs` provokes each refusal on
   a scratch directory: a FIFO, a link to `/dev/zero`, a link out of the root, a directory
   swapped for a link, a file past the limit, bytes that are not UTF-8. `tests/git.rs` lists a
   scratch repository with the real `git`, and runs stand-ins that fail, write names no path can
   be, flood their output, hang, or end leaving a child holding their output open — that child
   checked to be ended — and holds asking what changed to leaving `.git` byte for byte as it was.
+  `tests/program.rs` runs a stand-in where it is asked, with the variables and `PATH` it is handed.
 - **`crates/niobe-logos-index/`** — the index, a cache (§2.7): one SQLite file, `index.sqlite`, in
   a directory the caller names — the user's cache directory, made for its owner alone, never the
   repository — shared by every repository indexed, so two worktrees read each file once. Depends
