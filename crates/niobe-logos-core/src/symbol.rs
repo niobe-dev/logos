@@ -440,6 +440,18 @@ mod tests {
     }
 
     #[test]
+    fn a_methods_identity_names_its_type_and_reads_back_to_itself() {
+        let written = "cargo example . header/Header#read().";
+        let method = parsed(written);
+        assert_eq!(
+            kinds(&method),
+            ["namespace header", "type Header", "method read "]
+        );
+        assert_eq!(parsed(&method.to_string()), method);
+        assert_eq!(method.to_string(), written);
+    }
+
+    #[test]
     fn every_kind_of_descriptor_is_read() {
         let symbol = parsed("cargo example . a/Header#[T]read(+1).(path)LIMIT.meta:emit!");
         assert_eq!(
