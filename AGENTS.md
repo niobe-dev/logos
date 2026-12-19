@@ -252,6 +252,19 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   only through a re-export — against the definitions and references its README works out by hand,
   stores each document and reads it back, and cuts the index short at every byte, changes every
   byte and reads random bytes, none of which may panic.
+- **`crates/niobe-logos-records/`** — records, in the format `docs/records.md` lays out, as bytes:
+  it touches no file. Depends on `niobe-logos-core` and on `toml`'s parser alone, without serde.
+  `write.rs` is `write`, the one form a decision is written in — its keys in a fixed order, one
+  escaping, its time to the millisecond in UTC — so the same decision is the same bytes, named by
+  their SHA-256 (`name_of`), and refuses a part held at another commit than its record and a time
+  outside the years 0 to 9999. `read.rs` is `read` and `read_named`: a file past 32 KiB refused
+  unparsed, one whose name is not its hash refused, its header parsed into an untyped table and
+  each key taken by the reader that knows it, so a key left over refuses the record; a kind it does
+  not know is `Read::OtherKind` and a newer version `Read::Newer`, neither read further.
+  `extensions.rs` is the `[x.<namespace>]` tables, kept and written back in order, each value as a
+  fact holds one. `civil.rs` turns a moment into its UTC date and back. `tests/records.rs` writes
+  thousands of seeded decisions — with quotes, backslashes, header lines and wide characters in
+  their words — and reads each back as itself, and refuses what the format page refuses.
 - **`crates/niobe-logos-cli/`** — the `logos` binary. `main.rs` reads what a run was asked for off
   its first argument: `--version`, `--help`, `index` (with `--precise`), `status`, `links` (with
   a path), and a refusal of everything else,

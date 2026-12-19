@@ -10,6 +10,7 @@ members = [
     "crates/niobe-logos-repo",
     "crates/niobe-logos-index",
     "crates/niobe-logos-scip",
+    "crates/niobe-logos-records",
     "xtask",
 ]
 
@@ -27,6 +28,7 @@ niobe-logos-syntax = { path = "crates/niobe-logos-syntax", version = "0.1.0" }
 niobe-logos-repo = { path = "crates/niobe-logos-repo", version = "0.1.0" }
 niobe-logos-index = { path = "crates/niobe-logos-index", version = "0.1.0" }
 niobe-logos-scip = { path = "crates/niobe-logos-scip", version = "0.1.0" }
+niobe-logos-records = { path = "crates/niobe-logos-records", version = "0.1.0" }
 tree-sitter = "0.27"
 # `fs` for `openat` and `fstatat` with no link followed, which std lacks;
 # `process` to end the process group git is started in. Its `net` feature
@@ -36,6 +38,11 @@ tree-sitter-rust = "0.24"
 # SQLite built from the source rusqlite bundles, so the index behaves the same
 # on every machine rather than on whatever libsqlite3 the system carries.
 rusqlite = { version = "0.40", default-features = false, features = ["bundled"] }
+# A record's header is TOML: parsed into an untyped table and checked key by
+# key, never deserialised into types, and never written by this crate.
+toml = { version = "0.9", default-features = false, features = ["parse", "std"] }
+# The date-time type a parsed header holds, which `toml` names only with serde.
+toml_datetime = { version = "0.7.5", default-features = false, features = ["alloc"] }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

@@ -88,6 +88,15 @@ pub(crate) const ALLOWED_CRATES: &[&str] = &[
     "smallvec",
     "pkg-config",
     "vcpkg",
+    // A record's header: `toml`'s parser alone, with no serde, over
+    // `toml_parser` and `winnow`, its date-times in `toml_datetime` and its
+    // spans in `serde_spanned`, which with serde off is a span and a value.
+    // None has a build script; each reads a string and returns values.
+    "toml",
+    "toml_parser",
+    "toml_datetime",
+    "serde_spanned",
+    "winnow",
 ];
 
 /// The crates in `tree`, the output of `cargo tree --prefix none --format

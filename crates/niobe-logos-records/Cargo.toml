@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) Viacheslav Shynkarenko
+
+[package]
+name = "niobe-logos-records"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Records: what no analysis of the code can derive again, kept one file each under .logos/, written in one byte form and read as hostile."
+publish = false
+
+[dependencies]
+niobe-logos-core.workspace = true
+toml.workspace = true
+toml_datetime.workspace = true
+
+[lints]
+workspace = true

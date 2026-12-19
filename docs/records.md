@@ -8,7 +8,7 @@ Copyright (c) Viacheslav Shynkarenko
 A record is one file holding one thing Logos keeps that no analysis of the code can derive again:
 for now, a decision. It is a TOML header between two `+++` lines, then a markdown body. This page is
 the format; `niobe-logos-core`'s `decision.rs` and `anchor.rs` are the values it holds and the
-bounds they are checked against. Nothing reads or writes a record file yet.
+bounds they are checked against, and `niobe-logos-records` writes and reads it.
 
 ```toml
 +++
@@ -100,7 +100,37 @@ A symbol is SCIP's symbol grammar without its scheme and with the package versio
 ## The body
 
 The body is why the decision was made, in markdown, at most 8 KiB. An empty body, or one of nothing
-but blank lines, means the decider gave no reason.
+but blank lines, means the decider gave no reason. The writer ends the body with a line break, and
+the reader takes one line break off its end.
+
+## Tables of one's own
+
+A table under `[x.<namespace>]` holds keys of one's own, each a label — a lowercase ASCII letter,
+then lowercase letters, digits, `-`, `_` and `.`, at most 64 bytes — and each value what a fact
+holds: a string of at most 4 KiB that is not blank, a whole number that fits in 64 bits, `true` or
+`false`, or a list of at most 64 of them. A namespace is a label too, quoted where it holds a `.`:
+`[x."my.team"]`. A table inside one, a fractional number or a date-time is refused.
+
+## One form
+
+The same decision is written as the same bytes, and so under the same name, on every machine:
+
+- The keys come in the order of the example above: `logos`, `kind`, `at`, `commit`, `what`,
+  `turned_down` where any option was turned down, `supersedes` where the record replaces one, then
+  `[about]`, `[author]`, `[rule]` where a rule was set, and the `[x.<namespace>]` tables in the
+  order of their names, each one's keys in theirs. A table is set off by a blank line.
+- A string is a TOML basic string, with `"` and `\` escaped, a line break as `\n`, a tab as `\t`,
+  and every other character as it is.
+- `at` is written to the millisecond, `2026-12-19T14:02:00.123Z`; the reader takes a time to the
+  second as well, and refuses one finer than a millisecond or with another offset than `Z`.
+- Every part is held at the record's commit; a part held at another cannot be written.
+
+## Reading a record
+
+A record is read as bytes that could have come from anyone: a file larger than 32 KiB is refused
+before anything in it is parsed, one that is not UTF-8 is refused, and one whose name is not the
+SHA-256 of its bytes is refused, so that a record changed in place is never read as the one that
+was written.
 
 ## Reading a record Logos does not know
 
