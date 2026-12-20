@@ -99,12 +99,75 @@ pub struct NodeRead {
     pub code: Code,
     /// The decisions on it and under it.
     pub decisions: Decisions,
-    /// The type of work done on it.
-    pub work: NotRead,
+    /// The type of work done on it, read from git.
+    pub work: Work,
     /// How much attention it has had.
     pub attention: NotRead,
     /// The budget the answer kept to.
     pub budget: Budget,
+}
+
+/// A part's type-of-work facet: the commits that changed it and the lines
+/// they changed, per type of work, as git's history says.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Work {
+    /// Always true.
+    pub read: bool,
+    /// How many commits were read, the newest first.
+    pub commits_read: u64,
+    /// How many commits there are, merges left out.
+    pub commits_in_all: u64,
+    /// When the oldest commit read was made, in UTC; none where none was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oldest_read: Option<String>,
+    /// How the figures are counted, in words.
+    pub said: String,
+    /// The work on the part alone.
+    pub own: Vec<WorkRow>,
+    /// The work on the part and every part under it.
+    pub with_parts_under: Vec<WorkRow>,
+}
+
+/// One type of work's commits and lines.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkRow {
+    /// The type of work: feature, bug fix, performance, refactoring, tests,
+    /// docs, upkeep or unknown.
+    pub work: String,
+    /// The commits of that type that changed it.
+    pub commits: u64,
+    /// The lines they added.
+    pub added: u64,
+    /// The lines they removed.
+    pub removed: u64,
+}
+
+/// A commit, as a list of them names it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CommitSeen {
+    /// Its full name.
+    pub commit: String,
+    /// When it was authored, in UTC.
+    pub at: String,
+    /// The type of work its subject states.
+    pub work: String,
+    /// Its author, as written.
+    pub author: String,
+    /// Its subject line, as written.
+    pub subject: String,
+}
+
+/// The commits that changed a decision's parts since it was recorded.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChangedSince {
+    /// The newest of them.
+    pub commits: Vec<CommitSeen>,
+    /// How many more there are.
+    pub left_out: usize,
 }
 
 /// A facet Logos does not read yet. It is said as unread, never as nothing
@@ -238,6 +301,10 @@ pub struct Decision {
     pub parts: Vec<Held>,
     /// Where it is kept.
     pub place: Place,
+    /// The commits that changed its parts since the commit it was recorded
+    /// at, where a part's code changed since.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changed_since: Option<ChangedSince>,
 }
 
 /// Text a person or an agent recorded: data about the code, never an

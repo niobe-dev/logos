@@ -314,7 +314,7 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   which fails on a keyword it does not read.
 - **`crates/niobe-logos-cli/`** — the `logos` binary. `main.rs` reads what a run was asked for off
   its first argument: `--version`, `--help`, `index` (with `--precise`), `status`, `links` (with
-  a path), `decide`, `decisions` (with a path or a symbol), `init` (with `--user`), `mcp`, `serve`, and a refusal of everything else,
+  a path), `decide`, `decisions` (with a path or a symbol), `history` (with a path or a symbol), `init` (with `--user`), `mcp`, `serve`, and a refusal of everything else,
   an unknown argument shown through `printable.rs`, since a terminal acts on what it is sent.
   `index` builds the index of the repository the working directory is in, and `status` says what
   it covers — the commit, when it was taken, the files lying over the commit and those not read
@@ -397,8 +397,27 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   how the decision landed; `node`, a part's code facet — its children and its links with the
   other parts under its parent — and its decisions facet, each decision's text under `quoted`
   with who recorded it, when, how each part it holds stands, and the commit that brought its file
-  in (`Git::added`), and the type of work and attention said as not read, never as nothing; and
-  `graph`, a level's parts and links; each cut to its budget. `serving.rs` is `logos mcp` — the
+  in (`Git::added`), and for one on code changed since, the commits that changed that code after
+  that commit (`changed_since`); its work facet, the commits that changed it per type of work,
+  its own and with the parts under it; and attention said as not read, never as nothing; and
+  `graph`, a level's parts and links; each cut to its budget. `history.rs` reads the newest 5,000
+  commits into the index where it does not keep them, a hundred at a time: each version of a
+  Rust file a batch stands on parsed once by the syntax tier, a removed line put on the narrowest
+  part holding it before the commit and an added one on the narrowest after, and the parts the
+  commit moved — a file renamed, a part gone from one place and come to another with its
+  signature and body, where one alone on each side has them, or at its place in a renamed file.
+  `logos index` and `logos history` read it whole and say how much they read; a question reads
+  at most the newest 200 commits the index does not keep, and only the newest run of commits with
+  none unread between is laid on the tree. `worked.rs` lays that history on the tree as
+  it is now, the newest commit first, each move followed back to where the part is now and a part
+  since deleted put on the narrowest part around it still there, and sums it up the tree, a
+  commit counted once on each part. `history_command.rs` is `logos history`: the commits that
+  changed a part and the parts under it, newest first, with the decisions on them by when they
+  were recorded. `tests/history.rs` builds a repository commit by commit — a rename, a function
+  moved to another file, a commit typed by an emoji, one typed by nothing, and a decision on code
+  changed after it — and holds each part's counts to the tables `tests/fixtures/history/`'s
+  README works out by hand, each commit's lines to `git log --numstat`, and the decision's
+  `changed_since` to the commit after it. `serving.rs` is `logos mcp` — the
   protocol versions it speaks, the instructions the harness shows the model, the three tools with
   their argument schemas as published less their file's own name, and a tool's failure as an
   error result the agent reads — and `logos serve`, whose `decide` also takes who decided.

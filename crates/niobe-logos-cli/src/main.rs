@@ -9,6 +9,7 @@
 
 mod answering;
 mod deciding;
+mod history_command;
 mod registering;
 mod serving;
 
@@ -20,7 +21,7 @@ use std::process::ExitCode;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use niobe_logos_cli::graph::{self, Graph, Loaded};
-use niobe_logos_cli::{cache, indexing, precise};
+use niobe_logos_cli::{cache, history, indexing, precise};
 use niobe_logos_core::printable::{Shape, defuse, defuse_bytes};
 use niobe_logos_core::{Link, NodeId, RepoPath};
 use niobe_logos_index::{Index, Snapshot};
@@ -79,6 +80,12 @@ commands:
   decisions [<part>]
              the decisions on <part>, the repository's root where none is
              given, and on everything under it, counted by the parts under it
+  history [<part>]
+             the commits that changed <part> and the parts under it, newest
+             first: when, the type of work, the lines added and removed there,
+             who and the subject, with the decisions on them among the commits
+             by when they were recorded. The newest 5,000 commits are read,
+             merges left out, a rename or a moved item followed to its place now
   init [--user]
              lay out .logos/records/, say whether a remote is on a host that
              serves public repositories, where the records may be public, and
@@ -120,6 +127,8 @@ enum Request {
     Decide(Box<deciding::Decide>),
     /// The decisions on a part and under it, the root where none is given.
     Decisions(Option<OsString>),
+    /// The commits on a part and under it, the root where none is given.
+    History(Option<OsString>),
     /// The shared records laid out and the MCP server registered: with the
     /// user's harnesses where `user`, else in the repository's files.
     Init {
@@ -161,6 +170,7 @@ fn request(mut args: impl Iterator<Item = OsString>) -> Request {
         (Some("status"), None) => Request::Status,
         (Some("links"), path) => Request::Links(path),
         (Some("decisions"), path) => Request::Decisions(path),
+        (Some("history"), path) => Request::History(path),
         (Some("init"), None) => Request::Init { user: false },
         (Some("init"), Some(flag)) if flag == "--user" => Request::Init { user: true },
         (Some("mcp"), None) => Request::Mcp,
@@ -188,6 +198,7 @@ fn main() -> ExitCode {
         Request::Links(path) => answered(run_links(path.as_deref())),
         Request::Decide(asked) => answered(deciding::run_decide(&asked)),
         Request::Decisions(part) => answered(deciding::run_decisions(part.as_deref())),
+        Request::History(part) => answered(history_command::run_history(part.as_deref())),
         Request::Init { user } => answered(deciding::run_init(match user {
             true => registering::Scope::User,
             false => registering::Scope::Project,
@@ -298,7 +309,8 @@ fn shown(path: &Path) -> String {
 fn run_index(precise: bool) -> Result<String, Failure> {
     let started = Instant::now();
     let mut place = place()?;
-    let syntax = index_syntax(&mut place, started)?;
+    let mut syntax = index_syntax(&mut place, started)?;
+    syntax.push_str(&read_history(&mut place)?);
     match precise {
         false => Ok(syntax),
         true => run_precise(&mut place, syntax),
@@ -324,6 +336,25 @@ fn index_syntax(place: &mut Place, started: Instant) -> Result<String, Failure> 
         report.skipped,
         report.overlaid,
         shown(place.index.path()),
+        started.elapsed().as_millis()
+    ))
+}
+
+/// The newest commits read into the index where it does not keep them
+/// already, and what that did in words.
+fn read_history(place: &mut Place) -> Result<String, Failure> {
+    let started = Instant::now();
+    let history =
+        history::read(&place.git, &mut place.index, &place.root, history::MOST).map_err(failed)?;
+    let left_out = history.total.saturating_sub(history.commits.len());
+    Ok(format!(
+        "  history: {} commits read, {} of them now{}, {} ms\n",
+        history.commits.len(),
+        history.read_now,
+        match left_out {
+            0 => String::new(),
+            more => format!(", {more} older left out"),
+        },
         started.elapsed().as_millis()
     ))
 }
@@ -610,6 +641,11 @@ mod tests {
             Request::Unknown(OsString::from("now"))
         );
         assert_eq!(asked(&["decisions"]), Request::Decisions(None));
+        assert_eq!(asked(&["history"]), Request::History(None));
+        assert_eq!(
+            asked(&["history", "src"]),
+            Request::History(Some(OsString::from("src")))
+        );
         assert_eq!(
             asked(&["decisions", "src"]),
             Request::Decisions(Some(OsString::from("src")))

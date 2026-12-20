@@ -14,7 +14,10 @@ One answer was changed by hand after the recording: the parts of the `decide` an
 session was recorded, the server put the decision on `src/lib.rs`'s surface, because git's change
 to the file starts on the blank line above `percent` and no part holds that line. The server now
 leaves blank lines out and puts it on `cargo repo . percent().`, by its signature and body, which
-is what the answer holds. Every other byte is as recorded.
+is what the answer holds. And the `node` answer's `work`, which said then that this version of
+Logos did not read the type of work done on a part, holds what the server reads now from the
+scratch repository's two commits, its `oldest_read` masked, since the commits are made as the test
+runs. Every other byte is as recorded.
 
 ## The repository
 

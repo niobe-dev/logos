@@ -25,7 +25,8 @@ meant for any coding agent.
 compiler's view through `rust-analyzer`), says what the index covers (`logos status`) and the
 links between the parts under a path (`logos links`), and keeps decisions as records on the part
 they are about (`logos decide`, `logos decisions`, `logos init`; the format is in
-[`docs/records.md`](docs/records.md)). An agent reaches the same through an MCP server
+[`docs/records.md`](docs/records.md)). It reads from git what kind of work changed each part, and
+how many lines, following renames and moved functions (`logos history`). An agent reaches the same through an MCP server
 (`logos mcp`, which `logos init` registers for Claude Code and Codex) and a program through
 `logos serve`; both are described in [`docs/mcp.md`](docs/mcp.md). `logos --help` lists every
 command.

@@ -120,8 +120,8 @@ fn units() -> Scratch {
 }
 
 /// A tool's answer as its JSON, with what differs between two runs — the
-/// record's name, which hashes the moment it was made, and its path —
-/// masked.
+/// record's name, which hashes the moment it was made, and its path, and
+/// when the oldest commit read was made — masked.
 fn masked(reply: &Value) -> Value {
     let mut reply = reply.clone();
     if let Some(text) = reply["result"]["content"][0]["text"].as_str() {
@@ -129,6 +129,9 @@ fn masked(reply: &Value) -> Value {
         if inner.get("record").is_some() {
             inner["record"] = json!("<record>");
             inner["kept"]["path"] = json!("<path>");
+        }
+        if inner["work"].get("oldest_read").is_some() {
+            inner["work"]["oldest_read"] = json!("<time>");
         }
         reply["result"]["content"][0]["text"] = inner;
     }
@@ -339,12 +342,11 @@ fn each_decision_is_quoted_with_who_recorded_it_when_and_the_commit_that_brought
         kept_here["introduced"],
         json!({ "said": "kept on this machine alone, never committed" })
     );
-    for facet in ["work", "attention"] {
-        assert_eq!(
-            read["result"][facet]["read"], false,
-            "{facet} is unread, not zero"
-        );
-    }
+    assert_eq!(read["result"]["work"]["read"], true, "work is read");
+    assert_eq!(
+        read["result"]["attention"]["read"], false,
+        "attention is unread, not zero"
+    );
 }
 
 #[test]

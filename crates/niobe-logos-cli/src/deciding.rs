@@ -437,7 +437,7 @@ pub(crate) fn run_decisions(asked: Option<&std::ffi::OsStr>) -> Result<String, F
 pub(crate) type Stand<'a> = dyn Fn(&Anchor) -> Freshness + 'a;
 
 /// The part named, as a node of the tree.
-fn level(asked: Option<&std::ffi::OsStr>) -> Result<NodeId, Failure> {
+pub(crate) fn level(asked: Option<&std::ffi::OsStr>) -> Result<NodeId, Failure> {
     let Some(asked) = asked else {
         return Ok(NodeId::Path(RepoPath::root()));
     };

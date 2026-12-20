@@ -14,8 +14,9 @@
 )]
 
 use niobe_logos_proto::answer::{
-    Code, Compiler, Decided, Decision, Decisions, GraphRead, Held, Introduced, Kept, Landed,
-    LeftOut, Link, NodeRead, NotRead, Part, Place, Quoted, Tier,
+    ChangedSince, Code, CommitSeen, Compiler, Decided, Decision, Decisions, GraphRead, Held,
+    Introduced, Kept, Landed, LeftOut, Link, NodeRead, NotRead, Part, Place, Quoted, Tier, Work,
+    WorkRow,
 };
 use niobe_logos_proto::ask::{By, Decide, Graph, Node, ServeDecide};
 use niobe_logos_proto::budget::Spend;
@@ -253,6 +254,34 @@ fn decision(full: bool) -> Decision {
         },
         parts: vec![held(full)],
         place: if full { Place::Shared } else { Place::Private },
+        changed_since: full.then(|| ChangedSince {
+            commits: vec![CommitSeen {
+                commit: "0".repeat(40),
+                at: "2026-12-20T09:00:00.000Z".to_owned(),
+                work: "bug fix".to_owned(),
+                author: "Ada".to_owned(),
+                subject: "fix: parse once".to_owned(),
+            }],
+            left_out: 2,
+        }),
+    }
+}
+
+fn work(full: bool) -> Work {
+    let row = WorkRow {
+        work: "feature".to_owned(),
+        commits: 2,
+        added: 30,
+        removed: 4,
+    };
+    Work {
+        read: true,
+        commits_read: 2,
+        commits_in_all: 3,
+        oldest_read: full.then(|| "2026-12-01T09:00:00.000Z".to_owned()),
+        said: "lines add up the tree".to_owned(),
+        own: if full { vec![row.clone()] } else { Vec::new() },
+        with_parts_under: vec![row],
     }
 }
 
@@ -276,10 +305,7 @@ fn node(full: bool) -> NodeRead {
             unreadable: 0,
             left_out: 1,
         },
-        work: NotRead {
-            read: false,
-            why: "not read yet".to_owned(),
-        },
+        work: work(full),
         attention: NotRead {
             read: false,
             why: "not read yet".to_owned(),
@@ -335,8 +361,14 @@ fn an_answer_with_a_field_its_schema_does_not_name_breaks_it() {
         .insert("extra".to_owned(), json!(1));
     fails(ANSWERS_SCHEMA, &value);
     let mut unread = written(&node(false));
-    unread["work"]["read"] = json!(true);
+    unread["attention"]["read"] = json!(true);
     fails(ANSWERS_SCHEMA, &unread);
+    let mut work = written(&node(false));
+    work["work"]["read"] = json!(false);
+    fails(ANSWERS_SCHEMA, &work);
+    let mut row = written(&node(false));
+    row["work"]["with_parts_under"][0]["work"] = json!("chores");
+    fails(ANSWERS_SCHEMA, &row);
 }
 
 #[test]

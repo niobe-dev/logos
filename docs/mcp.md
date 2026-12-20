@@ -68,9 +68,22 @@ one that names somebody is refused.
   parent, each with its uses, how many of them the compiler resolved, and the part they were
   written through.
 - **`decisions`**: the decisions on it and under it, newest first, with every part each one holds
-  and how that part stands now. Superseded decisions are counted but not listed.
-- **`work`**, **`attention`**: not read by this version. Each says `"read": false` and why, never
-  a zero.
+  and how that part stands now. Superseded decisions are counted but not listed. A decision whose
+  code changed since it was recorded names the commits that changed that code after the commit
+  that brought the record in (`changed_since`), newest first, five at most, the rest counted.
+- **`work`**: the commits that changed it, read from git, per type of work — `own` for the part
+  alone and `with_parts_under` for it and everything under it — each row with its commits and
+  the lines they added and removed. A commit's type is its subject's conventional type
+  (`feat`, `fix`, `perf`, `refactor`, `test`, `docs`, and the upkeep types) or its gitmoji, and
+  `unknown` where it has neither. Removed lines go to the part that held them before the commit
+  and added lines to the part that holds them after it; a part renamed or moved since is followed
+  to where it is now, and one since deleted counts on the narrowest part around it still there.
+  Lines add up the tree, and a commit counts once on a part however many parts under it it changed.
+  `logos index` reads the newest 5,000 commits, merges left out, and a question at most the
+  newest 200 not read before, so a repository never indexed answers in seconds; `commits_read`,
+  `commits_in_all` and `oldest_read` say how far back that reaches. `logos history <part>` lists
+  the same commits.
+- **`attention`**: not read by this version. It says `"read": false` and why, never a zero.
 
 ### `graph`
 

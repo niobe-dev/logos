@@ -73,11 +73,60 @@
         "parent": { "type": "string" },
         "code": { "$ref": "#/$defs/code" },
         "decisions": { "$ref": "#/$defs/decisions" },
-        "work": { "$ref": "#/$defs/not_read" },
+        "work": { "$ref": "#/$defs/work" },
         "attention": { "$ref": "#/$defs/not_read" },
         "budget": { "$ref": "#/$defs/budget" }
       },
       "required": ["part", "kind", "name", "code", "decisions", "work", "attention", "budget"],
+      "additionalProperties": false
+    },
+    "work": {
+      "type": "object",
+      "description": "The commits that changed a part and the lines they changed, per type of work, read from git. Lines add up the tree; a commit is counted once on each part however many of the parts under it it changed.",
+      "properties": {
+        "read": { "const": true },
+        "commits_read": { "type": "integer", "minimum": 0 },
+        "commits_in_all": { "type": "integer", "minimum": 0 },
+        "oldest_read": { "type": "string" },
+        "said": { "type": "string" },
+        "own": { "type": "array", "items": { "$ref": "#/$defs/work_row" } },
+        "with_parts_under": { "type": "array", "items": { "$ref": "#/$defs/work_row" } }
+      },
+      "required": ["read", "commits_read", "commits_in_all", "said", "own", "with_parts_under"],
+      "additionalProperties": false
+    },
+    "work_row": {
+      "type": "object",
+      "properties": {
+        "work": {
+          "enum": ["feature", "bug fix", "performance", "refactoring", "tests", "docs", "upkeep", "unknown"]
+        },
+        "commits": { "type": "integer", "minimum": 0 },
+        "added": { "type": "integer", "minimum": 0 },
+        "removed": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["work", "commits", "added", "removed"],
+      "additionalProperties": false
+    },
+    "commit_seen": {
+      "type": "object",
+      "properties": {
+        "commit": { "type": "string" },
+        "at": { "type": "string" },
+        "work": { "type": "string" },
+        "author": { "type": "string" },
+        "subject": { "type": "string" }
+      },
+      "required": ["commit", "at", "work", "author", "subject"],
+      "additionalProperties": false
+    },
+    "changed_since": {
+      "type": "object",
+      "properties": {
+        "commits": { "type": "array", "items": { "$ref": "#/$defs/commit_seen" } },
+        "left_out": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["commits", "left_out"],
       "additionalProperties": false
     },
     "not_read": {
@@ -173,7 +222,8 @@
         "at": { "type": "string" },
         "introduced": { "$ref": "#/$defs/introduced" },
         "parts": { "type": "array", "items": { "$ref": "#/$defs/held" } },
-        "place": { "$ref": "#/$defs/place" }
+        "place": { "$ref": "#/$defs/place" },
+        "changed_since": { "$ref": "#/$defs/changed_since" }
       },
       "required": ["record", "quoted", "by", "at", "introduced", "parts", "place"],
       "additionalProperties": false

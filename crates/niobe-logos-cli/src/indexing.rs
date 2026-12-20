@@ -316,7 +316,7 @@ fn indexed(path: RepoPath, content: Sha256, stat: Option<Stat>) -> Indexed {
 /// `work` applied to each of `items` on as many threads as the machine has
 /// processors, the results in the order of `items`. Where no thread can be
 /// started the work is done on this one.
-fn parallel<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
+pub(crate) fn parallel<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
     let workers = thread::available_parallelism()
         .map_or(1, std::num::NonZeroUsize::get)
         .min(items.len());

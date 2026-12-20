@@ -5,18 +5,23 @@
 //! part read through its facets, a level of the graph read, each as the
 //! shapes of `niobe-logos-proto` and each cut to its budget.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::Instant;
 
 use niobe_logos_cli::freshness::Now;
 use niobe_logos_cli::graph::{self, Graph, Loaded};
+use niobe_logos_cli::history;
 use niobe_logos_cli::store::{self, Records};
+use niobe_logos_cli::worked::{Done, Worked};
 use niobe_logos_core::ids::{ModelId, SessionId};
 use niobe_logos_core::node::{NodeKind, Tree};
-use niobe_logos_core::{About, Anchor, Author, HeldBy, NodeId, RepoPath};
+use niobe_logos_core::time::Timestamp;
+use niobe_logos_core::work::{CodeChanges, WorkType};
+use niobe_logos_core::{About, Anchor, Author, CommitId, HeldBy, NodeId, RepoPath};
 use niobe_logos_proto::answer::{
-    Code, Compiler, Decided, Decision, Decisions, GraphRead, Held, Introduced, Kept, Landed,
-    LeftOut, Link, NodeRead, NotRead, Part, Place, Quoted, Tier,
+    ChangedSince, Code, CommitSeen, Compiler, Decided, Decision, Decisions, GraphRead, Held,
+    Introduced, Kept, Landed, LeftOut, Link, NodeRead, NotRead, Part, Place, Quoted, Tier, Work,
+    WorkRow,
 };
 use niobe_logos_proto::ask::{self, By};
 use niobe_logos_proto::budget::Spend;
@@ -26,9 +31,12 @@ use niobe_logos_repo::{Added, Limits, Root};
 use crate::deciding::{self, Decide, Gathered, Listed, Outcome, Stand};
 use crate::{Failure, Place as Here, failed, index_syntax, place};
 
-/// What `work` says until Logos reads the type of work done on a part.
-const WORK_UNREAD: &str =
-    "not read yet: this version of logos does not read the type of work done on a part";
+/// What `work` says of how it was read.
+const WORK_SAID: &str = "read from git, merges left out: each commit's type of work is its subject's conventional type or emoji, else unknown; its lines are put on the parts that held them, a part since renamed or moved followed to where it is now and one since gone counted on the narrowest part still there that held it; lines add up the tree, and a commit is counted once on each part however many of the parts under it it changed; a question reads at most 200 commits not read before, the newest, and `logos index` the newest 5,000";
+
+/// The most commits a decision's answer names as having changed its parts
+/// since; the rest are counted.
+const CHANGED_SHOWN: usize = 5;
 
 /// What `attention` says until Logos reads the attention a part had.
 const ATTENTION_UNREAD: &str =
@@ -171,8 +179,16 @@ fn part_named(tree: &Tree, written: Option<&str>) -> Result<NodeId, Failure> {
 
 /// The part `asked` names, read through each of its facets.
 pub(crate) fn node(asked: &ask::Node) -> Result<NodeRead, Failure> {
-    let read = read()?;
+    let mut read = read()?;
+    let history = history::read(
+        &read.here.git,
+        &mut read.here.index,
+        &read.here.root,
+        history::ASKED,
+    )
+    .map_err(failed)?;
     let tree = read.graph.tree();
+    let worked = Worked::new(tree, &history);
     let id = part_named(tree, asked.part.as_deref())?;
     let found = tree
         .get(&id)
@@ -190,10 +206,17 @@ pub(crate) fn node(asked: &ask::Node) -> Result<NodeRead, Failure> {
     };
     let gathered = deciding::gathered(tree, &id, &shared, &private, &stand);
     let introduced = introduced(&read.here, &gathered)?;
+    let mut since = Since::new(&read.here, tree, &worked);
     let all: Vec<Decision> = gathered
         .shown
         .iter()
-        .map(|one| decision(one, &stand, &introduced))
+        .map(|one| {
+            let mut listed = decision(one, &stand, &introduced);
+            if deciding::on_changed_code(one.recorded, &stand) {
+                listed.changed_since = since.changed(one.recorded);
+            }
+            listed
+        })
         .collect();
 
     let total = all.len();
@@ -239,10 +262,7 @@ pub(crate) fn node(asked: &ask::Node) -> Result<NodeRead, Failure> {
             left_out: left.len(),
             shown,
         },
-        work: NotRead {
-            read: false,
-            why: WORK_UNREAD.to_owned(),
-        },
+        work: work(&worked, &id),
         attention: NotRead {
             read: false,
             why: ATTENTION_UNREAD.to_owned(),
@@ -333,6 +353,124 @@ fn decision(
             .map(|anchor| held(anchor, Some(stand)))
             .collect(),
         place: place_of(one.private),
+        changed_since: None,
+    }
+}
+
+/// The type-of-work facet of `id`.
+fn work(worked: &Worked, id: &NodeId) -> Work {
+    let rows = |changes: CodeChanges| -> Vec<WorkRow> {
+        changes
+            .iter()
+            .map(|(work, changes)| WorkRow {
+                work: work_name(work).to_owned(),
+                commits: changes.commits,
+                added: changes.added,
+                removed: changes.removed,
+            })
+            .collect()
+    };
+    Work {
+        read: true,
+        commits_read: u64::try_from(worked.read()).unwrap_or(u64::MAX),
+        commits_in_all: u64::try_from(worked.total()).unwrap_or(u64::MAX),
+        oldest_read: worked.oldest().and_then(|done| seconds(done.commit.at)),
+        said: WORK_SAID.to_owned(),
+        own: rows(worked.own(id)),
+        with_parts_under: rows(worked.all(id)),
+    }
+}
+
+/// A type of work as an answer names it.
+pub(crate) const fn work_name(work: WorkType) -> &'static str {
+    match work {
+        WorkType::Feature => "feature",
+        WorkType::BugFix => "bug fix",
+        WorkType::Performance => "performance",
+        WorkType::Refactoring => "refactoring",
+        WorkType::Tests => "tests",
+        WorkType::Docs => "docs",
+        WorkType::Upkeep => "upkeep",
+        WorkType::Unknown => "unknown",
+    }
+}
+
+/// A time in seconds since 1970, in UTC as a record writes one.
+pub(crate) fn seconds(at: i64) -> Option<String> {
+    written_time(Timestamp::from_millis(at.saturating_mul(1000)))
+}
+
+/// A commit as an answer names it.
+fn seen(done: &Done) -> CommitSeen {
+    CommitSeen {
+        commit: done.commit.id.as_str().to_owned(),
+        at: seconds(done.commit.at).unwrap_or_default(),
+        work: work_name(done.work).to_owned(),
+        author: done.commit.author.clone(),
+        subject: done.commit.subject.clone(),
+    }
+}
+
+/// The commits that changed a decision's parts since it was recorded, git
+/// asked once for each commit decisions were recorded at.
+struct Since<'a> {
+    here: &'a Here,
+    tree: &'a Tree,
+    worked: &'a Worked,
+    after: HashMap<CommitId, Option<HashSet<CommitId>>>,
+}
+
+impl<'a> Since<'a> {
+    fn new(here: &'a Here, tree: &'a Tree, worked: &'a Worked) -> Self {
+        Self {
+            here,
+            tree,
+            worked,
+            after: HashMap::new(),
+        }
+    }
+
+    /// The commits after the one `recorded` was made at that changed one of
+    /// its parts, newest first; none where git cannot say which came after.
+    fn changed(&mut self, recorded: &niobe_logos_records::Recorded) -> Option<ChangedSince> {
+        let made_at = recorded.decision().commit().clone();
+        let after = self
+            .after
+            .entry(made_at.clone())
+            .or_insert_with(|| {
+                self.here
+                    .git
+                    .after(&self.here.root, &made_at, Limits::default())
+                    .ok()
+                    .map(|ids| ids.into_iter().collect())
+            })
+            .as_ref()?;
+        let mut found: BTreeMap<(std::cmp::Reverse<i64>, &str), &Done> = BTreeMap::new();
+        for anchor in deciding::anchors(recorded) {
+            if self.tree.get(anchor.node()).is_none() {
+                continue;
+            }
+            for touched in self.worked.touching(self.tree, anchor.node()) {
+                if after.contains(&touched.done.commit.id) {
+                    found.insert(
+                        (
+                            std::cmp::Reverse(touched.done.commit.at),
+                            touched.done.commit.id.as_str(),
+                        ),
+                        touched.done,
+                    );
+                }
+            }
+        }
+        let left_out = found.len().saturating_sub(CHANGED_SHOWN);
+        Some(ChangedSince {
+            commits: found
+                .values()
+                .take(CHANGED_SHOWN)
+                .map(|done| seen(done))
+                .collect(),
+            left_out,
+        })
     }
 }
 

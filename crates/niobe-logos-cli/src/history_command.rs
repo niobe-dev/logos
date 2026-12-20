@@ -1,0 +1,159 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) Viacheslav Shynkarenko
+
+//! `logos history [<part>]`: the commits that changed a part and the parts
+//! under it, newest first, each with its type of work and the lines it
+//! changed there, and the decisions recorded on them placed among the
+//! commits by when they were recorded.
+
+use std::ffi::OsStr;
+use std::fmt::Write as _;
+use std::time::Instant;
+
+use niobe_logos_cli::freshness::Now;
+use niobe_logos_cli::graph;
+use niobe_logos_cli::history;
+use niobe_logos_cli::store;
+use niobe_logos_cli::worked::{Touched, Worked};
+use niobe_logos_core::printable::{Shape, defuse};
+use niobe_logos_core::work::CodeChanges;
+use niobe_logos_core::{Anchor, NodeId};
+use niobe_logos_records::written_time;
+use niobe_logos_repo::Root;
+
+use crate::answering::{seconds, work_name};
+use crate::deciding::{self, Listed};
+use crate::{Failure, PATH_SHOWN, failed, index_syntax, place};
+
+/// The most of a subject or an author's name shown on a line.
+const SUBJECT_SHOWN: usize = 100;
+
+/// The commits on `asked`, the root where none is named.
+pub(crate) fn run_history(asked: Option<&OsStr>) -> Result<String, Failure> {
+    let mut here = place()?;
+    index_syntax(&mut here, Instant::now())?;
+    let loaded = graph::load(&here.index, &here.root)
+        .map_err(failed)?
+        .ok_or_else(|| failed("the repository is not indexed"))?;
+    let built = loaded.graph().map_err(failed)?;
+    let tree = built.tree();
+    let level = deciding::level(asked)?;
+    if tree.get(&level).is_none() {
+        return Err(failed(format!(
+            "`{}` is no part the index holds",
+            defuse(&level.to_string(), Shape::Line, PATH_SHOWN)
+        )));
+    }
+    let history =
+        history::read(&here.git, &mut here.index, &here.root, history::MOST).map_err(failed)?;
+    let worked = Worked::new(tree, &history);
+    let shared = store::read_all(
+        &Root::open(&here.root).map_err(failed)?,
+        &deciding::shared_dir(),
+    )
+    .map_err(failed)?;
+    let private = deciding::private_records(&here.root)?;
+    let now = Now::new(loaded.files());
+    let root = here.root.clone();
+    let stand = |anchor: &Anchor| {
+        anchor.freshness(&now.seen(anchor, |path| deciding::on_disk(&root, path)))
+    };
+    let decisions = deciding::gathered(tree, &level, &shared, &private, &stand).shown;
+    let touched = worked.touching(tree, &level);
+    Ok(written(&level, &worked, &touched, &decisions))
+}
+
+/// The history of `level` as `logos history` prints it.
+fn written(
+    level: &NodeId,
+    worked: &Worked,
+    touched: &[Touched<'_>],
+    decisions: &[Listed<'_>],
+) -> String {
+    let shown_level = match level {
+        NodeId::Path(path) if path.is_root() => "the repository's root".to_owned(),
+        other => defuse(&other.to_string(), Shape::Line, PATH_SHOWN),
+    };
+    let mut out = format!(
+        "history of {shown_level}: {} of the {} commits read changed it or a part under it",
+        touched.len(),
+        worked.read()
+    );
+    if worked.total() > worked.read() {
+        let _ = write!(
+            out,
+            " ({} older not read{})",
+            worked.total() - worked.read(),
+            worked
+                .oldest()
+                .and_then(|done| seconds(done.commit.at))
+                .map(|at| format!(", the oldest read made {}", day(&at)))
+                .unwrap_or_default()
+        );
+    }
+    out.push('\n');
+    out.push_str(&summed(&worked.all(level)));
+    let mut events: Vec<(i64, String)> = touched
+        .iter()
+        .map(|one| (one.done.commit.at.saturating_mul(1000), commit_line(one)))
+        .collect();
+    events.extend(decisions.iter().map(|one| {
+        let decision = one.recorded.decision();
+        (
+            decision.at().millis(),
+            format!(
+                "  {}  {:<12} {}\n",
+                written_time(decision.at())
+                    .map(|at| day(&at))
+                    .unwrap_or_default(),
+                "decision",
+                defuse(decision.what().as_str(), Shape::Line, SUBJECT_SHOWN)
+            ),
+        )
+    }));
+    events.sort_by_key(|event| std::cmp::Reverse(event.0));
+    for (_, line) in events {
+        out.push_str(&line);
+    }
+    out
+}
+
+/// One line for each type of work, its commits and lines.
+fn summed(changes: &CodeChanges) -> String {
+    let mut out = String::new();
+    for (work, counts) in changes.iter() {
+        let _ = writeln!(
+            out,
+            "  {:<12} {:>5} {}  +{} −{}",
+            work_name(work),
+            counts.commits,
+            match counts.commits {
+                1 => "commit ",
+                _ => "commits",
+            },
+            counts.added,
+            counts.removed
+        );
+    }
+    out
+}
+
+/// A commit as `logos history` lists it.
+fn commit_line(one: &Touched<'_>) -> String {
+    let commit = &one.done.commit;
+    format!(
+        "  {}  {:<12} {}  +{} −{}  {}  {}\n",
+        seconds(commit.at).map(|at| day(&at)).unwrap_or_default(),
+        work_name(one.done.work),
+        commit.id.as_str().get(..10).unwrap_or_default(),
+        one.added,
+        one.removed,
+        defuse(&commit.author, Shape::Line, SUBJECT_SHOWN),
+        defuse(&commit.subject, Shape::Line, SUBJECT_SHOWN)
+    )
+}
+
+/// The day of a time written in UTC.
+fn day(at: &str) -> String {
+    at.get(..10).unwrap_or(at).to_owned()
+}
