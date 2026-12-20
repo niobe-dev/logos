@@ -41,8 +41,10 @@ serde_json = { version = "1", default-features = false, features = ["std", "pres
 # `process` to end the process group git is started in. Its `net` feature
 # stays off, and `cargo xtask layering` refuses it.
 rustix = { version = "1.1", default-features = false, features = ["fs", "process", "std"] }
+tree-sitter-javascript = "0.25"
 tree-sitter-python = "0.25"
 tree-sitter-rust = "0.24"
+tree-sitter-typescript = "0.23"
 # SQLite built from the source rusqlite bundles, so the index behaves the same
 # on every machine rather than on whatever libsqlite3 the system carries.
 rusqlite = { version = "0.40", default-features = false, features = ["bundled"] }

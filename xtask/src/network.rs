@@ -45,15 +45,18 @@ pub(crate) const NETWORK_CRATES: &[&str] = &[
 /// nobody thought to write down, and a new dependency is a decision to be
 /// made on purpose, here, where it can be read.
 pub(crate) const ALLOWED_CRATES: &[&str] = &[
-    // The syntax tier: tree-sitter's runtime, the bundled Rust and Python
-    // grammars, and the glue between them. Their build scripts compile the
-    // bundled C with `cc` and run nothing else; Python's hand-written scanner
-    // includes the tree-sitter headers and C's own (`assert.h`, `stdint.h`,
-    // `stdio.h`, `string.h`) and calls nothing that reads or writes a file.
+    // The syntax tier: tree-sitter's runtime, the bundled Rust, Python,
+    // TypeScript (with TSX) and JavaScript grammars, and the glue between
+    // them. Their build scripts compile the bundled C with `cc` and run
+    // nothing else; the hand-written scanners include the tree-sitter
+    // headers and C's own (`assert.h`, `stdint.h`, `stdio.h`, `string.h`,
+    // `wctype.h`) and call nothing that reads or writes a file.
     "tree-sitter",
     "tree-sitter-language",
+    "tree-sitter-javascript",
     "tree-sitter-python",
     "tree-sitter-rust",
+    "tree-sitter-typescript",
     "streaming-iterator",
     // tree-sitter's queries match predicates with `regex`.
     "regex",

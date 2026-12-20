@@ -31,6 +31,9 @@ pub(crate) fn feed(
     let root = node.id();
     let mut cursor = node.walk();
     let mut held = false;
+    // The kinds of the nodes climbed into, the innermost last, so a
+    // token's parent is known without walking the tree from its root.
+    let mut parents: Vec<&str> = Vec::new();
     'walk: loop {
         let at = cursor.node();
         let passed = grammar.is_comment(at.kind()) || skipped(skip, at);
@@ -43,10 +46,16 @@ pub(crate) fn feed(
             && let Some(token) = source
                 .get(at.byte_range())
                 .filter(|token| !token.is_empty())
+            && !grammar.is_dropped(token, parents.last().copied())
         {
-            held = take(hasher, grammar, held, token);
+            held = if grammar.is_spaced(at.kind()) {
+                take_spaced(hasher, grammar, held, token)
+            } else {
+                take(hasher, grammar, held, token)
+            };
         }
         if !passed && cursor.goto_first_child() {
+            parents.push(at.kind());
             continue;
         }
         if marked {
@@ -62,6 +71,7 @@ pub(crate) fn feed(
             if !cursor.goto_parent() {
                 break 'walk;
             }
+            parents.pop();
             // Every child of the node climbed back to is read, and it was
             // not passed over, or it would not have been entered.
             if grammar.is_marked(cursor.node().kind()) {
@@ -97,6 +107,18 @@ fn take(hasher: &mut Hasher, grammar: &Grammar, held: bool, token: &[u8]) -> boo
     }
     token_to(hasher, token);
     false
+}
+
+/// Feeds `text`'s words, each a token, so that how it is spaced and where
+/// its lines break change nothing; says whether a separator is now held.
+fn take_spaced(hasher: &mut Hasher, grammar: &Grammar, mut held: bool, text: &[u8]) -> bool {
+    for word in text
+        .split(u8::is_ascii_whitespace)
+        .filter(|word| !word.is_empty())
+    {
+        held = take(hasher, grammar, held, word);
+    }
+    held
 }
 
 /// Feeds one token and the zero byte that ends it.

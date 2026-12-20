@@ -115,7 +115,12 @@ impl Languages {
     #[must_use]
     pub fn built_in() -> Self {
         Self {
-            all: vec![Box::new(crate::rust::Rust), Box::new(crate::python::Python)],
+            all: vec![
+                Box::new(crate::rust::Rust),
+                Box::new(crate::python::Python),
+                Box::new(crate::script::TypeScript),
+                Box::new(crate::script::JavaScript),
+            ],
         }
     }
 

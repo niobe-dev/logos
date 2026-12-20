@@ -72,7 +72,9 @@ pub fn rule_for(path: &str) -> Option<Rule> {
 
     let is_agent_definition = path.starts_with(".claude/");
     match Path::new(name).extension().and_then(|e| e.to_str()) {
-        Some("rs") => Some(Rule::LineComment("// ")),
+        Some("rs" | "ts" | "tsx" | "mts" | "cts" | "js" | "jsx" | "mjs" | "cjs") => {
+            Some(Rule::LineComment("// "))
+        }
         Some("toml" | "yml" | "yaml" | "py") => Some(Rule::LineComment("# ")),
         Some("md") if is_agent_definition => Some(Rule::Frontmatter),
         Some("md") => Some(Rule::HtmlComment),
@@ -146,6 +148,10 @@ mod tests {
             Some(Rule::LineComment("# "))
         );
         assert_eq!(rule_for(".gitignore"), Some(Rule::LineComment("# ")));
+        assert_eq!(
+            rule_for("crates/niobe-logos-syntax/tests/fixtures/tsshapes/lib/a.cjs"),
+            Some(Rule::LineComment("// "))
+        );
         assert_eq!(rule_for(".gitattributes"), Some(Rule::LineComment("# ")));
         assert_eq!(
             rule_for("bench/01-last-n/files/items.py"),

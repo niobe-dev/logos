@@ -7,7 +7,8 @@
 //! changed since the last index.
 //!
 //! Each language is a [`Language`], and a [`Languages`] says which one a file
-//! is read in; Rust ([`Rust`]) is the one this build reads. A part is named as
+//! is read in; this build reads Rust ([`Rust`]), Python ([`Python`]),
+//! TypeScript ([`TypeScript`]) and JavaScript ([`JavaScript`]). A part is named as
 //! its language's compiler-grade indexer names it, so that the compiler
 //! tier's answer joins it by name, and is found again by its hashes where
 //! the two names differ.
@@ -25,6 +26,7 @@ mod python;
 mod reference;
 mod resolve;
 mod rust;
+mod script;
 mod stored;
 mod surroundings;
 mod tokens;
@@ -41,6 +43,7 @@ pub use python::{PYTHON_PARSER, Python, module_name};
 pub use reference::{Candidate, Path, Reference, Root, Rule};
 pub use resolve::{ReadFile, Resolution, Resolved, resolve};
 pub use rust::{Rust, read_rust, read_rust_parts};
+pub use script::{JAVASCRIPT_PARSER, JavaScript, TYPESCRIPT_PARSER, TypeScript};
 pub use stored::{PARSER, Undecodable};
 pub use surroundings::{Manifest, Surroundings};
 
@@ -345,11 +348,14 @@ impl FileItems {
     }
 
     /// The narrowest part holding every line from `first` to `last`, counted
-    /// from 1; `None` where only the file holds them.
+    /// from 1; `None` where only the file holds them. Of parts as narrow as
+    /// each other the innermost, which comes last: `namespace A.B` is two
+    /// parts with one span.
     #[must_use]
     pub fn narrowest(&self, first: usize, last: usize) -> Option<&Item> {
         self.items
             .iter()
+            .rev()
             .filter(|item| item.span.holds(first, last))
             .min_by_key(|item| {
                 (

@@ -2,7 +2,7 @@
 // Copyright (c) Viacheslav Shynkarenko
 
 //! Reading a file four times as long, and resolving its uses, takes about
-//! four times as long, in Rust and in Python, for
+//! four times as long, in Rust, Python, TypeScript and JavaScript, for
 //! each shape of file that a reader going back over what it read would
 //! take sixteen times as long on.
 //!
@@ -19,7 +19,9 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use niobe_logos_core::RepoPath;
-use niobe_logos_syntax::{Language, Python, ReadFile, Reading, Surroundings, read_rust, resolve};
+use niobe_logos_syntax::{
+    JavaScript, Language, Python, ReadFile, Reading, Surroundings, TypeScript, read_rust, resolve,
+};
 
 /// How many items the shorter file of each pair holds.
 const BASE: usize = 3_000;
@@ -63,6 +65,23 @@ fn read_python_file(source: &str) {
         items: &items,
     }]);
     std::hint::black_box((items, resolution));
+}
+
+fn read_script_file(language: &dyn Language, file: &str, source: &str) {
+    let path = RepoPath::new(file).expect("a test path");
+    let place = language.place(&path, &Surroundings::new("timed"));
+    let items = language
+        .read(source, &place, Reading::Whole)
+        .expect("a timed source reads");
+    std::hint::black_box(items);
+}
+
+fn read_typescript_file(source: &str) {
+    read_script_file(&TypeScript, "m.tsx", source);
+}
+
+fn read_javascript_file(source: &str) {
+    read_script_file(&JavaScript, "m.js", source);
 }
 
 fn assert_linear(shape: &str, write: impl Fn(usize) -> String) {
@@ -427,6 +446,123 @@ fn python_comprehensions_nested_deep_read_in_linear_time() {
         (0..count / depth)
             .map(|at| format!("def f{at}():\n    return {open}source(){close}\n"))
             .collect()
+    });
+}
+
+fn assert_linear_typescript(shape: &str, write: impl Fn(usize) -> String) {
+    assert_linear_in(shape, read_typescript_file, write);
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn many_typescript_functions_with_overloads_read_in_linear_time() {
+    assert_linear_typescript("typescript functions", |count| {
+        (0..count)
+            .map(|at| {
+                format!(
+                    "// Doc {at}.\nexport function f{at}(x: string): string;\nexport function f{at}(x: any) {{\n  return x + {at};\n}}\n"
+                )
+            })
+            .collect()
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn a_typescript_class_of_many_decorated_members_reads_in_linear_time() {
+    assert_linear_typescript("typescript members", |count| {
+        let members: String = (0..count)
+            .map(|at| format!("  // Said.\n  @mark\n  m{at}(): number {{\n    return {at};\n  }}\n  f{at} = () => {at};\n  private p{at} = {at};\n"))
+            .collect();
+        format!("export class Many {{\n{members}}}\n")
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn many_decorators_and_comments_above_one_typescript_member_read_in_linear_time() {
+    assert_linear_typescript("typescript decorators", |count| {
+        format!(
+            "class Marked {{\n{}  m() {{}}\n}}\n",
+            "  // Said.\n  @a.b({ c: 1 })\n".repeat(count)
+        )
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn typescript_namespaces_nested_deep_and_past_the_deepest_symbol_read_in_linear_time() {
+    assert_linear_typescript("typescript namespaces", |count| {
+        let depth = 100;
+        let nest = format!(
+            "{}export function leaf() {{}}\n{}",
+            "export namespace N {\n".repeat(depth),
+            "}\n".repeat(depth)
+        );
+        (0..count / depth)
+            .map(|at| format!("export namespace Top{at} {{\n{nest}}}\n"))
+            .collect()
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn one_long_dotted_typescript_namespace_reads_in_linear_time() {
+    assert_linear_typescript("a dotted namespace", |count| {
+        let name = vec!["N"; count].join(".");
+        format!("namespace {name} {{\n  export function leaf() {{}}\n}}\n")
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn one_typescript_name_declared_many_times_reads_in_linear_time() {
+    assert_linear_typescript("typescript duplicates", |count| {
+        "declare function twice(a: string): void;\ninterface Twice { a(): void; }\nfunction twice() {}\n"
+            .repeat(count)
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn one_exported_const_of_many_functions_reads_in_linear_time() {
+    assert_linear_typescript("typescript bindings", |count| {
+        let bindings: Vec<String> = (0..count)
+            .map(|at| format!("f{at} = (a: number) => a + {at}"))
+            .collect();
+        format!("export const {};\n", bindings.join(",\n  "))
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn a_typescript_body_of_deep_brackets_and_jsx_reads_in_linear_time() {
+    assert_linear_typescript("typescript deep brackets", |count| {
+        format!(
+            "export function deep() {{\n  return {}0{} + ({}x{});\n}}\n",
+            "(".repeat(count),
+            ")".repeat(count),
+            "<p>".repeat(count / 4),
+            "</p>".repeat(count / 4)
+        )
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn many_javascript_functions_and_class_members_read_in_linear_time() {
+    assert_linear_in("javascript", read_javascript_file, |count| {
+        let functions: String = (0..count)
+            .map(|at| {
+                format!("/** Doc {at}. */\nexport function f{at}(x) {{\n  return x + {at};\n}}\n")
+            })
+            .collect();
+        let members: String = (0..count)
+            .map(|at| {
+                format!("  m{at}() {{ return {at}; }}\n  #p{at} = {at};\n  g{at} = () => {at};\n")
+            })
+            .collect();
+        format!("{functions}export class Many {{\n{members}}}\n")
     });
 }
 

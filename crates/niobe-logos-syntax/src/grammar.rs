@@ -36,8 +36,19 @@ pub(crate) struct Grammar {
     /// reformat that adds one leaves every hash as it was.
     pub(crate) quiet_before: &'static [&'static [u8]],
     /// The kinds whose bounds are hashed as well as their tokens, since the
-    /// language writes them with indentation rather than with a token.
+    /// language writes them with indentation rather than with a token, or
+    /// with a token it may leave out.
     pub(crate) marked: &'static [&'static str],
+    /// A token left out of every hash, the bounds of the statements it
+    /// ends being marked instead: JavaScript's `;`, which a line break
+    /// stands for wherever it may be left out. Empty where none is.
+    pub(crate) dropped: &'static [u8],
+    /// The kinds a dropped token is kept in, where it separates what a
+    /// mark does not: the three clauses of a `for`.
+    pub(crate) dropped_kept_in: &'static [&'static str],
+    /// The kinds whose text is hashed with its runs of spacing taken as
+    /// one space and none at either end, as JSX lays its text out.
+    pub(crate) spaced: &'static [&'static str],
 }
 
 impl Grammar {
@@ -57,6 +68,19 @@ impl Grammar {
     /// Whether `kind`'s bounds are hashed.
     pub(crate) fn is_marked(&self, kind: &str) -> bool {
         self.marked.contains(&kind)
+    }
+
+    /// Whether `token`, written directly in a node of `parent`'s kind, is
+    /// left out of the hash.
+    pub(crate) fn is_dropped(&self, token: &[u8], parent: Option<&str>) -> bool {
+        !self.dropped.is_empty()
+            && token == self.dropped
+            && !parent.is_some_and(|parent| self.dropped_kept_in.contains(&parent))
+    }
+
+    /// Whether `kind`'s text is hashed with its spacing taken as one space.
+    pub(crate) fn is_spaced(&self, kind: &str) -> bool {
+        self.spaced.contains(&kind)
     }
 }
 
@@ -80,6 +104,9 @@ pub(crate) const RUST: Grammar = Grammar {
     // Not `)`, where `(x,)` is a tuple and `(x)` is not.
     quiet_before: &[b"}", b"]"],
     marked: &[],
+    dropped: b"",
+    dropped_kept_in: &[],
+    spaced: &[],
 };
 
 /// tree-sitter-python's kinds.
@@ -132,4 +159,54 @@ pub(crate) const PYTHON: Grammar = Grammar {
         "while_statement",
         "with_statement",
     ],
+    dropped: b"",
+    dropped_kept_in: &[],
+    spaced: &[],
+};
+
+/// tree-sitter-typescript's kinds, for TypeScript and TSX, and
+/// tree-sitter-javascript's, which they extend. The reader names the parts
+/// itself (`script.rs`), so no kind is an item here.
+pub(crate) const SCRIPT: Grammar = Grammar {
+    items: &[],
+    comments: &["comment", "html_comment", "hash_bang_line"],
+    attribute: "decorator",
+    visibility: "",
+    separator: b",",
+    // A trailing comma means nothing before any of these: `f(a,)` is
+    // `f(a)` and `<T,>` is `<T>`.
+    quiet_before: &[b"}", b"]", b")", b">"],
+    // Each statement and member, so that a `;` left out — which a line
+    // break stands for wherever it may be — hashes as one written.
+    marked: &[
+        "abstract_method_signature",
+        "ambient_declaration",
+        "break_statement",
+        "call_signature",
+        "class_static_block",
+        "construct_signature",
+        "continue_statement",
+        "debugger_statement",
+        "do_statement",
+        "empty_statement",
+        "export_statement",
+        "expression_statement",
+        "field_definition",
+        "function_signature",
+        "import_alias",
+        "import_statement",
+        "index_signature",
+        "lexical_declaration",
+        "method_signature",
+        "property_signature",
+        "public_field_definition",
+        "return_statement",
+        "throw_statement",
+        "type_alias_declaration",
+        "using_declaration",
+        "variable_declaration",
+    ],
+    dropped: b";",
+    dropped_kept_in: &["for_statement"],
+    spaced: &["jsx_text"],
 };

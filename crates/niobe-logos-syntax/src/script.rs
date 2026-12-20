@@ -1,0 +1,979 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) Viacheslav Shynkarenko
+
+//! TypeScript and JavaScript files, read with tree-sitter's TypeScript,
+//! TSX and JavaScript grammars.
+//!
+//! A part is named as scip-typescript names it: the package is the one the
+//! nearest `package.json` above the file names — the folder holding it
+//! where it names none that can be read, and the repository's root package
+//! where there is none — and the module each folder from that `package.json`
+//! down, the file's own name last with its extension (`` src/`index.ts`/ ``).
+//! A class, interface, type alias or enum is a type; a function, a method,
+//! an interface's method and a constructor (`` `<constructor>` ``), a getter
+//! (`` `<get>size` ``) and a setter a method; a `namespace`, a
+//! `declare module` and `declare global` a namespace, `namespace A.B` two.
+//! A `const` or a class field whose value is an arrow function or a
+//! function expression is a part too, named as the term it is (`handler.`),
+//! since that is how most of a module's functions are written today. What
+//! is written inside a function — another function, a class — is no part,
+//! nor is anything inside a block such as an `if`; scip-typescript names
+//! those locally. A method named by a number or a computed key is no part
+//! either, and counted. Overload signatures directly above the function or
+//! method they declare are read as part of it, as decorators are, so the
+//! part spans them all and its signature hash takes them in; a signature
+//! with no body after it is a part of its own.
+//!
+//! A part's span runs from the comments directly above it, or its
+//! decorators, to its last line. A `;` is left out of every hash — a line
+//! break stands for it wherever it may be left out — and where each
+//! statement and member starts and ends is hashed instead
+//! ([`crate::grammar::SCRIPT`]), so a formatter adding or taking away
+//! semicolons changes nothing, nor does a trailing comma before `)`, `]`,
+//! `}` or `>`, or how JSX text is spaced.
+//!
+//! What a file uses is not read: the compiler tier answers a TypeScript or
+//! JavaScript file's uses.
+
+use std::collections::BTreeSet;
+
+use niobe_logos_core::sha256::Hasher;
+use niobe_logos_core::symbol::{Descriptor, Name};
+use niobe_logos_core::{NodeKind, NonEmpty, RepoPath, Sha256, Symbol};
+use tree_sitter::{Node, Parser};
+
+use crate::grammar::{Grammar, SCRIPT};
+use crate::language::{Language, Reading};
+use crate::tokens::{feed, last_row};
+use crate::{FileItems, Item, LARGEST, Manifest, Place, Span, Surroundings, SyntaxError};
+
+/// The version of what [`TypeScript`] reads a file into: an index keys
+/// every TypeScript store by it, so raising it has every TypeScript file
+/// read again.
+pub const TYPESCRIPT_PARSER: &str = "typescript/1";
+
+/// The version of what [`JavaScript`] reads a file into.
+pub const JAVASCRIPT_PARSER: &str = "javascript/1";
+
+/// The package manager a TypeScript or JavaScript symbol names.
+const MANAGER: &str = "npm";
+
+/// The file an npm package is named in.
+const PACKAGE_JSON: Manifest = Manifest {
+    file: "package.json",
+    package: package_name,
+};
+
+/// TypeScript, `.ts`, `.tsx`, `.mts` and `.cts`, named as scip-typescript
+/// names its parts.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct TypeScript;
+
+/// JavaScript, `.js`, `.jsx`, `.mjs` and `.cjs`, named as scip-typescript
+/// names its parts.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct JavaScript;
+
+impl Language for TypeScript {
+    fn name(&self) -> &str {
+        "TypeScript"
+    }
+
+    fn claims(&self, path: &RepoPath) -> bool {
+        Dialect::of(path.as_str()).is_some_and(|dialect| dialect != Dialect::JavaScript)
+    }
+
+    fn parser(&self) -> &str {
+        TYPESCRIPT_PARSER
+    }
+
+    fn manifest(&self) -> Option<Manifest> {
+        Some(PACKAGE_JSON)
+    }
+
+    fn place(&self, path: &RepoPath, around: &Surroundings) -> Place {
+        place(path, around)
+    }
+
+    fn read(
+        &self,
+        source: &str,
+        place: &Place,
+        reading: Reading,
+    ) -> Result<FileItems, SyntaxError> {
+        read(source, place, reading)
+    }
+}
+
+impl Language for JavaScript {
+    fn name(&self) -> &str {
+        "JavaScript"
+    }
+
+    fn claims(&self, path: &RepoPath) -> bool {
+        Dialect::of(path.as_str()) == Some(Dialect::JavaScript)
+    }
+
+    fn parser(&self) -> &str {
+        JAVASCRIPT_PARSER
+    }
+
+    fn manifest(&self) -> Option<Manifest> {
+        Some(PACKAGE_JSON)
+    }
+
+    fn place(&self, path: &RepoPath, around: &Surroundings) -> Place {
+        place(path, around)
+    }
+
+    fn read(
+        &self,
+        source: &str,
+        place: &Place,
+        reading: Reading,
+    ) -> Result<FileItems, SyntaxError> {
+        read(source, place, reading)
+    }
+}
+
+/// Which grammar a file is read with, by its name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Dialect {
+    TypeScript,
+    Tsx,
+    JavaScript,
+}
+
+impl Dialect {
+    fn of(name: &str) -> Option<Self> {
+        let (_, extension) = name.rsplit_once('.')?;
+        match extension {
+            "ts" | "mts" | "cts" => Some(Self::TypeScript),
+            "tsx" => Some(Self::Tsx),
+            "js" | "jsx" | "mjs" | "cjs" => Some(Self::JavaScript),
+            _ => None,
+        }
+    }
+
+    fn language(self) -> tree_sitter::Language {
+        match self {
+            Self::TypeScript => tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into(),
+            Self::Tsx => tree_sitter_typescript::LANGUAGE_TSX.into(),
+            Self::JavaScript => tree_sitter_javascript::LANGUAGE.into(),
+        }
+    }
+}
+
+/// The package a `package.json` names: its `name`, where that is a string
+/// a symbol can hold.
+fn package_name(text: &str) -> Option<String> {
+    let manifest: serde_json::Value = serde_json::from_str(text).ok()?;
+    let name = manifest.get("name")?.as_str()?;
+    is_field(name).then(|| name.to_owned())
+}
+
+/// Whether `text` can be a symbol's package: not empty, and no space or
+/// control character in it.
+fn is_field(text: &str) -> bool {
+    !text.is_empty() && !text.chars().any(|c| c == ' ' || c.is_control())
+}
+
+/// Where the file at `path` is read as lying: in the package of the nearest
+/// `package.json` above it, as each folder from there down and its own
+/// name.
+fn place(path: &RepoPath, around: &Surroundings) -> Place {
+    let parts: Vec<&str> = path.parts().collect();
+    let Some((folder, named)) = around.nearest(path, PACKAGE_JSON.file) else {
+        return Place::new(around.root_package(), &parts);
+    };
+    let depth = match folder {
+        "" => 0,
+        folder => folder.split('/').count(),
+    };
+    let package = named
+        .or_else(|| folder.rsplit('/').next().filter(|name| !name.is_empty()))
+        .filter(|name| is_field(name))
+        .unwrap_or_else(|| around.root_package());
+    Place::new(package, parts.get(depth..).unwrap_or_default())
+}
+
+fn read(source: &str, place: &Place, reading: Reading) -> Result<FileItems, SyntaxError> {
+    // A file's uses are not read in either reading, so the two read alike.
+    let _ = reading;
+    if source.len() > LARGEST {
+        return Err(SyntaxError::TooLarge);
+    }
+    let dialect = place
+        .module()
+        .last()
+        .and_then(|name| Dialect::of(name))
+        .unwrap_or(Dialect::TypeScript);
+    let prefix = place
+        .module()
+        .iter()
+        .map(|part| Name::new(part).map(Descriptor::Namespace))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(SyntaxError::Name)?;
+    let probe = Name::new("probe").map_err(SyntaxError::Name)?;
+    Symbol::new(
+        MANAGER,
+        place.package(),
+        NonEmpty::one(Descriptor::Namespace(probe)),
+    )
+    .map_err(SyntaxError::Name)?;
+    let mut parser = Parser::new();
+    parser
+        .set_language(&dialect.language())
+        .map_err(|_| SyntaxError::Parser)?;
+    let tree = parser.parse(source, None).ok_or(SyntaxError::Parser)?;
+    let mut reader = Reader {
+        grammar: &SCRIPT,
+        source: source.as_bytes(),
+        package: place.package(),
+        items: Vec::new(),
+        seen: BTreeSet::new(),
+        duplicates: Vec::new(),
+        unnamed: 0,
+    };
+    let root = tree.root_node();
+    reader.walk(root, prefix);
+    let surface = reader.surface(root);
+    let Reader {
+        mut items,
+        duplicates,
+        unnamed,
+        ..
+    } = reader;
+    items.sort_by_key(|item| item.span().bytes().start);
+    let mut file = FileItems::new(place, items, surface)?;
+    file.duplicates = duplicates;
+    file.unnamed = unnamed;
+    Ok(file)
+}
+
+/// What a declaration is to the reader.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Shape {
+    /// A class or an interface, whose members are read.
+    Class,
+    /// A type alias or an enum, whose body holds no part.
+    Type,
+    /// A function or a method with a body.
+    Function,
+    /// A function, a method or an overload declared with no body.
+    Signature,
+    /// A `const` or a class field holding a function.
+    Term,
+    /// A namespace, whose statements are read as a module's are.
+    Namespace,
+}
+
+/// A declaration the reader makes a part of: the node it is, the node
+/// standing for it in its container — an `export`, a `declare`, or the
+/// statement a `const` is — and its shape.
+#[derive(Clone, Copy)]
+struct Definition<'t> {
+    node: Node<'t>,
+    outer: Node<'t>,
+    shape: Shape,
+}
+
+/// A declaration, the decorators written before it as its siblings — as a
+/// TypeScript class member's are — and the overload signatures above it
+/// that declare it, each after its own such decorators.
+struct Declared<'t> {
+    definition: Definition<'t>,
+    decorators: Vec<Node<'t>>,
+    overloads: Vec<Node<'t>>,
+    /// Where among its container's nodes the first of these is, so the
+    /// comments above it are found without a search.
+    at: usize,
+}
+
+/// An overload signature waiting for the declaration it declares: the
+/// signature, its decorators, and where among the container's nodes the
+/// first of them is.
+type Pending<'t> = (Definition<'t>, Vec<Node<'t>>, usize);
+
+/// Where the declarations of one container are named, and what holds them.
+#[derive(Clone)]
+struct Scope {
+    prefix: Vec<Descriptor>,
+    parent: Option<Symbol>,
+}
+
+struct Reader<'a> {
+    grammar: &'a Grammar,
+    source: &'a [u8],
+    package: &'a str,
+    items: Vec<Item>,
+    seen: BTreeSet<Symbol>,
+    duplicates: Vec<Symbol>,
+    unnamed: usize,
+}
+
+/// The children of `node`, in order.
+fn children(node: Node<'_>) -> Vec<Node<'_>> {
+    let mut cursor = node.walk();
+    node.children(&mut cursor).collect()
+}
+
+/// Overload signatures, each after its decorators, as the nodes a
+/// declaration's signature hash and span take in.
+fn overloads<'t>(signatures: impl Iterator<Item = Pending<'t>>) -> Vec<Node<'t>> {
+    signatures
+        .flat_map(|(signature, decorators, _)| decorators.into_iter().chain([signature.outer]))
+        .collect()
+}
+
+/// Signatures of one name that no declaration with a body follows, as one
+/// declaration: the last of them, the others its overloads.
+fn folded<'t>(pending: &mut Vec<Pending<'t>>) -> Option<Declared<'t>> {
+    let (definition, decorators, at) = pending.pop()?;
+    Some(Declared {
+        definition,
+        decorators,
+        at: pending.first().map_or(at, |(_, _, first)| *first),
+        overloads: overloads(pending.drain(..)),
+    })
+}
+
+impl<'s> Reader<'s> {
+    /// Reads every container under `root` — the module, each namespace and
+    /// each class or interface — with a stack of its own, so a file of
+    /// deeply nested namespaces is read rather than recursed into.
+    fn walk(&mut self, root: Node<'_>, prefix: Vec<Descriptor>) {
+        let mut stack = vec![(
+            root,
+            Scope {
+                prefix,
+                parent: None,
+            },
+        )];
+        while let Some((container, scope)) = stack.pop() {
+            let nodes = children(container);
+            let declared = self.declarations(&nodes);
+            let mut inner = Vec::new();
+            for declared in declared {
+                if let Some(found) = self.declare(&declared, &nodes, &scope) {
+                    inner.push(found);
+                }
+            }
+            stack.extend(inner.into_iter().rev());
+        }
+    }
+
+    /// The declarations among a container's `nodes`, in written order, each
+    /// with the decorators directly before it, and the overload signatures
+    /// of one name folded into the declaration directly after them that has
+    /// that name — the last of them where none with a body follows.
+    fn declarations<'t>(&self, nodes: &[Node<'t>]) -> Vec<Declared<'t>> {
+        let mut found: Vec<Declared<'t>> = Vec::new();
+        let mut pending: Vec<Pending<'t>> = Vec::new();
+        let mut decorated: Vec<Node<'t>> = Vec::new();
+        let mut decorated_at = 0;
+        for (index, &node) in nodes.iter().enumerate() {
+            if self.grammar.is_comment(node.kind()) {
+                continue;
+            }
+            if node.kind() == "decorator" {
+                if decorated.is_empty() {
+                    decorated_at = index;
+                }
+                decorated.push(node);
+                continue;
+            }
+            let definitions = self.definitions(node);
+            let at = if decorated.is_empty() {
+                index
+            } else {
+                decorated_at
+            };
+            let decorators = std::mem::take(&mut decorated);
+            for definition in definitions {
+                let same = pending.last().is_some_and(|(last, _, _)| {
+                    self.name_text(last.node) == self.name_text(definition.node)
+                });
+                if !same {
+                    found.extend(folded(&mut pending));
+                }
+                if definition.shape == Shape::Signature {
+                    pending.push((definition, decorators.clone(), at));
+                } else {
+                    found.push(Declared {
+                        definition,
+                        decorators: decorators.clone(),
+                        at: pending.first().map_or(at, |(_, _, first)| *first),
+                        overloads: overloads(pending.drain(..)),
+                    });
+                }
+            }
+        }
+        found.extend(folded(&mut pending));
+        found
+    }
+
+    /// The declarations `node`, a statement or member of a container, makes
+    /// parts of: none, one, or one for each function a `const` with several
+    /// names holds.
+    fn definitions<'t>(&self, node: Node<'t>) -> Vec<Definition<'t>> {
+        let Some(inner) = declared_in(node) else {
+            return Vec::new();
+        };
+        let one = |shape| {
+            vec![Definition {
+                node: inner,
+                outer: node,
+                shape,
+            }]
+        };
+        match inner.kind() {
+            "class_declaration" | "abstract_class_declaration" | "interface_declaration" => {
+                one(Shape::Class)
+            }
+            "type_alias_declaration" | "enum_declaration" => one(Shape::Type),
+            "function_declaration" | "generator_function_declaration" => one(Shape::Function),
+            "method_definition" => match inner.child_by_field_name("body") {
+                Some(_) => one(Shape::Function),
+                None => one(Shape::Signature),
+            },
+            "function_signature" | "method_signature" | "abstract_method_signature" => {
+                one(Shape::Signature)
+            }
+            "internal_module" | "module" | "ambient_declaration" => one(Shape::Namespace),
+            "lexical_declaration" | "variable_declaration" => self.terms(inner, node),
+            "public_field_definition" | "field_definition" => match holds_function(inner) {
+                true => one(Shape::Term),
+                false => Vec::new(),
+            },
+            _ => Vec::new(),
+        }
+    }
+
+    /// The names a `const`, `let` or `var` binds to a function, each a
+    /// part standing for the whole statement where it binds that one name
+    /// alone.
+    fn terms<'t>(&self, declaration: Node<'t>, outer: Node<'t>) -> Vec<Definition<'t>> {
+        let declarators: Vec<Node<'t>> = children(declaration)
+            .into_iter()
+            .filter(|child| child.kind() == "variable_declarator")
+            .collect();
+        let alone = declarators.len() == 1;
+        declarators
+            .into_iter()
+            .filter(|declarator| holds_function(*declarator))
+            .filter(|declarator| {
+                declarator
+                    .child_by_field_name("name")
+                    .is_some_and(|name| name.kind() == "identifier")
+            })
+            .map(|declarator| Definition {
+                node: declarator,
+                outer: if alone { outer } else { declarator },
+                shape: Shape::Term,
+            })
+            .collect()
+    }
+
+    /// Makes the parts of `declared` and hands back the container to read
+    /// inside it, where it has one.
+    fn declare<'t>(
+        &mut self,
+        declared: &Declared<'t>,
+        nodes: &[Node<'t>],
+        scope: &Scope,
+    ) -> Option<(Node<'t>, Scope)> {
+        let definition = declared.definition;
+        let Some(names) = self.names(definition) else {
+            self.unnamed = self.unnamed.saturating_add(1);
+            return None;
+        };
+        let mut descriptors = scope.prefix.clone();
+        let mut parent = scope.parent.clone();
+        let kind = match definition.shape {
+            Shape::Class | Shape::Type => NodeKind::Type,
+            Shape::Function | Shape::Signature | Shape::Term => NodeKind::Function,
+            Shape::Namespace => NodeKind::Namespace,
+        };
+        let first = self.first_line_node(declared, nodes);
+        for name in names {
+            descriptors.push(descriptor(definition.shape, name));
+            let symbol = NonEmpty::from_vec(descriptors.clone())
+                .and_then(|all| Symbol::new(MANAGER, self.package, all).ok());
+            let Some(symbol) = symbol else {
+                self.unnamed = self.unnamed.saturating_add(1);
+                return None;
+            };
+            if !self.seen.insert(symbol.clone()) {
+                self.duplicates.push(symbol);
+                return None;
+            }
+            let item = self.part(declared, first, symbol.clone(), kind, parent.clone());
+            self.items.push(item);
+            parent = Some(symbol);
+        }
+        let inner = Scope {
+            prefix: descriptors,
+            parent,
+        };
+        match definition.shape {
+            Shape::Class | Shape::Namespace => body(definition).map(|body| (body, inner)),
+            Shape::Type | Shape::Function | Shape::Signature | Shape::Term => None,
+        }
+    }
+
+    /// The names a declaration's symbol ends in: one, or a namespace's
+    /// each, `A.B` being two; `None` where it has none a symbol can hold.
+    fn names(&self, definition: Definition<'_>) -> Option<Vec<Name>> {
+        let node = definition.node;
+        if definition.shape == Shape::Namespace {
+            if node.kind() == "ambient_declaration" {
+                return Some(vec![Name::new("global").ok()?]);
+            }
+            let name = node.child_by_field_name("name")?;
+            return self
+                .identifiers(name)
+                .into_iter()
+                .map(|word| Name::new(word).ok())
+                .collect::<Option<Vec<_>>>()
+                .filter(|names| !names.is_empty());
+        }
+        let name = self.member_name(node)?;
+        Some(vec![Name::new(&name).ok()?])
+    }
+
+    /// A namespace's name split at its dots, or a module's string as
+    /// written, quotes and all.
+    fn identifiers(&self, name: Node<'_>) -> Vec<&'s str> {
+        if name.kind() == "string" {
+            return self.text(name).into_iter().collect();
+        }
+        let mut words = Vec::new();
+        let mut stack = vec![name];
+        while let Some(node) = stack.pop() {
+            if node.child_count() == 0 {
+                if node.kind() != "." {
+                    words.extend(self.text(node));
+                }
+                continue;
+            }
+            stack.extend(children(node).into_iter().rev());
+        }
+        words
+    }
+
+    /// A declaration's own name as scip-typescript writes it: a
+    /// constructor `<constructor>`, an accessor `<get>` or `<set>` before
+    /// its name, a string key as written, quotes and all; `None` for a
+    /// number or a computed key, which it does not name.
+    fn member_name(&self, node: Node<'_>) -> Option<String> {
+        let name = node
+            .child_by_field_name("name")
+            .or_else(|| node.child_by_field_name("property"))?;
+        let text = match name.kind() {
+            "identifier"
+            | "type_identifier"
+            | "property_identifier"
+            | "private_property_identifier"
+            | "string" => self.text(name)?,
+            _ => return None,
+        };
+        let is_method = matches!(
+            node.kind(),
+            "method_definition" | "method_signature" | "abstract_method_signature"
+        );
+        if is_method && text == "constructor" && name.kind() == "property_identifier" {
+            return Some("<constructor>".to_owned());
+        }
+        let accessor = children(node)
+            .into_iter()
+            .take_while(|child| *child != name)
+            .find_map(|child| match child.kind() {
+                "get" => Some("<get>"),
+                "set" => Some("<set>"),
+                _ => None,
+            });
+        Some(match (is_method, accessor) {
+            (true, Some(accessor)) => format!("{accessor}{text}"),
+            _ => text.to_owned(),
+        })
+    }
+
+    fn name_text(&self, node: Node<'_>) -> Option<String> {
+        self.member_name(node)
+    }
+
+    fn text(&self, node: Node<'_>) -> Option<&'s str> {
+        std::str::from_utf8(self.source.get(node.byte_range())?).ok()
+    }
+
+    /// The node a part's span starts at: the first of the comments
+    /// directly above its first overload or itself, no blank line between.
+    fn first_line_node<'t>(&self, declared: &Declared<'t>, nodes: &[Node<'t>]) -> Node<'t> {
+        let top = declared
+            .overloads
+            .first()
+            .or(declared.decorators.first())
+            .copied()
+            .unwrap_or(declared.definition.outer);
+        let mut at = declared.at;
+        if nodes.get(at) != Some(&top) {
+            return top;
+        }
+        let mut first = top;
+        while let Some(above) = at.checked_sub(1).and_then(|before| nodes.get(before)) {
+            if !self.grammar.is_comment(above.kind())
+                || last_row(*above).saturating_add(1) < first.start_position().row
+            {
+                break;
+            }
+            first = *above;
+            at -= 1;
+        }
+        first
+    }
+
+    /// A declaration's part: its span, its signature as written, and its
+    /// hashes — the signature's taking in its decorators and overloads, and
+    /// leaving out its name and its body.
+    fn part(
+        &self,
+        declared: &Declared<'_>,
+        first: Node<'_>,
+        symbol: Symbol,
+        kind: NodeKind,
+        parent: Option<Symbol>,
+    ) -> Item {
+        let definition = declared.definition;
+        let node = definition.node;
+        let body = body(definition);
+        let signature_end = body.map_or(node.end_byte(), |body| body.start_byte());
+        let signature = self
+            .source
+            .get(node.start_byte()..signature_end)
+            .map(|text| String::from_utf8_lossy(text).trim().to_owned())
+            .unwrap_or_default();
+        let mut hasher = Hasher::new();
+        for decorator in declared
+            .decorators
+            .iter()
+            .copied()
+            .chain(decorators(definition))
+        {
+            feed(&mut hasher, self.grammar, self.source, decorator, &[]);
+        }
+        for overload in &declared.overloads {
+            feed(&mut hasher, self.grammar, self.source, *overload, &[]);
+        }
+        let mut skipped: Vec<Node<'_>> = children(node)
+            .into_iter()
+            .filter(|child| child.kind() == "decorator")
+            .chain(name_node(node))
+            .chain(body)
+            .collect();
+        skipped.sort_by_key(Node::start_byte);
+        feed(&mut hasher, self.grammar, self.source, node, &skipped);
+        let body_hash = body.map(|body| {
+            let mut hasher = Hasher::new();
+            feed(&mut hasher, self.grammar, self.source, body, &[]);
+            hasher.finish()
+        });
+        let end = definition.outer;
+        Item {
+            symbol,
+            kind,
+            parent,
+            span: Span {
+                first_line: first.start_position().row.saturating_add(1),
+                last_line: last_row(end).saturating_add(1),
+                bytes: first.start_byte()..end.end_byte(),
+            },
+            signature,
+            signature_hash: hasher.finish(),
+            body_hash,
+            surface_hash: None,
+        }
+    }
+
+    /// The hash of what the module offers: each `export` at its top, a
+    /// declaration's signature without its body — a class's with its
+    /// public members' signatures, a namespace's with its own exports — and
+    /// anything else exported, a re-export or a default value, as written.
+    /// What CommonJS's `module.exports` offers is not read.
+    fn surface(&self, root: Node<'_>) -> Sha256 {
+        let mut hasher = Hasher::new();
+        let mut stack: Vec<Node<'_>> = children(root).into_iter().rev().collect();
+        while let Some(node) = stack.pop() {
+            if node.kind() != "export_statement" {
+                continue;
+            }
+            let Some(declaration) = node.child_by_field_name("declaration") else {
+                let skip: Vec<Node<'_>> = node
+                    .child_by_field_name("value")
+                    .and_then(function_body)
+                    .into_iter()
+                    .collect();
+                feed(&mut hasher, self.grammar, self.source, node, &skip);
+                hasher.update(&[1]);
+                continue;
+            };
+            let definition = self.definitions(node);
+            match definition.first().map(|definition| definition.shape) {
+                Some(Shape::Namespace) => {
+                    if let Some(name) = declaration.child_by_field_name("name") {
+                        feed(&mut hasher, self.grammar, self.source, name, &[]);
+                    }
+                    hasher.update(&[1]);
+                    if let Some(body) = declaration.child_by_field_name("body") {
+                        stack.extend(children(body).into_iter().rev());
+                    }
+                    continue;
+                }
+                Some(Shape::Class) if declaration.kind() != "interface_declaration" => {
+                    self.feed_class(&mut hasher, declaration);
+                }
+                Some(Shape::Term) | None if is_declaration(declaration) => {
+                    self.feed_bindings(&mut hasher, declaration);
+                }
+                Some(_) | None => {
+                    let skip: Vec<Node<'_>> = function_body(declaration).into_iter().collect();
+                    feed(&mut hasher, self.grammar, self.source, declaration, &skip);
+                }
+            }
+            hasher.update(&[1]);
+        }
+        hasher.finish()
+    }
+
+    /// Feeds a class's heading and its public members' signatures.
+    fn feed_class(&self, hasher: &mut Hasher, class: Node<'_>) {
+        let body = class.child_by_field_name("body");
+        feed(hasher, self.grammar, self.source, class, body.as_slice());
+        let Some(body) = body else {
+            return;
+        };
+        for member in children(body) {
+            if !self.is_public(member) {
+                continue;
+            }
+            let skip: Vec<Node<'_>> = function_body(member)
+                .into_iter()
+                .chain(member.child_by_field_name("value"))
+                .collect();
+            feed(hasher, self.grammar, self.source, member, &skip);
+        }
+    }
+
+    /// Feeds the names a `const`, `let` or `var` binds and their types,
+    /// without the values — but a function's parameters and return type,
+    /// which are what it offers.
+    fn feed_bindings(&self, hasher: &mut Hasher, declaration: Node<'_>) {
+        for declarator in children(declaration) {
+            if declarator.kind() != "variable_declarator" {
+                continue;
+            }
+            let value = declarator.child_by_field_name("value");
+            let skip: Vec<Node<'_>> = value.into_iter().collect();
+            feed(hasher, self.grammar, self.source, declarator, &skip);
+            if let Some(value) = value.filter(|value| is_function(value.kind())) {
+                let skip: Vec<Node<'_>> = function_body(value).into_iter().collect();
+                feed(hasher, self.grammar, self.source, value, &skip);
+            }
+        }
+    }
+
+    /// Whether a class member is offered outside the class: a method, an
+    /// accessor or a field, neither `#private` nor marked `private` or
+    /// `protected`.
+    fn is_public(&self, member: Node<'_>) -> bool {
+        if !matches!(
+            member.kind(),
+            "method_definition"
+                | "method_signature"
+                | "abstract_method_signature"
+                | "public_field_definition"
+                | "field_definition"
+                | "index_signature"
+        ) {
+            return false;
+        }
+        let private_name = member
+            .child_by_field_name("name")
+            .or_else(|| member.child_by_field_name("property"))
+            .is_some_and(|name| name.kind() == "private_property_identifier");
+        let hidden = children(member).into_iter().any(|child| {
+            child.kind() == "accessibility_modifier"
+                && self
+                    .text(child)
+                    .is_some_and(|text| text == "private" || text == "protected")
+        });
+        !private_name && !hidden
+    }
+}
+
+/// The declaration a statement or member is: what an `export` or a
+/// `declare` declares, a `namespace` written as a statement, or itself; a
+/// `declare global` is itself, the namespace it opens having no node of its
+/// own.
+fn declared_in(node: Node<'_>) -> Option<Node<'_>> {
+    let mut at = node;
+    for _ in 0..3 {
+        at = match at.kind() {
+            "export_statement" => at.child_by_field_name("declaration")?,
+            "ambient_declaration" => match children(at)
+                .into_iter()
+                .find(|child| child.is_named() && !is_comment_kind(child.kind()))
+            {
+                Some(inner) if inner.kind() != "statement_block" => inner,
+                Some(_) | None => return Some(at),
+            },
+            "expression_statement" => at
+                .named_child(0)
+                .filter(|child| child.kind() == "internal_module")?,
+            _ => return Some(at),
+        };
+    }
+    Some(at)
+}
+
+fn is_comment_kind(kind: &str) -> bool {
+    SCRIPT.comments.contains(&kind)
+}
+
+/// The descriptor a part of `shape` named `name` ends in; a method's has no
+/// disambiguator, scip-typescript naming overloads alike.
+fn descriptor(shape: Shape, name: Name) -> Descriptor {
+    match shape {
+        Shape::Class | Shape::Type => Descriptor::Type(name),
+        Shape::Function | Shape::Signature => Descriptor::Method {
+            name,
+            disambiguator: None,
+        },
+        Shape::Term => Descriptor::Term(name),
+        Shape::Namespace => Descriptor::Namespace(name),
+    }
+}
+
+/// Whether a declarator or a field holds a function as its value.
+fn holds_function(node: Node<'_>) -> bool {
+    node.child_by_field_name("value")
+        .is_some_and(|value| is_function(value.kind()))
+}
+
+fn is_function(kind: &str) -> bool {
+    matches!(
+        kind,
+        "arrow_function" | "function_expression" | "function" | "generator_function"
+    )
+}
+
+fn is_declaration(node: Node<'_>) -> bool {
+    matches!(node.kind(), "lexical_declaration" | "variable_declaration")
+}
+
+/// The node a declaration's name is written in, left out of its signature
+/// hash so a part renamed is found again.
+fn name_node(node: Node<'_>) -> Option<Node<'_>> {
+    node.child_by_field_name("name")
+        .or_else(|| node.child_by_field_name("property"))
+}
+
+/// A definition's body: a class's or an interface's members, a namespace's
+/// statements, a function's block, or the block or expression of the
+/// function a term holds, whose parameters are its signature.
+fn body(definition: Definition<'_>) -> Option<Node<'_>> {
+    let node = definition.node;
+    match definition.shape {
+        Shape::Term => node
+            .child_by_field_name("value")
+            .and_then(|value| value.child_by_field_name("body")),
+        Shape::Namespace if node.kind() == "ambient_declaration" => children(node)
+            .into_iter()
+            .find(|child| child.kind() == "statement_block"),
+        Shape::Class | Shape::Type | Shape::Function | Shape::Namespace => {
+            node.child_by_field_name("body")
+        }
+        Shape::Signature => None,
+    }
+}
+
+/// The block of a function, method or function value, left out of what
+/// the module offers.
+fn function_body(node: Node<'_>) -> Option<Node<'_>> {
+    match node.kind() {
+        "function_declaration"
+        | "generator_function_declaration"
+        | "method_definition"
+        | "arrow_function"
+        | "function_expression"
+        | "function"
+        | "generator_function" => node.child_by_field_name("body"),
+        _ => None,
+    }
+}
+
+/// A definition's decorators, first first: those written in its `export`
+/// and those written in it.
+fn decorators(definition: Definition<'_>) -> Vec<Node<'_>> {
+    let mut found: Vec<Node<'_>> = Vec::new();
+    if definition.outer != definition.node {
+        found.extend(
+            children(definition.outer)
+                .into_iter()
+                .filter(|child| child.kind() == "decorator"),
+        );
+    }
+    found.extend(
+        children(definition.node)
+            .into_iter()
+            .filter(|child| child.kind() == "decorator"),
+    );
+    found
+}
+
+#[cfg(test)]
+mod tests {
+    use niobe_logos_core::RepoPath;
+
+    use super::{package_name, place};
+    use crate::Surroundings;
+
+    fn path(text: &str) -> RepoPath {
+        RepoPath::new(text).expect("a test path")
+    }
+
+    #[test]
+    fn a_package_json_names_its_package_where_the_name_can_be_a_symbols() {
+        assert_eq!(
+            package_name(r#"{"name": "@scope/a", "version": "1"}"#),
+            Some("@scope/a".to_owned())
+        );
+        assert_eq!(package_name(r#"{"version": "1"}"#), None);
+        assert_eq!(package_name(r#"{"name": "a b"}"#), None);
+        assert_eq!(package_name(r#"{"name": 3}"#), None);
+        assert_eq!(package_name("not json"), None);
+    }
+
+    #[test]
+    fn a_file_is_placed_below_its_nearest_package_json_by_each_folder_and_its_name() {
+        let mut around = Surroundings::new("repo");
+        around.add(
+            &path("packages/a/package.json"),
+            Some("@scope/a".to_owned()),
+        );
+        around.add(&path("packages/b/package.json"), None);
+        let at = |text: &str| {
+            let place = place(&path(text), &around);
+            (place.package().to_owned(), place.module().join("/"))
+        };
+        assert_eq!(
+            at("packages/a/src/x.ts"),
+            ("@scope/a".to_owned(), "src/x.ts".to_owned())
+        );
+        assert_eq!(at("packages/b/y.js"), ("b".to_owned(), "y.js".to_owned()));
+        assert_eq!(
+            at("tools/z.mjs"),
+            ("repo".to_owned(), "tools/z.mjs".to_owned())
+        );
+    }
+}

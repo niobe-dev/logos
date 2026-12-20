@@ -1,0 +1,1 @@
+{ "name": "tsshapes", "private": true, "workspaces": ["packages/*"] }

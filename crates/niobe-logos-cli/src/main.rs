@@ -109,9 +109,10 @@ XDG_CACHE_HOME, else ~/Library/Caches on macOS and ~/.cache elsewhere), never in
 the repository; removing it loses nothing, and rust-analyzer's build is kept
 there too. Private records are kept in the user's data directory (LOGOS_DATA_DIR,
 else XDG_DATA_HOME, else ~/Library/Application Support on macOS and
-~/.local/share elsewhere). Rust and Python files are read; `index --precise`
-runs rust-analyzer for Rust, which builds the code, and scip-python for Python,
-which reads it and runs none of it. A link from a file changed since its
+~/.local/share elsewhere). Rust, Python, TypeScript and JavaScript files are
+read, a TypeScript or JavaScript file's parts without the links between them;
+`index --precise` runs rust-analyzer for Rust, which builds the code, and
+scip-python for Python, which reads it and runs none of it. A link from a file changed since its
 compiler last ran, or never compiled, is read from the text alone, and says
 best effort.
 ";

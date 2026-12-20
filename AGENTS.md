@@ -137,7 +137,7 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   Depends on `niobe-logos-core` only. `lib.rs` is what a file reads into: each part's symbol,
   kind, the part holding it, its span — from the doc comments and attributes directly above it,
   no blank line between, to its last line — its signature as written and three hashes, the
-  narrowest part holding a range of lines, and the parts holding some lines (`holding`): for each
+  narrowest part holding a range of lines — the innermost of parts as narrow, as `namespace A.B`'s two are — and the parts holding some lines (`holding`): for each
   line the narrowest part holding it, none inside another, and whether a line is in no part; its
   constructors (`Span::new`, `Item::new`, `FileItems::new`) build parts for a language read
   without tree-sitter, refusing two parts of one name and a part whose parent is none.
@@ -147,8 +147,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   `surroundings.rs`: the root package's name and the manifests the repository lists with the
   package each names, a file's nearest above it found by its folders — reads it whole or as its parts alone (`Reading`), and may name the compiler-grade
   indexer `index --precise` runs (`Indexer`), and resolves the uses of the files it read by its
-  own rules (`Language::resolve`); `Languages` is the set a run reads in — Rust and Python built
-  in, no two naming one parser, a file read in the first that claims it, and its uses resolved by
+  own rules (`Language::resolve`); `Languages` is the set a run reads in — Rust, Python,
+  TypeScript and JavaScript built in, no two naming one parser, a file read in the first that claims it, and its uses resolved by
   that language alone (`Languages::resolve`), so no Rust rule joins a Python use — and nothing
   outside a language's own module names its extension, its reader or its indexer.
   `rust.rs` is `Rust`, that language, and reads it — `read_rust` with the uses of names a file makes, `read_rust_parts`
@@ -187,10 +187,33 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   <root package> --project-version . --environment <an empty list> --output <file> --quiet`: a
   version given, it asks git for none, and handed an environment naming no package, it asks pip
   for none, so the one program it starts is the `python3` on `PATH`, asked for its search paths,
-  and it runs none of the project's code. `grammar.rs` is the node
+  and it runs none of the project's code. `script.rs` is `TypeScript` (`.ts`, `.tsx`, `.mts`,
+  `.cts`) and `JavaScript` (`.js`, `.jsx`, `.mjs`, `.cjs`), each read with tree-sitter's grammar
+  of the file's dialect — TSX's for `.tsx` and JavaScript's, which reads JSX, for the rest of
+  JavaScript's — and named as scip-typescript 0.6.2 names a part: the package the nearest
+  `package.json` above the file names (`PACKAGE_JSON`, its manifest), or that folder's name where
+  it names none, the root package's where there is none, the module each folder from there down
+  and the file's name with its extension; a class, interface, type alias or enum a type, a
+  function, method, constructor (`` `<constructor>` ``), accessor (`` `<get>x` ``, `` `<set>x` ``)
+  or a `const` or class field holding a function a method or term under what holds it, a
+  `namespace` — `A.B` two — `declare module "x"` and `declare global` a namespace; overload
+  signatures one part with the declaration with a body after them, or with the last of them where
+  none follows, their decorators and theirs in its signature hash and span; a class member's
+  decorators, which TypeScript writes beside it, its own; what a function or a block holds, an
+  object literal's methods, an anonymous default export and a method named by a number or a
+  computed key no part, the last counted unnamed; an interface or namespace declared again a
+  duplicate, its members unread, where the compiler merges them; a class expression no part. A
+  file's surface is what it exports: a declaration's signature without its body, a class's with its
+  public members' — neither `#private` nor `private` or `protected` — a binding's names and
+  types and a function's parameters without its value, a namespace's own exports, and anything
+  else exported as written; CommonJS's `module.exports` is not read. Its uses are not read from
+  the text, so its links come from the compiler tier alone. `grammar.rs` is the node
   kinds the reader acts on, per grammar, and the kinds a hash marks where they start and end
   (`marked`): Python's blocks and statements, since indentation is no token, so a statement
-  moved out of its block changes the hash, and none of Rust's. `tokens.rs` feeds a node's tokens
+  moved out of its block changes the hash, and none of Rust's; TypeScript's and JavaScript's
+  statements and members, so that a `;` left out, which a line break stands for, hashes as one
+  written, every `;` being dropped (`dropped`) but those a `for` holds (`dropped_kept_in`); and
+  JSX text read word by word (`spaced`), so a line broken in it changes nothing. `tokens.rs` feeds a node's tokens
   to a hash, a mark where a marked node starts and ends, comments
   and spacing left out and a comma before `}` or `]` too, since a formatter adds one and it
   changes nothing, but not before `)`, where `(x,)` is a tuple: the signature hash is the
@@ -238,7 +261,13 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   Python's hashing rules and its name lookup, imports and `self` on small sources,
   thousands of seeded random sources to reading into well-formed parts, and hundreds of seeded
   respacings — blank lines, comments, spaces and lines broken in brackets — to hashing as the
-  source did; `tests/readme/` reads a fixture README's tables for it and `tests/fixture.rs`.
+  source did; `tests/script.rs` holds the `tests/fixtures/tsshapes/` repository — two packages,
+  one with no name, and a file above both, in every dialect — to its README's tables, worked out
+  by hand and checked against scip-typescript's index, TypeScript's and JavaScript's hashing and
+  surface rules on small sources — a reformat, a `;` left out, a trailing comma, a line broken in
+  JSX text, a statement moved into or out of a block, an overload or decorator added — thousands
+  of seeded random sources in three dialects to reading into well-formed parts, and hundreds of
+  seeded respacings, a `;` left out among them, to hashing as the source did; `tests/readme/` reads a fixture README's tables for it and `tests/fixture.rs`.
   `tests/trees.rs` reads thousands of seeded random sources and every Rust file of this
   repository, each placed by `place` and read back from its store as it was, a use in one crate
   reaching a part of another among them, and, ignored, the tree `LOGOS_READ_DIR` names,
@@ -521,7 +550,9 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   `tests/language.rs` hands the indexer a toy language beside Rust, read through the `Language`
   interface alone — claimed, parsed, in the tree, decided on and read through its history — and
   indexes a Python file with the built-in set, its parts in the tree, each language handed the
-  uses of the files it claims and no others.
+  uses of the files it claims and no others, and a TypeScript and JavaScript repository of two
+  packages, each file in the tree under the package its nearest `package.json` names and a
+  method's history read commit by commit.
   `tests/cli.rs` runs the binary; `tests/index.rs` indexes scratch repositories with the
   real `git` — built twice, from nothing and in a shuffled order answering the same, one file
   saved parsed alone, a file saved a moment before indexing read again, a file put back taken from
@@ -678,6 +709,8 @@ Every file that can carry a comment starts with the SPDX header, followed by a b
 ```
 
 - Rust (`.rs`): `//` comments, before any `//!` doc comment or `#![…]` attribute.
+- TypeScript and JavaScript (`.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs`, `.cjs`): the
+  same two lines with `//`.
 - TOML, YAML, Python, `.gitignore`, `.gitattributes`: the same two lines with `#`.
 - Shell scripts (`.sh`): the same two lines with `#`, directly under the `#!` line.
 - Markdown: the two lines inside a leading `<!-- … -->` block.
@@ -722,7 +755,10 @@ Where tests live:
   blocks nested deep, decorators piled above one function, one name written many times, many
   assignments, many imports and calls through them, one name imported from its own module over
   and over, functions nested deep each calling, one long attribute chain, many `self` calls and
-  comprehensions nested deep — at one size and four times it, the fastest of eleven readings of each, the
+  comprehensions nested deep, and in TypeScript and JavaScript many overloaded functions, a class
+  of many decorated members, decorators and comments piled above one member, namespaces nested
+  past the deepest symbol and one long dotted namespace, one name declared many times, one
+  `const` of many functions, deep brackets and JSX, and many functions and class members — at one size and four times it, the fastest of eleven readings of each, the
   tests taking turns on a lock, and holds the ratio under the 8 that a reader going back over
   what it read would pass. `niobe-logos-cli/tests/index_budget.rs` holds indexing to absolute
   budgets, the fastest of three cold runs and the median of eleven after a save; `cargo xtask ci`

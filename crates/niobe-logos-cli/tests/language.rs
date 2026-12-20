@@ -291,7 +291,12 @@ fn a_python_file_is_read_by_the_built_in_set_and_its_parts_are_in_the_tree() {
 
     assert_eq!(
         report.by_language,
-        [("Rust".to_owned(), 1), ("Python".to_owned(), 1)]
+        [
+            ("Rust".to_owned(), 1),
+            ("Python".to_owned(), 1),
+            ("TypeScript".to_owned(), 0),
+            ("JavaScript".to_owned(), 0)
+        ]
     );
     let loaded = graph::load(&index, &root)
         .expect("the index reads")
@@ -310,6 +315,104 @@ fn a_python_file_is_read_by_the_built_in_set_and_its_parts_are_in_the_tree() {
     let file = NodeId::Path(RepoPath::new("app/shapes.py").expect("a path"));
     let parts: Vec<&str> = tree.children(&file).map(|node| node.name()).collect();
     assert_eq!(parts, ["Square", "make"]);
+}
+
+const SHAPES_TS: &str = "export class Square {\n  area(): number {\n    return 4;\n  }\n}\n\nexport function make() {\n  return new Square();\n}\n";
+
+#[test]
+fn each_package_of_a_typescript_monorepo_is_placed_by_its_package_json_in_the_tree_and_history() {
+    let scratch = Scratch::new();
+    scratch.git(&["init", "-q"]);
+    scratch.write("package.json", b"{ \"private\": true }\n");
+    scratch.write(
+        "packages/shapes/package.json",
+        b"{ \"name\": \"@demo/shapes\" }\n",
+    );
+    scratch.write("packages/shapes/src/square.ts", SHAPES_TS.as_bytes());
+    scratch.write(
+        "packages/report/package.json",
+        b"{ \"name\": \"report\" }\n",
+    );
+    scratch.write(
+        "packages/report/lib/total.js",
+        b"export function total(xs) {\n  return xs.length;\n}\n",
+    );
+    commit(&scratch, "Shapes and a report");
+    scratch.write(
+        "packages/shapes/src/square.ts",
+        SHAPES_TS.replace("return 4;", "return 16;").as_bytes(),
+    );
+    commit(&scratch, "A larger square");
+    let root = scratch.repo();
+    let mut index = Index::open(&scratch.cache("cache")).expect("the index opens");
+
+    let report = indexing::index(
+        &root,
+        &listed(&root),
+        &mut index,
+        now(),
+        &Languages::built_in(),
+    )
+    .expect("the repository indexes");
+
+    assert_eq!(
+        report.by_language,
+        [
+            ("Rust".to_owned(), 0),
+            ("Python".to_owned(), 0),
+            ("TypeScript".to_owned(), 1),
+            ("JavaScript".to_owned(), 1)
+        ]
+    );
+    let loaded = graph::load(&index, &root)
+        .expect("the index reads")
+        .expect("the repository is indexed");
+    let graph = loaded
+        .graph(&Languages::built_in())
+        .expect("the graph builds");
+    let tree = graph.tree();
+    let area = Symbol::parse("npm @demo/shapes . src/`square.ts`/Square#area().")
+        .expect("a TypeScript symbol");
+    let found = tree
+        .get(&NodeId::from(area.clone()))
+        .expect("the method is in the tree, in the package its package.json names");
+    assert_eq!(found.kind(), NodeKind::Function);
+    let total = Symbol::parse("npm report . lib/`total.js`/total().").expect("a JavaScript symbol");
+    assert!(tree.get(&NodeId::from(total)).is_some());
+    let file = NodeId::Path(RepoPath::new("packages/shapes/src/square.ts").expect("a path"));
+    let parts: Vec<&str> = tree.children(&file).map(|node| node.name()).collect();
+    assert_eq!(parts, ["Square", "make"]);
+
+    let read = history::read(
+        &git(),
+        &mut index,
+        &root,
+        history::MOST,
+        &Languages::built_in(),
+    )
+    .expect("history reads");
+    let area = area.to_string();
+    let touched: Vec<(&str, Vec<(u64, u64)>)> = read
+        .commits
+        .iter()
+        .map(|commit| {
+            let lines = commit
+                .parts
+                .iter()
+                .filter(|part| part.node == area)
+                .map(|part| (part.added, part.removed))
+                .collect();
+            (commit.subject.as_str(), lines)
+        })
+        .collect();
+    assert_eq!(
+        touched,
+        [
+            ("A larger square", vec![(1, 1)]),
+            ("Shapes and a report", vec![(3, 0)])
+        ],
+        "{read:#?}"
+    );
 }
 
 /// The toy language, keeping the paths of each set of files it is handed
