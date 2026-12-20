@@ -26,6 +26,7 @@ mod reference;
 mod resolve;
 mod rust;
 mod stored;
+mod surroundings;
 mod tokens;
 
 use std::fmt;
@@ -41,6 +42,7 @@ pub use reference::{Candidate, Path, Reference, Root, Rule};
 pub use resolve::{ReadFile, Resolution, Resolved, resolve};
 pub use rust::{Rust, read_rust, read_rust_parts};
 pub use stored::{PARSER, Undecodable};
+pub use surroundings::{Manifest, Surroundings};
 
 /// The largest file read, in bytes. A source file past it is generated or
 /// data, and is refused rather than held whole.

@@ -14,7 +14,7 @@ use std::path::Path;
 
 use niobe_logos_core::RepoPath;
 
-use crate::{FileItems, Place, ReadFile, Resolution, SyntaxError};
+use crate::{FileItems, Manifest, Place, ReadFile, Resolution, Surroundings, SyntaxError};
 
 /// How much of a file is read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,7 +51,7 @@ pub struct Invocation<'a> {
     /// the repository.
     pub work: &'a Path,
     /// The package a file directly under the repository's root is read as
-    /// part of, as [`Language::place`] is handed it, so the indexer names
+    /// part of, as [`Surroundings::root_package`] names it, so the indexer names
     /// parts as the syntax tier does.
     pub root_package: &'a str,
 }
@@ -71,10 +71,16 @@ pub trait Language: Send + Sync {
     /// languages share one.
     fn parser(&self) -> &str;
 
-    /// The package and module the file at `path` is read as;
-    /// `root_package` names a package whose directory is the repository's
-    /// root, which a path cannot.
-    fn place(&self, path: &RepoPath, root_package: &str) -> Place;
+    /// The file its packages are named in, where a package is wherever
+    /// such a file lies rather than where its path says.
+    fn manifest(&self) -> Option<Manifest> {
+        None
+    }
+
+    /// The package and module the file at `path` is read as, among
+    /// `around`: the package whose directory is the repository's root,
+    /// which a path cannot name, and the manifests listed.
+    fn place(&self, path: &RepoPath, around: &Surroundings) -> Place;
 
     /// What `source`, a file lying at `place`, holds.
     ///
@@ -139,6 +145,40 @@ impl Languages {
             .iter()
             .map(AsRef::as_ref)
             .find(|language| language.claims(path))
+    }
+
+    /// The files the languages name their packages in, each once.
+    #[must_use]
+    pub fn manifests(&self) -> Vec<Manifest> {
+        let mut all: Vec<Manifest> = Vec::new();
+        for manifest in self.all.iter().filter_map(|language| language.manifest()) {
+            if !all.iter().any(|kept| kept.file == manifest.file) {
+                all.push(manifest);
+            }
+        }
+        all
+    }
+
+    /// The manifests among `listed`, each read with `read` — none where it
+    /// cannot be — with the package it names.
+    #[must_use]
+    pub fn read_manifests<'p>(
+        &self,
+        listed: impl IntoIterator<Item = &'p RepoPath>,
+        read: impl Fn(&RepoPath) -> Option<String>,
+    ) -> Vec<(RepoPath, Option<String>)> {
+        let manifests = self.manifests();
+        if manifests.is_empty() {
+            return Vec::new();
+        }
+        listed
+            .into_iter()
+            .filter_map(|path| {
+                let manifest = manifests.iter().find(|manifest| manifest.is(path))?;
+                let package = read(path).and_then(|text| (manifest.package)(&text));
+                Some((path.clone(), package))
+            })
+            .collect()
     }
 
     /// Each language, in the order files are offered to them.

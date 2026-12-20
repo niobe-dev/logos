@@ -19,7 +19,8 @@ use std::path::Path;
 use niobe_logos_core::sha256::Hasher;
 use niobe_logos_core::{Known, NodeId, NodeKind, RepoPath, Symbol};
 use niobe_logos_syntax::{
-    FileItems, Item, Language, Languages, PYTHON_PARSER, Python, ReadFile, Reading, module_name,
+    FileItems, Item, Language, Languages, PYTHON_PARSER, Python, ReadFile, Reading, Surroundings,
+    module_name,
 };
 
 const FIXTURE: &str = "tests/fixtures/pyshapes";
@@ -29,7 +30,7 @@ fn path(file: &str) -> RepoPath {
 }
 
 fn read_as(source: &str, file: &str) -> FileItems {
-    let place = Python.place(&path(file), "shapes");
+    let place = Python.place(&path(file), &Surroundings::new("shapes"));
     Python
         .read(source, &place, Reading::Whole)
         .expect("a small source within the limit reads")
@@ -812,7 +813,7 @@ fn a_module_under_a_folder_that_is_no_package_is_found_by_the_name_it_is_importe
 
 #[test]
 fn a_reading_for_parts_alone_reads_no_uses() {
-    let place = Python.place(&path("m.py"), "shapes");
+    let place = Python.place(&path("m.py"), &Surroundings::new("shapes"));
     let items = Python
         .read(
             "def a():\n    return b()\n\n\ndef b():\n    pass\n",

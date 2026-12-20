@@ -25,7 +25,7 @@ use niobe_logos_core::{CommitId, NodeId, NodeKind, RepoPath, Seen, Sha256, Symbo
 use niobe_logos_index::Index;
 use niobe_logos_syntax::{
     FileItems, Item, ItemParts, Language, Languages, Place, ReadFile, Reading, Resolution, Rust,
-    Span, SyntaxError,
+    Span, Surroundings, SyntaxError,
 };
 
 /// A language whose files end `.toy`, each line opening `fn <name>` a part
@@ -46,9 +46,9 @@ impl Language for Toy {
         "toy/1"
     }
 
-    fn place(&self, path: &RepoPath, root_package: &str) -> Place {
+    fn place(&self, path: &RepoPath, around: &Surroundings) -> Place {
         let module: Vec<&str> = path.as_str().trim_end_matches(".toy").split('/').collect();
-        Place::new(root_package, &module)
+        Place::new(around.root_package(), &module)
     }
 
     fn read(
@@ -331,8 +331,8 @@ impl Language for Watched {
         Toy.parser()
     }
 
-    fn place(&self, path: &RepoPath, root_package: &str) -> Place {
-        Toy.place(path, root_package)
+    fn place(&self, path: &RepoPath, around: &Surroundings) -> Place {
+        Toy.place(path, around)
     }
 
     fn read(
@@ -372,7 +372,11 @@ fn each_language_resolves_the_uses_of_the_files_it_claims_and_no_others() {
         let path = RepoPath::new(written).expect("a path the test writes");
         let language = languages.of(&path).expect("a language claims it");
         let items = language
-            .read(source, &language.place(&path, "two"), Reading::Whole)
+            .read(
+                source,
+                &language.place(&path, &Surroundings::new("two")),
+                Reading::Whole,
+            )
             .expect("a small source reads");
         (path, items)
     };

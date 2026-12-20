@@ -142,8 +142,10 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   constructors (`Span::new`, `Item::new`, `FileItems::new`) build parts for a language read
   without tree-sitter, refusing two parts of one name and a part whose parent is none.
   `language.rs` is the seam every language is read through: a `Language` names itself, claims a
-  file by its path, names the parser its stores are kept under, places a file in a package and
-  module, reads it whole or as its parts alone (`Reading`), and may name the compiler-grade
+  file by its path, names the parser its stores are kept under, may name the file its packages
+  are named in (`Manifest`), places a file in a package and module among its `Surroundings` —
+  `surroundings.rs`: the root package's name and the manifests the repository lists with the
+  package each names, a file's nearest above it found by its folders — reads it whole or as its parts alone (`Reading`), and may name the compiler-grade
   indexer `index --precise` runs (`Indexer`), and resolves the uses of the files it read by its
   own rules (`Language::resolve`); `Languages` is the set a run reads in — Rust and Python built
   in, no two naming one parser, a file read in the first that claims it, and its uses resolved by
@@ -305,7 +307,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   bytes in two modules name theirs apart), in the reader's own form, which the crate does not read, and outliving every snapshot that names it, so a branch switched back to
   reads nothing again; and each repository's `Snapshot`, keyed by its root — the commit checked
   out, when its files were looked at, how many git listed, each file read with its content, what
-  it looked like on disk and whether it lies over the commit, and each file skipped and why —
+  it looked like on disk and whether it lies over the commit, each file skipped and why, and each
+  manifest listed with the package it names (`PackageFile`, read back alone by `manifests_of`) —
   replaced in one transaction, which writes only the rows that differ, so a writer killed on the
   way or another saving at once leaves the old snapshot or the new, and refused where it names a file whose store is kept
   nowhere. Beside each snapshot, what each compiler-grade indexer last found (`Precise`), keyed by
@@ -378,7 +381,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   and why — both from the index in the cache directory `cache.rs` names: `LOGOS_CACHE_DIR`, else
   `$XDG_CACHE_HOME/logos`, else the platform's own, an absolute path only, refused where it lies
   inside the repository. `indexing.rs` asks git for the files, the commit and what lies over it at
-  once, then reads each file it lists that a language of the set claims: one whose size, times and inode are as the last
+  once, reads each manifest a language names that git lists, a mebibyte at most, for the package
+  it names, which places the files below it and is kept with the snapshot, then reads each file it lists that a language of the set claims: one whose size, times and inode are as the last
   snapshot saw them, and which was last written more than two seconds before that snapshot was
   taken — a file saved within the same tick as it looks the same — is taken as it was, without
   being opened; any other is read and hashed, and parsed only where no store of those bytes,
@@ -470,6 +474,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   part holding it before the commit and an added one on the narrowest after, and the parts the
   commit moved — a file renamed, a part gone from one place and come to another with its
   signature and body, where one alone on each side has them, or at its place in a renamed file.
+  Each version is placed among the manifests the last index kept, and what is kept of a commit
+  is keyed by them, so a manifest naming another package has history read again.
   `logos index` and `logos history` read it whole and say how much they read; a question reads
   at most the newest 200 commits the index does not keep, and only the newest run of commits with
   none unread between is laid on the tree. `worked.rs` lays that history on the tree as

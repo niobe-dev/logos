@@ -46,7 +46,9 @@ use tree_sitter::{Node, Parser};
 use crate::grammar::{Grammar, PYTHON, Shape};
 use crate::language::{Indexer, Language, Reading};
 use crate::tokens::{feed, last_row};
-use crate::{FileItems, Item, LARGEST, Place, ReadFile, Resolution, Span, SyntaxError};
+use crate::{
+    FileItems, Item, LARGEST, Place, ReadFile, Resolution, Span, Surroundings, SyntaxError,
+};
 
 /// The version of what [`Python`] reads a file into, in the stored form
 /// [`crate::PARSER`] versions for Rust: an index keys every Python store by
@@ -92,8 +94,8 @@ impl Language for Python {
         PYTHON_PARSER
     }
 
-    fn place(&self, path: &RepoPath, root_package: &str) -> Place {
-        Place::new(root_package, &[&module_name(path)])
+    fn place(&self, path: &RepoPath, around: &Surroundings) -> Place {
+        Place::new(around.root_package(), &[&module_name(path)])
     }
 
     fn read(

@@ -18,8 +18,8 @@ use std::time::Duration;
 
 use niobe_logos_core::{CommitId, RepoPath, Sha256};
 use niobe_logos_index::{
-    HistoryCommit, HistoryPart, Index, IndexError, Indexed, Precise, PreciseFile, Skipped,
-    Snapshot, Stat, Store,
+    HistoryCommit, HistoryPart, Index, IndexError, Indexed, PackageFile, Precise, PreciseFile,
+    Skipped, Snapshot, Stat, Store,
 };
 
 /// A directory of its own under the system's temporary directory, taken
@@ -98,6 +98,16 @@ fn snapshot(files: &[(&str, &str)]) -> Snapshot {
             path: RepoPath::new("big.rs").expect("a path"),
             why: "past the size read".to_owned(),
         }],
+        manifests: vec![
+            PackageFile {
+                path: RepoPath::new("package.json").expect("a path"),
+                package: None,
+            },
+            PackageFile {
+                path: RepoPath::new("packages/a/package.json").expect("a path"),
+                package: Some("@scope/a".to_owned()),
+            },
+        ],
     }
 }
 
@@ -236,6 +246,7 @@ fn a_later_snapshot_replaces_the_earlier_whole() {
     let mut later = snapshot(&second);
     later.head = None;
     later.skipped.clear();
+    later.manifests.truncate(1);
     index
         .save(Path::new(ROOT), &later, &stores(&second))
         .expect("saves");

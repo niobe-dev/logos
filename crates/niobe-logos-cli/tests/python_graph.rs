@@ -20,7 +20,7 @@ use std::path::PathBuf;
 use niobe_logos_cli::graph::{self, Compiled, File, Graph};
 use niobe_logos_core::{Known, LinkKind, NodeId, RepoPath, Sha256, Symbol};
 use niobe_logos_scip::Scip;
-use niobe_logos_syntax::{FileItems, Language, Languages, Python, ReadFile, Reading};
+use niobe_logos_syntax::{FileItems, Language, Languages, Python, ReadFile, Reading, Surroundings};
 
 fn fixture() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../niobe-logos-scip/tests/fixtures/pycalls")
@@ -46,7 +46,7 @@ fn read() -> Vec<Read> {
         .map(|written| {
             let path = RepoPath::new(written).expect("a path the test writes is one");
             let text = fs::read_to_string(fixture().join(written)).expect("the fixture is there");
-            let place = Python.place(&path, "pycalls");
+            let place = Python.place(&path, &Surroundings::new("pycalls"));
             let items = Python
                 .read(&text, &place, Reading::Whole)
                 .expect("the fixture parses");

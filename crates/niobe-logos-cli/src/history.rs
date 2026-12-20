@@ -16,7 +16,7 @@ use std::path::Path;
 use niobe_logos_core::{NodeId, NodeKind, RepoPath, Sha256, Symbol};
 use niobe_logos_index::{HistoryCommit, HistoryPart, Index, IndexError};
 use niobe_logos_repo::{BlobId, Commit, FileChange, Git, GitError, Limits};
-use niobe_logos_syntax::{FileItems, Item, LARGEST, Languages, Reading};
+use niobe_logos_syntax::{FileItems, Item, LARGEST, Languages, Reading, Surroundings};
 
 use crate::indexing::parallel;
 
@@ -96,8 +96,10 @@ pub fn read(
         ..Limits::default()
     };
     let (ids, total) = git.commits(root, MOST, limits).map_err(HistoryError::Git)?;
+    let manifests = index.manifests_of(root).map_err(HistoryError::Index)?;
+    let around = crate::indexing::surroundings(root, &manifests);
     let parsers: Vec<&str> = languages.iter().map(|language| language.parser()).collect();
-    let reader = format!("{READER} {} {}", parsers.join(" "), root_package(root));
+    let reader = format!("{READER} {} {}", parsers.join(" "), around.key());
     let mut kept = index.history(&reader, &ids).map_err(HistoryError::Index)?;
     let missing: Vec<usize> = kept
         .iter()
@@ -117,7 +119,7 @@ pub fn read(
         let commits = git
             .read_commits(root, &asked, limits)
             .map_err(HistoryError::Git)?;
-        let read = read_batch(git, root, &asked, &commits, limits, languages)?;
+        let read = read_batch(git, root, &asked, &commits, limits, languages, &around)?;
         index
             .save_history(&reader, &read)
             .map_err(HistoryError::Index)?;
@@ -144,6 +146,7 @@ fn read_batch(
     commits: &[Commit],
     limits: Limits,
     languages: &Languages,
+    around: &Surroundings,
 ) -> Result<Vec<HistoryCommit>, HistoryError> {
     let versions: Vec<&niobe_logos_repo::Version> = commits
         .iter()
@@ -168,13 +171,12 @@ fn read_batch(
         .zip(bytes)
         .filter_map(|(id, bytes)| Some((id, String::from_utf8(bytes?).ok()?)))
         .collect();
-    let package = root_package(root);
     // A version is parsed once however many commits it stands on either
     // side of: the file after one commit is the file before the next.
     let parsed: Parsed = versions
         .iter()
         .zip(parallel(&versions, |version| {
-            parse(version, &texts, languages, package)
+            parse(version, &texts, languages, around)
         }))
         .filter_map(|(version, items)| Some(((*version).clone(), items?)))
         .collect();
@@ -260,11 +262,11 @@ fn parse(
     version: &niobe_logos_repo::Version,
     texts: &HashMap<BlobId, String>,
     languages: &Languages,
-    root_package: &str,
+    around: &Surroundings,
 ) -> Option<FileItems> {
     let text = texts.get(&version.blob)?;
     let language = languages.of(&version.path)?;
-    let place = language.place(&version.path, root_package);
+    let place = language.place(&version.path, around);
     language.read(text, &place, Reading::Parts).ok()
 }
 
@@ -558,7 +560,7 @@ mod tests {
                 let languages = Languages::built_in();
                 Some((
                     version.clone(),
-                    parse(version, &texts, &languages, PACKAGE)?,
+                    parse(version, &texts, &languages, &Surroundings::new(PACKAGE))?,
                 ))
             })
             .collect();
@@ -581,7 +583,7 @@ mod tests {
             &version("src/lib.rs", 1),
             &HashMap::from([(blob(1), text.to_owned())]),
             &Languages::built_in(),
-            PACKAGE,
+            &Surroundings::new(PACKAGE),
         );
         let lines = innermost(parsed.as_ref());
         let side = Side {

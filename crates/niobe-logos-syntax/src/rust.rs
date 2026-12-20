@@ -33,7 +33,8 @@ use crate::grammar::{Grammar, RUST, Shape};
 use crate::language::{Indexer, Language, Reading};
 use crate::tokens::{feed, last_row, written};
 use crate::{
-    FileItems, Item, LARGEST, PARSER, Place, ReadFile, Resolution, Span, SyntaxError, place,
+    FileItems, Item, LARGEST, PARSER, Place, ReadFile, Resolution, Span, Surroundings, SyntaxError,
+    place,
 };
 
 /// The package manager a Rust symbol names.
@@ -76,8 +77,8 @@ impl Language for Rust {
         PARSER
     }
 
-    fn place(&self, path: &RepoPath, root_package: &str) -> Place {
-        place(path, root_package)
+    fn place(&self, path: &RepoPath, around: &Surroundings) -> Place {
+        place(path, around.root_package())
     }
 
     fn read(

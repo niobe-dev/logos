@@ -19,7 +19,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use niobe_logos_core::RepoPath;
-use niobe_logos_syntax::{Language, Python, ReadFile, Reading, read_rust, resolve};
+use niobe_logos_syntax::{Language, Python, ReadFile, Reading, Surroundings, read_rust, resolve};
 
 /// How many items the shorter file of each pair holds.
 const BASE: usize = 3_000;
@@ -54,7 +54,7 @@ fn read_rust_file(source: &str) {
 
 fn read_python_file(source: &str) {
     let path = RepoPath::new("m.py").expect("a test path");
-    let place = Python.place(&path, "timed");
+    let place = Python.place(&path, &Surroundings::new("timed"));
     let items = Python
         .read(source, &place, Reading::Whole)
         .expect("a timed source reads");

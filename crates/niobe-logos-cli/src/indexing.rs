@@ -16,15 +16,19 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
 use niobe_logos_core::{CommitId, RepoPath, Sha256};
-use niobe_logos_index::{Index, IndexError, Indexed, Skipped, Snapshot, Stat, Store};
+use niobe_logos_index::{Index, IndexError, Indexed, PackageFile, Skipped, Snapshot, Stat, Store};
 use niobe_logos_repo::{Git, GitError, Limits, Root};
-use niobe_logos_syntax::{FileItems, Language, Languages, Place, Reading};
+use niobe_logos_syntax::{FileItems, Language, Languages, Place, Reading, Surroundings};
 
 /// How long after a file's modification time the index must have looked at
 /// it for an unchanged stat to be trusted: a file written again within the
 /// same tick of a coarse clock keeps its stat, so a file modified this close
 /// to when it was looked at is read again.
 const GRACE: i64 = 2_000_000_000;
+
+/// The most of a manifest read for the package it names: a `package.json`
+/// is a few kilobytes, and one larger than this names no package read.
+const MANIFEST_MOST: u64 = 1 << 20;
 
 /// What git said of the repository: its files, those lying over the
 /// commit, and the commit.
@@ -109,16 +113,20 @@ pub fn index(
 ) -> Result<Report, IndexingError> {
     let reader = Root::open(root).map_err(|error| IndexingError::Root(error.kind()))?;
     let earlier = index.snapshot(root).map_err(IndexingError::Index)?;
-    let root_package = root
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("root");
+    let manifests: Vec<PackageFile> = languages
+        .read_manifests(&listed.paths, |path| {
+            reader.read_text(path, MANIFEST_MOST).ok()
+        })
+        .into_iter()
+        .map(|(path, package)| PackageFile { path, package })
+        .collect();
+    let around = surroundings(root, &manifests);
     let claimed: Vec<Claimed<'_>> = listed
         .paths
         .iter()
         .filter_map(|path| {
             let language = languages.of(path)?;
-            let place = language.place(path, root_package);
+            let place = language.place(path, &around);
             Some(Claimed {
                 path,
                 language,
@@ -162,11 +170,23 @@ pub fn index(
         listed: listed.paths.len(),
         files,
         skipped,
+        manifests,
     };
     index
         .save(root, &snapshot, &outcome.stores)
         .map_err(IndexingError::Index)?;
     Ok(report)
+}
+
+/// What the files of the repository at `root` are placed by: the root's
+/// own name and `manifests`, the manifests listed with what each names.
+#[must_use]
+pub fn surroundings(root: &Path, manifests: &[PackageFile]) -> Surroundings {
+    let mut around = Surroundings::new(crate::history::root_package(root));
+    for manifest in manifests {
+        around.add(&manifest.path, manifest.package.clone());
+    }
+    around
 }
 
 /// A file a language claims, and where it lies in that language, which

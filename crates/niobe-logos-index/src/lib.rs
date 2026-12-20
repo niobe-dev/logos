@@ -96,6 +96,20 @@ pub struct Snapshot {
     pub files: Vec<Indexed>,
     /// The files a reader was handed and did not read.
     pub skipped: Vec<Skipped>,
+    /// The manifests listed — each file a language names its packages in
+    /// — with the package each named, in path order once read back, which
+    /// place every file below them.
+    pub manifests: Vec<PackageFile>,
+}
+
+/// A manifest listed, and the package it names where it names one that
+/// could be read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PackageFile {
+    /// Where it is.
+    pub path: RepoPath,
+    /// The package it names.
+    pub package: Option<String>,
 }
 
 /// What a compiler-grade indexer found of a repository the last time it
@@ -165,6 +179,12 @@ const TABLES: &str = "
         changed INTEGER NOT NULL,
         inode INTEGER NOT NULL,
         overlaid INTEGER NOT NULL,
+        PRIMARY KEY (repository, path)
+    ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS manifests (
+        repository INTEGER NOT NULL REFERENCES repositories (id) ON DELETE CASCADE,
+        path TEXT NOT NULL,
+        package TEXT,
         PRIMARY KEY (repository, path)
     ) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS skipped (
@@ -247,6 +267,7 @@ const DROP: &str = "
     DROP TABLE IF EXISTS precise_files;
     DROP TABLE IF EXISTS precise;
     DROP TABLE IF EXISTS skipped;
+    DROP TABLE IF EXISTS manifests;
     DROP TABLE IF EXISTS files;
     DROP TABLE IF EXISTS repositories;
     DROP TABLE IF EXISTS stores;
@@ -379,6 +400,7 @@ impl Index {
             listed: usize::try_from(listed).map_err(|_| self.corrupt("a count"))?,
             files: self.files(id)?,
             skipped: self.skipped(id)?,
+            manifests: self.manifests(id)?,
         }))
     }
 
@@ -450,6 +472,45 @@ impl Index {
             });
         }
         Ok(skipped)
+    }
+
+    /// The manifests the repository at `root` listed when last indexed,
+    /// with what each named, in path order; none where it was never
+    /// indexed.
+    pub fn manifests_of(&self, root: &Path) -> Result<Vec<PackageFile>, IndexError> {
+        let key = root.as_os_str().as_encoded_bytes();
+        let id: Option<i64> = self
+            .connection
+            .query_row(
+                "SELECT id FROM repositories WHERE root = ?1",
+                params![key],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|error| self.failed("read a repository", &error))?;
+        id.map_or_else(|| Ok(Vec::new()), |id| self.manifests(id))
+    }
+
+    fn manifests(&self, id: i64) -> Result<Vec<PackageFile>, IndexError> {
+        let read = |what: &dyn fmt::Display| self.failed("read the manifests", what);
+        let mut statement = self
+            .connection
+            .prepare("SELECT path, package FROM manifests WHERE repository = ?1 ORDER BY path")
+            .map_err(|error| read(&error))?;
+        let rows = statement
+            .query_map(params![id], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
+            })
+            .map_err(|error| read(&error))?;
+        let mut manifests = Vec::new();
+        for row in rows {
+            let (path, package) = row.map_err(|error| read(&error))?;
+            manifests.push(PackageFile {
+                path: RepoPath::new(&path).map_err(|_| self.corrupt("a path"))?,
+                package,
+            });
+        }
+        Ok(manifests)
     }
 
     /// Keeps `stores` and replaces the repository at `root`'s snapshot with
@@ -747,6 +808,13 @@ fn write(
         .prepare("INSERT OR REPLACE INTO skipped (repository, path, why) VALUES (?1, ?2, ?3)")?;
     for skipped in &snapshot.skipped {
         skip.execute(params![id, skipped.path.as_str(), skipped.why])?;
+    }
+    transaction.execute("DELETE FROM manifests WHERE repository = ?1", params![id])?;
+    let mut manifest = transaction.prepare(
+        "INSERT OR REPLACE INTO manifests (repository, path, package) VALUES (?1, ?2, ?3)",
+    )?;
+    for listed in &snapshot.manifests {
+        manifest.execute(params![id, listed.path.as_str(), listed.package])?;
     }
     Ok(())
 }
