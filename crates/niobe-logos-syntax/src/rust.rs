@@ -2,19 +2,37 @@
 // Copyright (c) Viacheslav Shynkarenko
 
 //! Rust files, read with tree-sitter's Rust grammar.
+//!
+//! A part is named as rust-analyzer names it, so that the compiler tier's
+//! answer joins it: a method by the impl block it is written in,
+//! `impl#[<self type>]`, in the module that holds the impl. The self type is
+//! written from the text, where rust-analyzer writes the shortest path to the
+//! type from that module, so the two agree where the type is written as it
+//! is in scope and may differ where it is not; a record anchored on a name
+//! that differs is found again by its hash.
+//!
+//! A part sits in the tree where it is written: a method under the file or
+//! namespace holding its impl block, a trait's own method declarations under
+//! the trait. Items inside a function's body, constants, statics, macros and
+//! associated items are no part: their lines belong to the part around them.
+//!
+//! A file's uses of names are what its `use` declarations import, the
+//! functions it calls by a name or a path and the types it names.
 
 mod uses;
 
 use std::collections::{BTreeSet, HashMap};
+use std::ffi::OsString;
 
 use niobe_logos_core::sha256::Hasher;
 use niobe_logos_core::symbol::{Descriptor, Name};
-use niobe_logos_core::{NodeKind, NonEmpty, Sha256, Symbol};
+use niobe_logos_core::{NodeKind, NonEmpty, RepoPath, Sha256, Symbol};
 use tree_sitter::{Node, Parser};
 
 use crate::grammar::{Grammar, RUST, Shape};
+use crate::language::{Indexer, Language, Reading};
 use crate::tokens::{feed, written};
-use crate::{FileItems, Item, LARGEST, Span, SyntaxError};
+use crate::{FileItems, Item, LARGEST, PARSER, Place, Span, SyntaxError, place};
 
 /// The package manager a Rust symbol names.
 const MANAGER: &str = "cargo";
@@ -25,7 +43,7 @@ const MANAGER: &str = "cargo";
 /// integration test under `tests/` is a crate of its own, and named as the
 /// package's root its names would meet the library's.
 pub fn read_rust(source: &str, package: &str, module: &[&str]) -> Result<FileItems, SyntaxError> {
-    read(source, package, module, Uses::Read)
+    read(source, package, module, Reading::Whole)
 }
 
 /// The parts of `source` as [`read_rust`] reads them, without the uses of
@@ -36,21 +54,63 @@ pub fn read_rust_parts(
     package: &str,
     module: &[&str],
 ) -> Result<FileItems, SyntaxError> {
-    read(source, package, module, Uses::Skipped)
+    read(source, package, module, Reading::Parts)
 }
 
-/// Whether the uses of names are read.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Uses {
-    Read,
-    Skipped,
+/// Rust, as Cargo lays a package out and rust-analyzer names its parts.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Rust;
+
+impl Language for Rust {
+    fn name(&self) -> &str {
+        "Rust"
+    }
+
+    fn claims(&self, path: &RepoPath) -> bool {
+        path.as_str().ends_with(".rs")
+    }
+
+    fn parser(&self) -> &str {
+        PARSER
+    }
+
+    fn place(&self, path: &RepoPath, root_package: &str) -> Place {
+        place(path, root_package)
+    }
+
+    fn read(
+        &self,
+        source: &str,
+        place: &Place,
+        reading: Reading,
+    ) -> Result<FileItems, SyntaxError> {
+        let module: Vec<&str> = place.module().iter().map(String::as_str).collect();
+        read(source, place.package(), &module, reading)
+    }
+
+    fn indexer(&self) -> Option<Indexer> {
+        Some(Indexer {
+            program: "rust-analyzer",
+            arguments: |written| {
+                vec![
+                    OsString::from("scip"),
+                    OsString::from("."),
+                    OsString::from("--output"),
+                    written.as_os_str().to_owned(),
+                ]
+            },
+            // Its build goes where it is told rather than to the
+            // repository's own `target`.
+            environment: |build| vec![("CARGO_TARGET_DIR", build.as_os_str().to_owned())],
+        })
+    }
 }
 
 fn read(
     source: &str,
     package: &str,
     module: &[&str],
-    reading: Uses,
+    reading: Reading,
 ) -> Result<FileItems, SyntaxError> {
     if source.len() > LARGEST {
         return Err(SyntaxError::TooLarge);
@@ -88,8 +148,8 @@ fn read(
     let surface = reader.surfaces(root);
     reader.walk(root, prefix);
     let references = match reading {
-        Uses::Read => uses::read(reader.grammar, reader.source, root, module, &reader.owners),
-        Uses::Skipped => Vec::new(),
+        Reading::Whole => uses::read(reader.grammar, reader.source, root, module, &reader.owners),
+        Reading::Parts => Vec::new(),
     };
     let Reader {
         mut items,

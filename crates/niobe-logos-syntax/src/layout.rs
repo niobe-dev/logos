@@ -18,6 +18,15 @@ pub struct Place {
 }
 
 impl Place {
+    /// A file of `package` that is `module`, from the package's root.
+    #[must_use]
+    pub fn new(package: &str, module: &[&str]) -> Self {
+        Self {
+            package: package.to_owned(),
+            module: module.iter().map(|part| (*part).to_owned()).collect(),
+        }
+    }
+
     /// The package, as the directory holding it is named.
     #[must_use]
     pub fn package(&self) -> &str {

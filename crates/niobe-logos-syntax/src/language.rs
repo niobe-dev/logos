@@ -1,0 +1,180 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) Viacheslav Shynkarenko
+
+//! A language Logos reads, and the set of them a repository is read with.
+//!
+//! Everything above the syntax tier — the tree, the index, anchors and
+//! their freshness, history — asks a [`Languages`] which language a file is
+//! written in and reads it through that [`Language`] alone, so adding one is
+//! a module of its own and names nothing anywhere else.
+
+use std::ffi::OsString;
+use std::fmt;
+use std::path::Path;
+
+use niobe_logos_core::RepoPath;
+
+use crate::{FileItems, Place, SyntaxError};
+
+/// How much of a file is read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reading {
+    /// Its parts and the uses of names it makes.
+    Whole,
+    /// Its parts alone: what a commit changed is placed by the parts, and
+    /// the uses are most of the time and memory a reading takes.
+    Parts,
+}
+
+/// A compiler-grade indexer that writes a SCIP index of a language's code.
+#[derive(Debug, Clone, Copy)]
+pub struct Indexer {
+    /// The program, found on the absolute entries of `PATH`.
+    pub program: &'static str,
+    /// Its arguments, run in the repository's root, given the file it is to
+    /// write its index to.
+    pub arguments: fn(written: &Path) -> Vec<OsString>,
+    /// The variables it is run with, given a directory of its own it may
+    /// build in, so that it writes nothing in the repository.
+    pub environment: fn(build: &Path) -> Vec<(&'static str, OsString)>,
+}
+
+/// A language Logos reads: which files are written in it, where each lies
+/// in its packages and modules, and what a file holds.
+pub trait Language: Send + Sync {
+    /// Its name, as said to the operator.
+    fn name(&self) -> &str;
+
+    /// Whether the file at `path` is written in it.
+    fn claims(&self, path: &RepoPath) -> bool;
+
+    /// The version of its reader and of the form a file is kept in. The
+    /// index keeps what a file was read into by its content and this, so
+    /// raising it has every file of the language read again, and no two
+    /// languages share one.
+    fn parser(&self) -> &str;
+
+    /// The package and module the file at `path` is read as;
+    /// `root_package` names a package whose directory is the repository's
+    /// root, which a path cannot.
+    fn place(&self, path: &RepoPath, root_package: &str) -> Place;
+
+    /// What `source`, a file lying at `place`, holds.
+    ///
+    /// # Errors
+    ///
+    /// Where the file cannot be read, with why.
+    fn read(&self, source: &str, place: &Place, reading: Reading)
+    -> Result<FileItems, SyntaxError>;
+
+    /// The compiler-grade indexer of the language, where it has one.
+    fn indexer(&self) -> Option<Indexer> {
+        None
+    }
+}
+
+/// The languages a repository is read with, each file by the first that
+/// claims it.
+pub struct Languages {
+    all: Vec<Box<dyn Language>>,
+}
+
+impl Languages {
+    /// The languages this build of Logos reads.
+    #[must_use]
+    pub fn built_in() -> Self {
+        Self {
+            all: vec![Box::new(crate::rust::Rust)],
+        }
+    }
+
+    /// `all`, each file read by the first of them that claims it.
+    ///
+    /// # Errors
+    ///
+    /// Where two of them name one parser, which would have the index read
+    /// one language's files as the other's.
+    pub fn new(all: Vec<Box<dyn Language>>) -> Result<Self, LanguagesError> {
+        for (at, one) in all.iter().enumerate() {
+            if all
+                .iter()
+                .skip(at.saturating_add(1))
+                .any(|other| other.parser() == one.parser())
+            {
+                return Err(LanguagesError::SameParser(one.parser().to_owned()));
+            }
+        }
+        Ok(Self { all })
+    }
+
+    /// The language the file at `path` is read in, where one claims it.
+    #[must_use]
+    pub fn of(&self, path: &RepoPath) -> Option<&dyn Language> {
+        self.all
+            .iter()
+            .map(AsRef::as_ref)
+            .find(|language| language.claims(path))
+    }
+
+    /// Each language, in the order files are offered to them.
+    pub fn iter(&self) -> impl Iterator<Item = &dyn Language> {
+        self.all.iter().map(AsRef::as_ref)
+    }
+}
+
+impl fmt::Debug for Languages {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_list()
+            .entries(self.all.iter().map(|language| language.parser()))
+            .finish()
+    }
+}
+
+/// Why a set of languages cannot be read with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LanguagesError {
+    /// Two languages name this parser.
+    SameParser(String),
+}
+
+impl fmt::Display for LanguagesError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::SameParser(parser) => write!(f, "two languages name the parser `{parser}`"),
+        }
+    }
+}
+
+impl std::error::Error for LanguagesError {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn path(written: &str) -> RepoPath {
+        RepoPath::new(written).unwrap_or_else(|_| unreachable!("a plain path"))
+    }
+
+    #[test]
+    fn the_built_in_set_reads_rust_files_and_no_others() {
+        let languages = Languages::built_in();
+        assert_eq!(
+            languages.of(&path("src/lib.rs")).map(Language::parser),
+            Some(crate::PARSER)
+        );
+        assert!(languages.of(&path("src/lib.rs.orig")).is_none());
+        assert!(languages.of(&path("README.md")).is_none());
+    }
+
+    #[test]
+    fn two_languages_naming_one_parser_are_refused() {
+        let twice = Languages::new(vec![
+            Box::new(crate::rust::Rust),
+            Box::new(crate::rust::Rust),
+        ]);
+        assert_eq!(
+            twice.map(|_| ()),
+            Err(LanguagesError::SameParser(crate::PARSER.to_owned()))
+        );
+    }
+}

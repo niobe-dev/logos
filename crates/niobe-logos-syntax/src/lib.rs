@@ -6,27 +6,20 @@
 //! signature and body, read before any compiler has answered and for a file
 //! changed since the last index.
 //!
-//! A part is named as rust-analyzer names it, so that the compiler tier's
-//! answer joins it: a method by the impl block it is written in,
-//! `impl#[<self type>]`, in the module that holds the impl. The self type is
-//! written from the text, where rust-analyzer writes the shortest path to the
-//! type from that module, so the two agree where the type is written as it
-//! is in scope and may differ where it is not; a record anchored on a name
-//! that differs is found again by its hash.
+//! Each language is a [`Language`], and a [`Languages`] says which one a file
+//! is read in; Rust ([`Rust`]) is the one this build reads. A part is named as
+//! its language's compiler-grade indexer names it, so that the compiler
+//! tier's answer joins it by name, and is found again by its hashes where
+//! the two names differ.
 //!
-//! A part sits in the tree where it is written: a method under the file or
-//! namespace holding its impl block, a trait's own method declarations under
-//! the trait. Items inside a function's body, constants, statics, macros and
-//! associated items are no part: their lines belong to the part around them.
-//!
-//! A file's uses of names — what its `use` declarations import, the
-//! functions it calls by a name or a path and the types it names — are read
-//! with the paths each may stand for, worked out from the file's imports and
-//! scope; [`resolve`] joins them across a set of files to the parts they
-//! reach. Every use it joins is best effort, labelled with the rule that
-//! joined it, until a compiler's answer replaces it.
+//! A file's uses of names are read with the paths each may stand for,
+//! worked out from the file's imports and scope; [`resolve`] joins them
+//! across a set of files to the parts they reach. Every use it joins is best
+//! effort, labelled with the rule that joined it, until a compiler's answer
+//! replaces it.
 
 mod grammar;
+mod language;
 mod layout;
 mod reference;
 mod resolve;
@@ -40,10 +33,11 @@ use std::ops::Range;
 use niobe_logos_core::symbol::SymbolError;
 use niobe_logos_core::{NodeKind, Sha256, Symbol};
 
+pub use language::{Indexer, Language, Languages, LanguagesError, Reading};
 pub use layout::{Place, place};
 pub use reference::{Candidate, Path, Reference, Root, Rule};
 pub use resolve::{ReadFile, Resolution, Resolved, resolve};
-pub use rust::{read_rust, read_rust_parts};
+pub use rust::{Rust, read_rust, read_rust_parts};
 pub use stored::{PARSER, Undecodable};
 
 /// The largest file read, in bytes. A source file past it is generated or
@@ -59,6 +53,21 @@ pub struct Span {
 }
 
 impl Span {
+    /// The lines from `first_line` to `last_line`, counted from 1, at
+    /// `bytes` in the file; `None` where the lines run backwards or start
+    /// before the first, or the bytes do.
+    #[must_use]
+    pub const fn new(first_line: usize, last_line: usize, bytes: Range<usize>) -> Option<Self> {
+        if first_line == 0 || last_line < first_line || bytes.end < bytes.start {
+            return None;
+        }
+        Some(Self {
+            first_line,
+            last_line,
+            bytes,
+        })
+    }
+
     /// Its first line, counted from 1.
     #[must_use]
     pub const fn first_line(&self) -> usize {
@@ -84,6 +93,29 @@ impl Span {
     }
 }
 
+/// What a language's reader says of one part, which [`Item::new`] makes a
+/// part of: each field is as the accessor of the same name on [`Item`]
+/// says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ItemParts {
+    /// Its name.
+    pub symbol: Symbol,
+    /// What kind of part it is.
+    pub kind: NodeKind,
+    /// The part holding it, or `None` where the file does.
+    pub parent: Option<Symbol>,
+    /// Where it is in the file.
+    pub span: Span,
+    /// Its signature as written.
+    pub signature: String,
+    /// The hash of its signature, its own name left out.
+    pub signature_hash: Sha256,
+    /// The hash of its body, where it has one.
+    pub body_hash: Option<Sha256>,
+    /// For a namespace, the hash of its public items' signatures.
+    pub surface_hash: Option<Sha256>,
+}
+
 /// A namespace, a type or a function read from a file's syntax.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Item {
@@ -98,7 +130,22 @@ pub struct Item {
 }
 
 impl Item {
-    /// Its name, as rust-analyzer would write it.
+    /// The part `parts` says.
+    #[must_use]
+    pub fn new(parts: ItemParts) -> Self {
+        Self {
+            symbol: parts.symbol,
+            kind: parts.kind,
+            parent: parts.parent,
+            span: parts.span,
+            signature: parts.signature,
+            signature_hash: parts.signature_hash,
+            body_hash: parts.body_hash,
+            surface_hash: parts.surface_hash,
+        }
+    }
+
+    /// Its name, as its language's compiler-grade indexer would write it.
     #[must_use]
     pub const fn symbol(&self) -> &Symbol {
         &self.symbol
@@ -169,6 +216,39 @@ pub struct FileItems {
 }
 
 impl FileItems {
+    /// The parts of a file of `place`, with no uses of names, `surface`
+    /// being the hash of its public parts' signatures. The parts are kept
+    /// in the order they start in the file.
+    ///
+    /// # Errors
+    ///
+    /// Where two parts share a name, or a part names a parent no other part
+    /// is, since the tree could hold neither.
+    pub fn new(place: &Place, mut items: Vec<Item>, surface: Sha256) -> Result<Self, SyntaxError> {
+        let names: std::collections::HashSet<&Symbol> =
+            items.iter().map(|item| &item.symbol).collect();
+        if names.len() != items.len() {
+            return Err(SyntaxError::Parts("two parts share a name"));
+        }
+        if items
+            .iter()
+            .filter_map(|item| item.parent.as_ref())
+            .any(|parent| !names.contains(parent))
+        {
+            return Err(SyntaxError::Parts("a part names a parent no part is"));
+        }
+        items.sort_by_key(|item| item.span.bytes.start);
+        Ok(Self {
+            package: place.package().to_owned(),
+            module: place.module().to_vec(),
+            items,
+            references: Vec::new(),
+            surface,
+            duplicates: Vec::new(),
+            unnamed: 0,
+        })
+    }
+
     /// The package the file was read as part of.
     #[must_use]
     pub fn package(&self) -> &str {
@@ -314,6 +394,8 @@ pub enum SyntaxError {
     Parser,
     /// The package or a module path cannot be written in a symbol.
     Name(SymbolError),
+    /// A language's reader said parts no tree can hold, and why.
+    Parts(&'static str),
 }
 
 impl fmt::Display for SyntaxError {
@@ -322,8 +404,88 @@ impl fmt::Display for SyntaxError {
             Self::TooLarge => write!(f, "the file is larger than {LARGEST} bytes"),
             Self::Parser => f.write_str("the parser gave no tree"),
             Self::Name(error) => write!(f, "a name cannot be written in a symbol: {error}"),
+            Self::Parts(why) => write!(f, "the parts read cannot be kept: {why}"),
         }
     }
 }
 
 impl std::error::Error for SyntaxError {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn part(name: &str, parent: Option<&str>, start: usize) -> Item {
+        let symbol = |name: &str| Symbol::parse(&format!("toy shapes . {name}().")).ok();
+        Item::new(ItemParts {
+            symbol: symbol(name).unwrap_or_else(|| unreachable!("a plain name parses")),
+            kind: NodeKind::Function,
+            parent: parent.and_then(symbol),
+            span: Span::new(1, 1, start..start + 1)
+                .unwrap_or_else(|| unreachable!("one line, one byte")),
+            signature: format!("fn {name}"),
+            signature_hash: Sha256::of(name.as_bytes()),
+            body_hash: None,
+            surface_hash: None,
+        })
+    }
+
+    #[test]
+    fn a_span_that_runs_backwards_or_starts_before_the_first_line_is_refused() {
+        assert_eq!(Span::new(0, 1, 0..1), None);
+        assert_eq!(Span::new(3, 2, 0..1), None);
+        #[allow(clippy::reversed_empty_ranges, reason = "the range refused")]
+        let backwards = 5..4;
+        assert_eq!(Span::new(1, 2, backwards), None);
+        let span = Span::new(2, 4, 7..9).map(|span| (span.first_line(), span.last_line()));
+        assert_eq!(span, Some((2, 4)));
+    }
+
+    #[test]
+    fn a_language_s_parts_are_kept_in_the_order_they_start_with_the_place_given() {
+        let place = Place::new("shapes", &["a", "b"]);
+        let file = FileItems::new(
+            &place,
+            vec![part("later", None, 9), part("first", None, 2)],
+            Sha256::of(b"surface"),
+        );
+        let file = file.unwrap_or_else(|error| unreachable!("{error}"));
+        let names: Vec<String> = file
+            .items()
+            .iter()
+            .map(|item| item.signature().to_owned())
+            .collect();
+        assert_eq!(names, ["fn first", "fn later"]);
+        assert_eq!(
+            (file.package(), file.module()),
+            ("shapes", &["a".to_owned(), "b".to_owned()][..])
+        );
+        assert!(file.references().is_empty());
+    }
+
+    #[test]
+    fn parts_sharing_a_name_or_naming_a_parent_no_part_is_are_refused() {
+        let place = Place::new("shapes", &[]);
+        let surface = Sha256::of(b"surface");
+        assert_eq!(
+            FileItems::new(
+                &place,
+                vec![part("one", None, 0), part("one", None, 4)],
+                surface
+            ),
+            Err(SyntaxError::Parts("two parts share a name"))
+        );
+        assert_eq!(
+            FileItems::new(&place, vec![part("child", Some("missing"), 0)], surface),
+            Err(SyntaxError::Parts("a part names a parent no part is"))
+        );
+        assert!(
+            FileItems::new(
+                &place,
+                vec![part("outer", None, 0), part("inner", Some("outer"), 1)],
+                surface
+            )
+            .is_ok()
+        );
+    }
+}
