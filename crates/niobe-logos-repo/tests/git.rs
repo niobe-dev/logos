@@ -9,14 +9,16 @@
     reason = "test helpers: a failed expectation is the test failing"
 )]
 
+mod executable;
+
 use std::ffi::OsString;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+use executable::write_executable;
 use niobe_logos_repo::{Change, Git, GitError, Limits, Unlistable};
 
 /// A directory of its own under the system's temporary directory, taken
@@ -55,9 +57,7 @@ impl Scratch {
     /// A stand-in `git` in `bin` running `body` under `/bin/sh`.
     fn stand_in(&self, body: &str) -> Git {
         let at = self.bin().join("git");
-        fs::write(&at, format!("#!/bin/sh\n{body}\n")).expect("the stand-in is written");
-        fs::set_permissions(&at, fs::Permissions::from_mode(0o755))
-            .expect("the stand-in is made executable");
+        write_executable(&at, &format!("#!/bin/sh\n{body}\n"));
         Git::find(Some(self.bin().as_os_str())).expect("the stand-in is found")
     }
 
@@ -234,8 +234,7 @@ fn what_a_failing_git_says_is_its_first_line_shown_defused() {
 fn git_is_handed_only_the_absolute_entries_of_path() {
     let scratch = Scratch::new();
     let at = scratch.bin().join("git");
-    fs::write(&at, "#!/bin/sh\nprintf '%s' \"$PATH\" >&2\nexit 1\n").expect("written");
-    fs::set_permissions(&at, fs::Permissions::from_mode(0o755)).expect("made executable");
+    write_executable(&at, "#!/bin/sh\nprintf '%s' \"$PATH\" >&2\nexit 1\n");
     let mut path = OsString::from("relative::");
     path.push(scratch.bin().as_os_str());
     path.push(":.");
@@ -559,12 +558,10 @@ fn the_lines_changed_are_read_with_no_program_the_repository_names_and_by_the_li
     scratch.git(&["init", "-q"]);
     let mark = scratch.0.join("ran");
     let external = scratch.bin().join("external");
-    fs::write(
+    write_executable(
         &external,
-        format!("#!/bin/sh\ntouch '{}'\n", mark.display()),
-    )
-    .expect("written");
-    fs::set_permissions(&external, fs::Permissions::from_mode(0o755)).expect("executable");
+        &format!("#!/bin/sh\ntouch '{}'\n", mark.display()),
+    );
     scratch.write("a*.txt", b"one\ntwo\n");
     scratch.write("ab.txt", b"one\ntwo\n");
     scratch.write(".gitattributes", b"*.txt diff=shown\n");
@@ -690,13 +687,10 @@ fn dating_what_was_added_runs_no_signature_program_the_repository_names() {
     let first = committed(&scratch, "first");
     let mark = scratch.0.join("ran");
     let program = scratch.bin().join("sign");
-    fs::write(
+    write_executable(
         &program,
-        format!("#!/bin/sh\ntouch '{}'\nexit 1\n", mark.display()),
-    )
-    .expect("the program is written");
-    fs::set_permissions(&program, fs::Permissions::from_mode(0o755))
-        .expect("the program is made executable");
+        &format!("#!/bin/sh\ntouch '{}'\nexit 1\n", mark.display()),
+    );
     let shown = program.display().to_string();
     scratch.git(&["config", "log.showSignature", "true"]);
     scratch.git(&["config", "gpg.program", &shown]);

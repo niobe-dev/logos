@@ -17,10 +17,9 @@ mod common;
 
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
-use std::os::unix::fs::PermissionsExt;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Output, Stdio};
 
-use common::Scratch;
+use common::{Scratch, write_executable};
 use niobe_logos_core::{About, Author};
 use niobe_logos_records::{Read, read_named};
 use serde_json::{Value, json};
@@ -511,12 +510,10 @@ fn init_for_the_user_registers_through_each_cli_and_writes_no_file_of_theirs() {
     let log = scratch.cache("ran");
     for cli in ["claude", "codex"] {
         let at = bin.join(cli);
-        fs::write(
+        write_executable(
             &at,
-            format!("#!/bin/sh\necho \"{cli} $*\" >> '{}'\n", log.display()),
-        )
-        .expect("a stand-in is written");
-        fs::set_permissions(&at, fs::Permissions::from_mode(0o755)).expect("made executable");
+            &format!("#!/bin/sh\necho \"{cli} $*\" >> '{}'\n", log.display()),
+        );
     }
     let path = format!("{}:/usr/bin:/bin", bin.display());
     let output = logos(&scratch, &["init", "--user"])

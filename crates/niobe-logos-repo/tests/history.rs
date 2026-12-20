@@ -10,13 +10,15 @@
     reason = "test helpers: a failed expectation is the test failing"
 )]
 
+mod executable;
+
 use std::collections::BTreeMap;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use executable::write_executable;
 use niobe_logos_core::ids::CommitId;
 use niobe_logos_repo::{BlobId, Commit, Git, Limits};
 
@@ -350,12 +352,10 @@ fn a_repositorys_configuration_cannot_make_reading_its_history_run_a_program() {
     signed(&scratch);
     let ran = scratch.0.join("ran");
     let script = scratch.0.join("program.sh");
-    fs::write(
+    write_executable(
         &script,
-        format!("#!/bin/sh\necho \"$0 $*\" >> '{}'\ncat\n", ran.display()),
-    )
-    .expect("the program is written");
-    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).expect("it is made runnable");
+        &format!("#!/bin/sh\necho \"$0 $*\" >> '{}'\ncat\n", ran.display()),
+    );
     let program = script.to_str().expect("a UTF-8 path");
     for (key, value) in [
         ("diff.external", program),

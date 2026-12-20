@@ -14,11 +14,10 @@
 mod common;
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use common::Scratch;
+use common::{Scratch, write_executable};
 
 const SOURCES: [&str; 7] = [
     "Cargo.toml",
@@ -56,15 +55,13 @@ fn stand_in(scratch: &Scratch, then: &str) -> PathBuf {
     fs::create_dir_all(&bin).expect("a directory is made");
     let script = bin.join("rust-analyzer");
     let mark = scratch.cache("mark");
-    fs::write(
+    write_executable(
         &script,
-        format!(
+        &format!(
             "#!/bin/sh\necho \"$PWD|$CARGO_TARGET_DIR|$*\" >> '{}'\n{then}\n",
             mark.display()
         ),
-    )
-    .expect("the stand-in is written");
-    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).expect("made executable");
+    );
     bin
 }
 

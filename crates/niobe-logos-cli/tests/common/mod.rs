@@ -10,8 +10,9 @@
 )]
 
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime};
 
@@ -225,4 +226,29 @@ pub fn lay_out_fixture(scratch: &Scratch) {
         let bytes = fs::read(fixture.join(file)).expect("the fixture is checked in");
         scratch.write(&format!("crates/shapes/{file}"), &bytes);
     }
+}
+
+/// Writes `text` to `path` as a program, through a `sh` of its own.
+///
+/// Linux refuses to run a file any process holds open for writing
+/// (`ETXTBSY`), and a process another test thread forks while this one
+/// holds the file open keeps the descriptor until it runs its own program,
+/// so a program written here and run at once fails now and then. Written
+/// by `sh`, the descriptor is never this process's to hand on.
+pub fn write_executable(path: &Path, text: &str) {
+    let mut sh = Command::new("/bin/sh")
+        .args(["-c", "cat > \"$1\" && chmod 755 \"$1\"", "sh"])
+        .arg(path)
+        .stdin(Stdio::piped())
+        .spawn()
+        .expect("sh starts");
+    sh.stdin
+        .take()
+        .expect("its input is piped")
+        .write_all(text.as_bytes())
+        .expect("the program is handed to sh");
+    assert!(
+        sh.wait().expect("sh ends").success(),
+        "the program is written"
+    );
 }

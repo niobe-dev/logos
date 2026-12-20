@@ -9,11 +9,13 @@
     reason = "test helpers: a failed expectation is the test failing"
 )]
 
+mod executable;
+
 use std::ffi::OsStr;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
+use executable::write_executable;
 use niobe_logos_repo::{Limits, Program};
 
 struct Scratch(PathBuf);
@@ -33,12 +35,10 @@ fn a_program_is_run_where_it_is_asked_with_the_variables_it_is_handed() {
     fs::create_dir_all(&bin).expect("a directory is made");
     fs::create_dir_all(&work).expect("a directory is made");
     let script = bin.join("indexer");
-    fs::write(
+    write_executable(
         &script,
         "#!/bin/sh\n/bin/pwd\necho \"$CARGO_TARGET_DIR\"\necho \"$PATH\"\necho \"$1\"\n",
-    )
-    .expect("the stand-in is written");
-    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).expect("made executable");
+    );
     let path = format!("relative:{}::/nowhere", bin.display());
 
     let program = Program::find("indexer", Some(OsStr::new(&path))).expect("found");
