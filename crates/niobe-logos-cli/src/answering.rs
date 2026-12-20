@@ -530,14 +530,20 @@ fn link(link: &niobe_logos_core::Link) -> Link {
 fn tier(loaded: &Loaded, graph: &Graph) -> Tier {
     let counts = graph.counts();
     Tier {
-        compiler: loaded.precise().map(|(tool, head, files)| Compiler {
-            tool: tool.to_owned(),
-            commit: head
-                .map(|head| head.as_str().to_owned())
-                .unwrap_or_default(),
-            files,
-            still: counts.compiled,
-        }),
+        compilers: loaded
+            .runs()
+            .iter()
+            .map(|run| Compiler {
+                tool: run.tool.clone(),
+                commit: run
+                    .head
+                    .as_ref()
+                    .map(|head| head.as_str().to_owned())
+                    .unwrap_or_default(),
+                files: run.files,
+                still: run.still,
+            })
+            .collect(),
         best_effort_files: counts.best_effort,
     }
 }

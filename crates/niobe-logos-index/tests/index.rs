@@ -374,8 +374,14 @@ fn the_index_keeps_to_the_directory_it_is_given_and_its_owner() {
 /// The two snapshots a writer saves in turn, large enough that a kill
 /// lands in the middle of saving one.
 fn precise(files: &[(&str, &str)]) -> Precise {
+    precise_by("rust-analyzer", files)
+}
+
+/// What the indexer `indexer` found of `files`.
+fn precise_by(indexer: &str, files: &[(&str, &str)]) -> Precise {
     Precise {
-        tool: "rust-analyzer 1.91.0".to_owned(),
+        indexer: indexer.to_owned(),
+        tool: format!("{indexer} 1.0.0"),
         head: Some(CommitId::new(&"b".repeat(64)).expect("a commit")),
         taken: 1_700_000_000_900_000_000,
         files: files
@@ -397,7 +403,7 @@ fn what_the_compiler_tier_found_reads_back_as_saved_its_files_in_path_order() {
     index
         .save(Path::new(ROOT), &snapshot(&files), &stores(&files))
         .expect("saves");
-    assert_eq!(index.precise(Path::new(ROOT)).expect("reads"), None);
+    assert_eq!(index.precise(Path::new(ROOT)).expect("reads"), []);
 
     index
         .save_precise(Path::new(ROOT), &precise(&files))
@@ -405,10 +411,7 @@ fn what_the_compiler_tier_found_reads_back_as_saved_its_files_in_path_order() {
 
     let mut expected = precise(&files);
     expected.files.reverse();
-    assert_eq!(
-        index.precise(Path::new(ROOT)).expect("reads"),
-        Some(expected)
-    );
+    assert_eq!(index.precise(Path::new(ROOT)).expect("reads"), [expected]);
 }
 
 #[test]
@@ -429,7 +432,7 @@ fn a_later_run_of_the_compiler_tier_replaces_the_earlier_whole_and_a_snapshot_ke
         .save(Path::new(ROOT), &snapshot(&files), &stores(&files))
         .expect("saves");
 
-    assert_eq!(index.precise(Path::new(ROOT)).expect("reads"), Some(later));
+    assert_eq!(index.precise(Path::new(ROOT)).expect("reads"), [later]);
 }
 
 #[test]
@@ -443,7 +446,98 @@ fn the_compiler_tier_of_a_repository_never_indexed_is_refused_and_nothing_is_sav
         matches!(refused, Err(IndexError::Unindexed { ref root }) if root == Path::new(ROOT)),
         "{refused:?}"
     );
-    assert_eq!(index.precise(Path::new(ROOT)).expect("reads"), None);
+    assert_eq!(index.precise(Path::new(ROOT)).expect("reads"), []);
+}
+
+#[test]
+fn each_indexer_keeps_its_own_answer_and_a_later_run_of_one_replaces_only_its_own() {
+    let scratch = Scratch::new();
+    let files = [("a.rs", "fn a() {}"), ("b.py", "def b(): pass")];
+    let mut index = scratch.open();
+    index
+        .save(Path::new(ROOT), &snapshot(&files), &stores(&files))
+        .expect("saves");
+    let rust = precise_by("rust-analyzer", &files[..1]);
+    let python = precise_by("scip-python", &files[1..]);
+    index.save_precise(Path::new(ROOT), &rust).expect("saves");
+    index.save_precise(Path::new(ROOT), &python).expect("saves");
+
+    assert_eq!(
+        index.precise(Path::new(ROOT)).expect("reads"),
+        [rust.clone(), python]
+    );
+
+    let later = precise_by("scip-python", &[("c.py", "def c(): pass")]);
+    index.save_precise(Path::new(ROOT), &later).expect("saves");
+    assert_eq!(
+        index.precise(Path::new(ROOT)).expect("reads"),
+        [rust, later]
+    );
+}
+
+/// The layout the index had before each indexer kept an answer of its own:
+/// one compiler answer a repository, which rust-analyzer alone wrote.
+const EARLIER: &str = "
+    PRAGMA user_version = 3;
+    CREATE TABLE stores (
+        content BLOB NOT NULL, parser TEXT NOT NULL, place TEXT NOT NULL,
+        facts BLOB NOT NULL, PRIMARY KEY (content, parser, place)
+    ) WITHOUT ROWID;
+    CREATE TABLE repositories (
+        id INTEGER PRIMARY KEY, root BLOB NOT NULL UNIQUE, head TEXT,
+        taken INTEGER NOT NULL, listed INTEGER NOT NULL
+    );
+    CREATE TABLE precise (
+        repository INTEGER PRIMARY KEY REFERENCES repositories (id) ON DELETE CASCADE,
+        tool TEXT NOT NULL, head TEXT, taken INTEGER NOT NULL
+    );
+    CREATE TABLE precise_files (
+        repository INTEGER NOT NULL REFERENCES precise (repository) ON DELETE CASCADE,
+        path TEXT NOT NULL, content BLOB NOT NULL, document BLOB NOT NULL,
+        PRIMARY KEY (repository, path)
+    ) WITHOUT ROWID;
+    INSERT INTO stores VALUES (x'01', 'rust/2', '4:demo', x'02');
+    INSERT INTO repositories VALUES (1, CAST('/work/demo' AS BLOB), NULL, 5, 1);
+    INSERT INTO precise VALUES (1, 'rust-analyzer 1.91.0', NULL, 7);
+";
+
+#[test]
+fn an_index_of_the_earlier_layout_keeps_its_stores_and_rust_analyzers_answer() {
+    let scratch = Scratch::new();
+    fs::create_dir_all(scratch.cache()).expect("the cache directory is made");
+    let file = scratch.cache().join("index.sqlite");
+    let earlier = rusqlite::Connection::open(&file).expect("an earlier index is made");
+    earlier.execute_batch(EARLIER).expect("laid out as it was");
+    let content = hash("fn a() {}");
+    earlier
+        .execute(
+            "INSERT INTO precise_files VALUES (1, 'a.rs', ?1, x'03')",
+            [content.bytes().as_slice()],
+        )
+        .expect("a file of the compiler's");
+    drop(earlier);
+
+    let index = scratch.open();
+
+    assert_eq!(
+        index.precise(Path::new("/work/demo")).expect("reads"),
+        [Precise {
+            indexer: "rust-analyzer".to_owned(),
+            tool: "rust-analyzer 1.91.0".to_owned(),
+            head: None,
+            taken: 7,
+            files: vec![PreciseFile {
+                path: RepoPath::new("a.rs").expect("a path"),
+                content,
+                document: vec![3],
+            }],
+        }]
+    );
+    let kept: i64 = rusqlite::Connection::open(&file)
+        .expect("opens")
+        .query_row("SELECT count(*) FROM stores", [], |row| row.get(0))
+        .expect("counts");
+    assert_eq!(kept, 1, "the stores read before are kept");
 }
 
 fn turns() -> [Vec<(String, String)>; 2] {

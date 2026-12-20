@@ -34,7 +34,7 @@ use std::ops::Range;
 use niobe_logos_core::symbol::SymbolError;
 use niobe_logos_core::{NodeKind, Sha256, Symbol};
 
-pub use language::{Indexer, Language, Languages, LanguagesError, Reading};
+pub use language::{Indexer, Invocation, Language, Languages, LanguagesError, Reading};
 pub use layout::{Place, place};
 pub use python::{PYTHON_PARSER, Python, module_name};
 pub use reference::{Candidate, Path, Reference, Root, Rule};

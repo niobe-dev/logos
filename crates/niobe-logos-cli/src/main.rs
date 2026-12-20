@@ -404,34 +404,51 @@ fn read_history(place: &mut Place) -> Result<String, Failure> {
 /// the files still as it read them.
 fn run_precise(place: &mut Place, done: String) -> Result<String, Failure> {
     let started = Instant::now();
-    let stopped = |why: String| Failure {
-        done: done.clone(),
+    let stopped = |done: &str, why: &str| Failure {
+        done: done.to_owned(),
         why: format!(
             "{}; the syntax tier's index is kept and answers",
-            defuse(&why, Shape::Line, 2 * PATH_SHOWN)
+            defuse(why, Shape::Line, 2 * PATH_SHOWN)
         ),
     };
     let before = place
         .index
         .snapshot(&place.root)
-        .map_err(|error| stopped(error.to_string()))?
-        .ok_or_else(|| stopped("the repository is not indexed".to_owned()))?;
-    let (language, indexer) = indexed_language(&place.languages, &before).ok_or_else(|| {
-        stopped("no language of the files indexed has a compiler-grade indexer".to_owned())
-    })?;
-    let program =
-        Program::find(indexer.program, std::env::var_os("PATH").as_deref()).ok_or_else(|| {
-            stopped(format!(
-                "{} was not found on the absolute entries of PATH",
-                indexer.program
-            ))
-        })?;
+        .map_err(|error| stopped(&done, &error.to_string()))?
+        .ok_or_else(|| stopped(&done, "the repository is not indexed"))?;
+    let languages = indexed_languages(&place.languages, &before);
+    if languages.is_empty() {
+        return Err(stopped(
+            &done,
+            "no language of the files indexed has a compiler-grade indexer",
+        ));
+    }
     let taken = now();
     let work = precise::work_directory(&place.cache, &place.root);
-    let scip = precise::run(&indexer, &program, &place.root, &work)
-        .map_err(|error| stopped(error.to_string()))?;
-    let listed =
-        indexing::ask(&place.git, &place.root).map_err(|error| stopped(error.to_string()))?;
+    let package = history::root_package(&place.root).to_owned();
+    let mut ran = Vec::new();
+    let mut failed = Vec::new();
+    for (language, indexer) in languages {
+        let program = Program::find(indexer.program, std::env::var_os("PATH").as_deref())
+            .ok_or_else(|| {
+                format!(
+                    "{} was not found on the absolute entries of PATH",
+                    indexer.program
+                )
+            });
+        match program.and_then(|program| {
+            precise::run(&indexer, &program, &place.root, &work, &package)
+                .map_err(|error| error.to_string())
+        }) {
+            Ok(scip) => ran.push((language, indexer, scip)),
+            Err(why) => failed.push(why),
+        }
+    }
+    if ran.is_empty() {
+        return Err(stopped(&done, &failed.join("; ")));
+    }
+    let listed = indexing::ask(&place.git, &place.root)
+        .map_err(|error| stopped(&done, &error.to_string()))?;
     indexing::index(
         &place.root,
         &listed,
@@ -439,58 +456,61 @@ fn run_precise(place: &mut Place, done: String) -> Result<String, Failure> {
         now(),
         &place.languages,
     )
-    .map_err(|error| stopped(error.to_string()))?;
+    .map_err(|error| stopped(&done, &error.to_string()))?;
     let after = place
         .index
         .snapshot(&place.root)
-        .map_err(|error| stopped(error.to_string()))?
-        .ok_or_else(|| stopped("the repository is not indexed".to_owned()))?;
-    let kept = precise::kept(&scip, indexer.program, &before, &after, taken);
-    place
-        .index
-        .save_precise(&place.root, &kept)
-        .map_err(|error| stopped(error.to_string()))?;
-    let skipped = scip.skipped();
-    Ok(format!(
-        "{done}compiled by {}\n  {} of {} {} files kept, at {}\n  {} documents, {} symbols and {} ranges it wrote not read, {} ms\n",
-        defuse(&kept.tool, Shape::Line, PATH_SHOWN),
-        kept.files.len(),
-        after
-            .files
-            .iter()
-            .filter(|file| file.parser == language.parser())
-            .count(),
-        language.name(),
-        precise::commit(kept.head.as_ref()),
-        skipped.documents,
-        skipped.symbols,
-        skipped.ranges,
-        started.elapsed().as_millis()
-    ))
-}
-
-/// The language whose compiler-grade indexer `--precise` runs: of those that
-/// have one, the one the most files indexed are in, and the indexer. The
-/// index keeps one indexer's answer for a repository, so the files of any
-/// other language are left to the syntax tier.
-fn indexed_language<'a>(
-    languages: &'a Languages,
-    snapshot: &Snapshot,
-) -> Option<(&'a dyn Language, Indexer)> {
-    languages
-        .iter()
-        .filter_map(|language| Some((language, language.indexer()?)))
-        .map(|(language, indexer)| {
-            let files = snapshot
+        .map_err(|error| stopped(&done, &error.to_string()))?
+        .ok_or_else(|| stopped(&done, "the repository is not indexed"))?;
+    let mut said = done;
+    for (language, indexer, scip) in &ran {
+        let kept = precise::kept(scip, indexer.program, &before, &after, taken);
+        place
+            .index
+            .save_precise(&place.root, &kept)
+            .map_err(|error| stopped(&said, &error.to_string()))?;
+        let skipped = scip.skipped();
+        said.push_str(&format!(
+            "compiled by {}\n  {} of {} {} files kept, at {}\n  {} documents, {} symbols and {} ranges it wrote not read\n",
+            defuse(&kept.tool, Shape::Line, PATH_SHOWN),
+            kept.files.len(),
+            after
                 .files
                 .iter()
                 .filter(|file| file.parser == language.parser())
-                .count();
-            (files, language, indexer)
+                .count(),
+            language.name(),
+            precise::commit(kept.head.as_ref()),
+            skipped.documents,
+            skipped.symbols,
+            skipped.ranges,
+        ));
+    }
+    if !failed.is_empty() {
+        return Err(stopped(&said, &failed.join("; ")));
+    }
+    said.push_str(&format!("  {} ms\n", started.elapsed().as_millis()));
+    Ok(said)
+}
+
+/// The languages whose compiler-grade indexers `--precise` runs, in the
+/// order of the set: each that has one and claimed a file indexed, with its
+/// indexer. Each keeps an answer of its own, so a repository of two such
+/// languages is read by both.
+fn indexed_languages<'a>(
+    languages: &'a Languages,
+    snapshot: &Snapshot,
+) -> Vec<(&'a dyn Language, Indexer)> {
+    languages
+        .iter()
+        .filter_map(|language| Some((language, language.indexer()?)))
+        .filter(|(language, _)| {
+            snapshot
+                .files
+                .iter()
+                .any(|file| file.parser == language.parser())
         })
-        .filter(|(files, _, _)| *files > 0)
-        .max_by_key(|(files, _, _)| *files)
-        .map(|(_, language, indexer)| (language, indexer))
+        .collect()
 }
 
 fn run_links(path: Option<&std::ffi::OsStr>) -> Result<String, Failure> {
@@ -526,18 +546,21 @@ fn run_links(path: Option<&std::ffi::OsStr>) -> Result<String, Failure> {
         .tree()
         .links_at(&level, graph.uses())
         .map_err(failed)?;
-    let compiler = indexed_language(&place.languages, loaded.snapshot()).is_some();
-    Ok(shown_links(&loaded, &graph, &level, &links, compiler))
+    let indexers: Vec<&str> = indexed_languages(&place.languages, loaded.snapshot())
+        .into_iter()
+        .map(|(_, indexer)| indexer.program)
+        .collect();
+    Ok(shown_links(&loaded, &graph, &level, &links, &indexers))
 }
 
-/// The links under `level`, in words; `compiler` whether a language of the
-/// files indexed has an indexer `index --precise` would run.
+/// The links under `level`, in words; `indexers` the programs `index
+/// --precise` would run for the languages of the files indexed.
 fn shown_links(
     loaded: &Loaded,
     graph: &Graph,
     level: &NodeId,
     links: &[Link],
-    compiler: bool,
+    indexers: &[&str],
 ) -> String {
     let counts = graph.counts();
     let shown_level = match level {
@@ -545,20 +568,29 @@ fn shown_links(
         other => defuse(&other.to_string(), Shape::Line, PATH_SHOWN),
     };
     let mut out = format!("links under {shown_level}: {}\n", links.len());
-    match loaded.precise() {
-        Some((tool, head, files)) => out.push_str(&format!(
+    for run in loaded.runs() {
+        out.push_str(&format!(
             "  compiler  {}, {} files at {}: {} still as it read them\n",
-            defuse(tool, Shape::Line, PATH_SHOWN),
-            files,
-            precise::commit(head),
-            counts.compiled
-        )),
-        None if compiler => out.push_str(
-            "  compiler  never run: `logos index --precise` runs it, and until then every link is best effort\n",
-        ),
-        None => out.push_str(
+            defuse(&run.tool, Shape::Line, PATH_SHOWN),
+            run.files,
+            precise::commit(run.head.as_ref()),
+            run.still
+        ));
+    }
+    let unrun: Vec<&str> = indexers
+        .iter()
+        .copied()
+        .filter(|program| !loaded.runs().iter().any(|run| run.indexer == *program))
+        .collect();
+    if !unrun.is_empty() {
+        out.push_str(&format!(
+            "  compiler  {} never run: `logos index --precise` runs it, and until then its links are best effort\n",
+            unrun.join(", ")
+        ));
+    } else if loaded.runs().is_empty() {
+        out.push_str(
             "  compiler  none: no language of the files indexed has one Logos runs, so every link is best effort\n",
-        ),
+        );
     }
     out.push_str(&format!(
         "  syntax    {} files read from the text alone, their uses best effort\n",

@@ -284,10 +284,13 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   it looked like on disk and whether it lies over the commit, and each file skipped and why —
   replaced in one transaction, which writes only the rows that differ, so a writer killed on the
   way or another saving at once leaves the old snapshot or the new, and refused where it names a file whose store is kept
-  nowhere. Beside each snapshot, what a compiler-grade indexer last found (`Precise`): the indexer,
+  nowhere. Beside each snapshot, what each compiler-grade indexer last found (`Precise`), keyed by
+  the program that ran: the indexer as it named itself,
   the commit and when it ran, and each file it read by the content it read, with its document in
-  the reader's own form — replaced whole in one transaction, kept across snapshots, and refused
-  for a repository never indexed. `history.rs` keeps what was read of each commit — its author,
+  the reader's own form — one indexer's replaced whole in one transaction, every other's left,
+  kept across snapshots, and refused
+  for a repository never indexed; an index of the layout that kept one answer a repository, which
+  only rust-analyzer wrote, carries it over as rust-analyzer's and keeps its stores and history. `history.rs` keeps what was read of each commit — its author,
   time and subject, the lines it added and removed on each part with the file the part was in,
   and the parts it renamed or moved, or why it could not be read — by the reader that read it and
   the commit's name, so a commit is read once, all of a batch in one transaction. A file there that is no SQLite database, or an index of another
@@ -354,17 +357,21 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   being opened; any other is read and hashed, and parsed only where no store of those bytes,
   that parser and that place is kept, the reading and the parsing spread over the machine's processors. Nothing
   is answered from git hooks or a process left running: the index is as new as the last `logos
-  index`. `index --precise` runs `precise.rs` after it: the indexer the language most files indexed
-  are in names — `rust-analyzer scip` for Rust — found on the
-  absolute entries of `PATH`, run in the repository with its build under the cache directory
+  index`. `index --precise` runs `precise.rs` after it: the indexer of each language that has one and
+  claimed a file indexed, in the set's order — `rust-analyzer scip` for Rust — each found on the
+  absolute entries of `PATH`, handed the root package and a work directory under the cache that
+  holds any file it names (`Invocation`), run in the repository with its build there
   (`CARGO_TARGET_DIR`), nothing on its standard input, a mebibyte of its output read and fifteen
   minutes waited — and only when the operator types it, since the indexer builds the code and
   runs its build scripts and macros: nothing a repository holds asks for it, and nothing on the
   way to an answer runs it. What it wrote is read as a regular file to the SCIP reader's bound;
   each document is kept, with only the symbols of the packages its definitions are in, for a file
-  whose content was the same before it ran and after, the syntax tier's index brought up to date
-  for each. A run that fails, an index cut short or one too large is said after what the syntax
-  tier did, which stands, as does what the compiler kept of each file before. `links` builds the
+  whose content was the same before the first ran and after the last, the syntax tier's index
+  brought up to date once for all, and the file it wrote removed once read. Each indexer's answer
+  is kept under its own name, so one that fails leaves another's: a run that fails, an index cut
+  short or one too large is said after what the syntax tier and every other indexer did, which
+  stands, as does what that indexer kept of each file before. `links` names each indexer's run, and
+  each indexer of a language indexed that never ran. `links` builds the
   graph from the index (`graph::load`) and prints the links between the parts under a path: their
   uses, how many the compiler resolved, best effort where not all, and the part a link passes
   through, with each part its uses came through and how many where there are several. `graph.rs` is the code graph: a tree of the folders and files git lists and the parts

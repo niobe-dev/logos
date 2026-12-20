@@ -31,12 +31,29 @@ pub enum Reading {
 pub struct Indexer {
     /// The program, found on the absolute entries of `PATH`.
     pub program: &'static str,
-    /// Its arguments, run in the repository's root, given the file it is to
-    /// write its index to.
-    pub arguments: fn(written: &Path) -> Vec<OsString>,
-    /// The variables it is run with, given a directory of its own it may
-    /// build in, so that it writes nothing in the repository.
-    pub environment: fn(build: &Path) -> Vec<(&'static str, OsString)>,
+    /// Its arguments, run in the repository's root.
+    pub arguments: fn(&Invocation<'_>) -> Vec<OsString>,
+    /// The variables it is run with.
+    pub environment: fn(&Invocation<'_>) -> Vec<(&'static str, OsString)>,
+    /// Files written into the work directory, each by its name there,
+    /// before it runs: what its arguments hand it that is not the
+    /// repository's.
+    pub files: &'static [(&'static str, &'static str)],
+}
+
+/// Where an indexer is run and what it is to write.
+#[derive(Debug, Clone, Copy)]
+pub struct Invocation<'a> {
+    /// The file it is to write its index to.
+    pub written: &'a Path,
+    /// A directory of its own, outside the repository, holding its
+    /// [`Indexer::files`], where it may build, so that it writes nothing in
+    /// the repository.
+    pub work: &'a Path,
+    /// The package a file directly under the repository's root is read as
+    /// part of, as [`Language::place`] is handed it, so the indexer names
+    /// parts as the syntax tier does.
+    pub root_package: &'a str,
 }
 
 /// A language Logos reads: which files are written in it, where each lies

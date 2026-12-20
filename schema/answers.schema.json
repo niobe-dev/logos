@@ -175,16 +175,19 @@
     "tier": {
       "type": "object",
       "properties": {
-        "compiler": {
-          "type": "object",
-          "properties": {
-            "tool": { "type": "string" },
-            "commit": { "type": "string" },
-            "files": { "type": "integer", "minimum": 0 },
-            "still": { "type": "integer", "minimum": 0 }
-          },
-          "required": ["tool", "commit", "files", "still"],
-          "additionalProperties": false
+        "compilers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "tool": { "type": "string" },
+              "commit": { "type": "string" },
+              "files": { "type": "integer", "minimum": 0 },
+              "still": { "type": "integer", "minimum": 0 }
+            },
+            "required": ["tool", "commit", "files", "still"],
+            "additionalProperties": false
+          }
         },
         "best_effort_files": { "type": "integer", "minimum": 0 }
       },

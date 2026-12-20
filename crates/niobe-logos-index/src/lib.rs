@@ -100,9 +100,13 @@ pub struct Snapshot {
 
 /// What a compiler-grade indexer found of a repository the last time it
 /// ran: each file it read, by the content it read, with the indexer's own
-/// account of it, which this crate does not read.
+/// account of it, which this crate does not read. A repository keeps one
+/// for each indexer, so the indexers of two languages answer side by side.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Precise {
+    /// The program that ran, which keys the answer: a later run of it
+    /// replaces this one, and no other indexer's.
+    pub indexer: String,
     /// The indexer and its version, as it named itself.
     pub tool: String,
     /// The commit checked out when it ran, or `None` before the first.
@@ -130,7 +134,7 @@ pub const FILE: &str = "index.sqlite";
 
 /// The version of the tables below. An index of another version is
 /// emptied and laid out again, since it is a cache.
-const SCHEMA: i64 = 3;
+const SCHEMA: i64 = 4;
 
 /// How long a writer waits for another to finish before giving up.
 const BUSY: Duration = Duration::from_secs(30);
@@ -170,11 +174,13 @@ const TABLES: &str = "
         PRIMARY KEY (repository, path)
     ) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS precise (
-        repository INTEGER PRIMARY KEY REFERENCES repositories (id) ON DELETE CASCADE,
+        repository INTEGER NOT NULL REFERENCES repositories (id) ON DELETE CASCADE,
+        indexer TEXT NOT NULL,
         tool TEXT NOT NULL,
         head TEXT,
-        taken INTEGER NOT NULL
-    );
+        taken INTEGER NOT NULL,
+        PRIMARY KEY (repository, indexer)
+    ) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS history_commits (
         reader TEXT NOT NULL,
         commit_id TEXT NOT NULL,
@@ -203,12 +209,35 @@ const TABLES: &str = "
         PRIMARY KEY (reader, commit_id, place)
     ) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS precise_files (
-        repository INTEGER NOT NULL REFERENCES precise (repository) ON DELETE CASCADE,
+        repository INTEGER NOT NULL,
+        indexer TEXT NOT NULL,
         path TEXT NOT NULL,
         content BLOB NOT NULL,
         document BLOB NOT NULL,
-        PRIMARY KEY (repository, path)
+        PRIMARY KEY (repository, indexer, path),
+        FOREIGN KEY (repository, indexer) REFERENCES precise (repository, indexer)
+            ON DELETE CASCADE
     ) WITHOUT ROWID;
+";
+
+/// The layout before each indexer kept an answer of its own, which only
+/// rust-analyzer wrote: its answers are carried over as rust-analyzer's,
+/// and the stores and history kept, rather than emptied as another layout
+/// is.
+const BEFORE_INDEXERS: i64 = 3;
+
+const FROM_BEFORE_INDEXERS: &str = "
+    ALTER TABLE precise_files RENAME TO precise_files_before;
+    ALTER TABLE precise RENAME TO precise_before;
+";
+
+const CARRIED_OVER: &str = "
+    INSERT INTO precise (repository, indexer, tool, head, taken)
+        SELECT repository, 'rust-analyzer', tool, head, taken FROM precise_before;
+    INSERT INTO precise_files (repository, indexer, path, content, document)
+        SELECT repository, 'rust-analyzer', path, content, document FROM precise_files_before;
+    DROP TABLE precise_files_before;
+    DROP TABLE precise_before;
 ";
 
 const DROP: &str = "
@@ -287,11 +316,17 @@ impl Index {
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version: i64 =
             transaction.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        if version != SCHEMA {
+        let carried = version == BEFORE_INDEXERS;
+        if carried {
+            transaction.execute_batch(FROM_BEFORE_INDEXERS)?;
+        } else if version != SCHEMA {
             transaction.execute_batch(DROP)?;
-            transaction.pragma_update(None, "user_version", SCHEMA)?;
         }
+        transaction.pragma_update(None, "user_version", SCHEMA)?;
         transaction.execute_batch(TABLES)?;
+        if carried {
+            transaction.execute_batch(CARRIED_OVER)?;
+        }
         transaction.commit()?;
         Ok(())
     }
@@ -445,46 +480,61 @@ impl Index {
         transaction.commit().map_err(|error| failed(&error))
     }
 
-    /// What a compiler-grade indexer last found of the repository at
-    /// `root`, its files in path order; `None` where none has run.
-    pub fn precise(&self, root: &Path) -> Result<Option<Precise>, IndexError> {
+    /// What each compiler-grade indexer last found of the repository at
+    /// `root`, by the indexer's name, each one's files in path order; none
+    /// where no indexer has run.
+    pub fn precise(&self, root: &Path) -> Result<Vec<Precise>, IndexError> {
         let key = root.as_os_str().as_encoded_bytes();
-        let found: Option<(i64, String, Option<String>, i64)> = self
+        let read = |what: &dyn fmt::Display| self.failed("read the compiler tier", what);
+        let mut statement = self
             .connection
-            .query_row(
-                "SELECT precise.repository, tool, precise.head, precise.taken
+            .prepare(
+                "SELECT precise.repository, indexer, tool, precise.head, precise.taken
                  FROM precise JOIN repositories ON repositories.id = precise.repository
-                 WHERE root = ?1",
-                params![key],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+                 WHERE root = ?1 ORDER BY indexer",
             )
-            .optional()
-            .map_err(|error| self.failed("read the compiler tier", &error))?;
-        let Some((id, tool, head, taken)) = found else {
-            return Ok(None);
-        };
-        let head = head
-            .map(|head| CommitId::new(&head).map_err(|_| self.corrupt("a commit's name")))
-            .transpose()?;
-        Ok(Some(Precise {
-            tool,
-            head,
-            taken,
-            files: self.precise_files(id)?,
-        }))
+            .map_err(|error| read(&error))?;
+        let found: Vec<(i64, String, String, Option<String>, i64)> = statement
+            .query_map(params![key], |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
+            })
+            .and_then(Iterator::collect)
+            .map_err(|error| read(&error))?;
+        found
+            .into_iter()
+            .map(|(id, indexer, tool, head, taken)| {
+                let head = head
+                    .map(|head| CommitId::new(&head).map_err(|_| self.corrupt("a commit's name")))
+                    .transpose()?;
+                let files = self.precise_files(id, &indexer)?;
+                Ok(Precise {
+                    indexer,
+                    tool,
+                    head,
+                    taken,
+                    files,
+                })
+            })
+            .collect()
     }
 
-    fn precise_files(&self, id: i64) -> Result<Vec<PreciseFile>, IndexError> {
+    fn precise_files(&self, id: i64, indexer: &str) -> Result<Vec<PreciseFile>, IndexError> {
         let read = |what: &dyn fmt::Display| self.failed("read the compiler tier's files", what);
         let mut statement = self
             .connection
             .prepare(
                 "SELECT path, content, document FROM precise_files
-                 WHERE repository = ?1 ORDER BY path",
+                 WHERE repository = ?1 AND indexer = ?2 ORDER BY path",
             )
             .map_err(|error| read(&error))?;
         let rows = statement
-            .query_map(params![id], |row| {
+            .query_map(params![id, indexer], |row| {
                 Ok((
                     row.get::<_, String>(0)?,
                     row.get::<_, Vec<u8>>(1)?,
@@ -504,8 +554,9 @@ impl Index {
         Ok(files)
     }
 
-    /// Replaces what a compiler-grade indexer found of the repository at
-    /// `root` with `precise`, in one transaction, as [`Index::save`] does a
+    /// Replaces what the indexer `precise` names found of the repository at
+    /// `root` with `precise`, leaving every other indexer's answer, in one
+    /// transaction, as [`Index::save`] does a
     /// snapshot. A repository never indexed is refused, since what the
     /// indexer found is read against the files a snapshot holds.
     pub fn save_precise(&mut self, root: &Path, precise: &Precise) -> Result<(), IndexError> {
@@ -700,25 +751,31 @@ fn write(
     Ok(())
 }
 
-/// Replaces the compiler tier of the repository `id`.
+/// Replaces one indexer's answer for the repository `id`.
 fn write_precise(transaction: &Connection, id: i64, precise: &Precise) -> rusqlite::Result<()> {
-    transaction.execute("DELETE FROM precise WHERE repository = ?1", params![id])?;
     transaction.execute(
-        "INSERT INTO precise (repository, tool, head, taken) VALUES (?1, ?2, ?3, ?4)",
+        "DELETE FROM precise WHERE repository = ?1 AND indexer = ?2",
+        params![id, precise.indexer],
+    )?;
+    transaction.execute(
+        "INSERT INTO precise (repository, indexer, tool, head, taken)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
         params![
             id,
+            precise.indexer,
             precise.tool,
             precise.head.as_ref().map(CommitId::as_str),
             precise.taken
         ],
     )?;
     let mut file = transaction.prepare(
-        "INSERT OR REPLACE INTO precise_files (repository, path, content, document)
-         VALUES (?1, ?2, ?3, ?4)",
+        "INSERT OR REPLACE INTO precise_files (repository, indexer, path, content, document)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
     )?;
     for one in &precise.files {
         file.execute(params![
             id,
+            precise.indexer,
             one.path.as_str(),
             one.content.bytes().as_slice(),
             one.document

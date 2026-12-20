@@ -24,7 +24,7 @@ use niobe_logos_core::{CommitId, RepoPath, Sha256, Symbol};
 use niobe_logos_index::{Precise, PreciseFile, Snapshot};
 use niobe_logos_repo::{Limits, Program, RunError};
 use niobe_logos_scip::{LARGEST, Role, Scip, ScipError};
-use niobe_logos_syntax::Indexer;
+use niobe_logos_syntax::{Indexer, Invocation};
 
 /// How long the indexer is waited for. It took 60 s on a workspace of 1,600
 /// Rust files and 90 s on one of 230 with heavier dependencies.
@@ -37,9 +37,6 @@ const OUTPUT: usize = 1024 * 1024;
 /// The file the indexer writes, in the directory of the repository's own
 /// under the cache.
 const WRITTEN: &str = "index.scip";
-
-/// The directory the indexer's build goes to, beside it.
-const TARGET: &str = "target";
 
 /// The directory under the cache holding a directory for each repository
 /// indexed this way.
@@ -54,13 +51,16 @@ pub fn work_directory(cache: &Path, root: &Path) -> PathBuf {
     cache.join(PRECISE).join(named.to_string())
 }
 
-/// Runs `indexer`, found as `program`, over the repository at `root`,
-/// working in `work`, and reads what it wrote.
+/// Runs `indexer`, found as `program`, over the repository at `root`, whose
+/// files directly under it are read as part of `root_package`, working in
+/// `work`, and reads what it wrote. The file it wrote is removed once read,
+/// what it held being kept in the index.
 pub fn run(
     indexer: &Indexer,
     program: &Program,
     root: &Path,
     work: &Path,
+    root_package: &str,
 ) -> Result<Scip, PreciseError> {
     DirBuilder::new()
         .recursive(true)
@@ -73,9 +73,17 @@ pub fn run(
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
         Err(error) => return Err(PreciseError::Work(error.kind())),
     }
-    let arguments = (indexer.arguments)(&written);
+    for (name, text) in indexer.files {
+        fs::write(work.join(name), text).map_err(|error| PreciseError::Work(error.kind()))?;
+    }
+    let invocation = Invocation {
+        written: &written,
+        work,
+        root_package,
+    };
+    let arguments = (indexer.arguments)(&invocation);
     let arguments: Vec<&std::ffi::OsStr> = arguments.iter().map(AsRef::as_ref).collect();
-    let environment = (indexer.environment)(&work.join(TARGET));
+    let environment = (indexer.environment)(&invocation);
     let environment: Vec<(&str, &std::ffi::OsStr)> = environment
         .iter()
         .map(|(name, value)| (*name, value.as_os_str()))
@@ -100,6 +108,9 @@ pub fn run(
         });
     }
     let bytes = read_written(&written, indexer.program)?;
+    // What was read is all that is needed of it; an index of a large
+    // workspace runs to hundreds of megabytes.
+    let _ = fs::remove_file(&written);
     niobe_logos_scip::read(&bytes).map_err(|error| PreciseError::Unreadable {
         program: indexer.program,
         error,
@@ -187,6 +198,7 @@ pub fn kept(
     files.sort_by(|a, b| a.path.cmp(&b.path));
     files.dedup_by(|a, b| a.path == b.path);
     Precise {
+        indexer: program.to_owned(),
         tool: scip.tool().map_or_else(
             || program.to_owned(),
             |tool| format!("{} {}", tool.name, tool.version),

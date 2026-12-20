@@ -215,12 +215,24 @@ fn part() -> Part {
 
 fn tier(compiled: bool) -> Tier {
     Tier {
-        compiler: compiled.then(|| Compiler {
-            tool: "rust-analyzer 1.0".to_owned(),
-            commit: "0".repeat(40),
-            files: 12,
-            still: 11,
-        }),
+        compilers: if compiled {
+            vec![
+                Compiler {
+                    tool: "rust-analyzer 1.0".to_owned(),
+                    commit: "0".repeat(40),
+                    files: 12,
+                    still: 11,
+                },
+                Compiler {
+                    tool: "scip-python 0.6.8".to_owned(),
+                    commit: "0".repeat(40),
+                    files: 3,
+                    still: 3,
+                },
+            ]
+        } else {
+            Vec::new()
+        },
         best_effort_files: 1,
     }
 }

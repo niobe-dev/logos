@@ -35,8 +35,23 @@ pub struct Loaded {
     snapshot: Snapshot,
     items: Vec<(RepoPath, Sha256, FileItems)>,
     documents: Vec<(RepoPath, Sha256, Document)>,
-    precise: Option<(String, Option<niobe_logos_core::CommitId>, usize)>,
+    runs: Vec<Run>,
     undecodable: usize,
+}
+
+/// A compiler-grade indexer's last run over the repository.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Run {
+    /// The program that ran.
+    pub indexer: String,
+    /// The indexer and its version, as it named itself.
+    pub tool: String,
+    /// The commit checked out when it ran.
+    pub head: Option<niobe_logos_core::CommitId>,
+    /// The files it described.
+    pub files: usize,
+    /// Of those, the files whose content is still what it read.
+    pub still: usize,
 }
 
 impl Loaded {
@@ -46,13 +61,11 @@ impl Loaded {
         &self.snapshot
     }
 
-    /// The compiler's last run: the indexer as it named itself, the commit
-    /// it ran at and how many files it described; `None` where it never ran.
+    /// Each compiler-grade indexer's last run, by the indexer's name; none
+    /// where none ran.
     #[must_use]
-    pub fn precise(&self) -> Option<(&str, Option<&niobe_logos_core::CommitId>, usize)> {
-        self.precise
-            .as_ref()
-            .map(|(tool, head, files)| (tool.as_str(), head.as_ref(), *files))
+    pub fn runs(&self) -> &[Run] {
+        &self.runs
     }
 
     /// Each file the syntax tier read, with its parts.
@@ -112,25 +125,53 @@ pub fn load(index: &Index, root: &Path) -> Result<Option<Loaded>, IndexError> {
             None => undecodable = undecodable.saturating_add(1),
         }
     }
-    let precise: Option<Precise> = index.precise(root)?;
     let mut documents = Vec::new();
-    let described = precise.map(|precise| {
-        let count = precise.files.len();
-        for file in precise.files {
+    let mut runs = Vec::new();
+    for precise in index.precise(root)? {
+        let Precise {
+            indexer,
+            tool,
+            head,
+            files,
+            ..
+        } = precise;
+        let count = files.len();
+        let mut still = 0_usize;
+        for file in files {
+            if content_now(&snapshot, &file.path) == Some(file.content) {
+                still = still.saturating_add(1);
+            }
             match Document::decode(&file.document) {
                 Ok(document) => documents.push((file.path, file.content, document)),
                 Err(_) => undecodable = undecodable.saturating_add(1),
             }
         }
-        (precise.tool, precise.head, count)
-    });
+        runs.push(Run {
+            indexer,
+            tool,
+            head,
+            files: count,
+            still,
+        });
+    }
     Ok(Some(Loaded {
         snapshot,
         items,
         documents,
-        precise: described,
+        runs,
         undecodable,
     }))
+}
+
+/// The content of the file at `path` in `snapshot`, whose files are in path
+/// order.
+fn content_now(snapshot: &Snapshot, path: &RepoPath) -> Option<Sha256> {
+    snapshot
+        .files
+        .binary_search_by(|file| file.path.cmp(path))
+        .ok()
+        .and_then(|at| snapshot.files.get(at))
+        .map(|file| file.content)
 }
 
 /// One file the syntax tier read.

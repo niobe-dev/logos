@@ -91,17 +91,23 @@ impl Language for Rust {
     fn indexer(&self) -> Option<Indexer> {
         Some(Indexer {
             program: "rust-analyzer",
-            arguments: |written| {
+            arguments: |invocation| {
                 vec![
                     OsString::from("scip"),
                     OsString::from("."),
                     OsString::from("--output"),
-                    written.as_os_str().to_owned(),
+                    invocation.written.as_os_str().to_owned(),
                 ]
             },
             // Its build goes where it is told rather than to the
             // repository's own `target`.
-            environment: |build| vec![("CARGO_TARGET_DIR", build.as_os_str().to_owned())],
+            environment: |invocation| {
+                vec![(
+                    "CARGO_TARGET_DIR",
+                    invocation.work.join("target").into_os_string(),
+                )]
+            },
+            files: &[],
         })
     }
 }

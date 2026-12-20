@@ -112,7 +112,10 @@ fn the_indexer_starts_only_when_asked_for_by_name_whatever_the_repository_says()
     }
     assert_eq!(marks(&scratch), Vec::<String>::new());
     let links = text(&logos(&scratch, &bin, &["links", "src"]).stdout);
-    assert!(links.contains("compiler  never run"), "{links}");
+    assert!(
+        links.contains("compiler  rust-analyzer never run"),
+        "{links}"
+    );
 
     let output = logos(&scratch, &bin, &["index", "--precise"]);
     assert!(output.status.success(), "{}", text(&output.stderr));
@@ -187,7 +190,10 @@ fn an_index_cut_short_is_a_notice_and_the_syntax_tier_still_answers() {
     let links = logos(&scratch, &bin, &["links", "src"]);
     assert!(links.status.success());
     let links = text(&links.stdout);
-    assert!(links.contains("compiler  never run"), "{links}");
+    assert!(
+        links.contains("compiler  rust-analyzer never run"),
+        "{links}"
+    );
     assert!(
         links.contains("stats.rs -> geometry.rs  4 uses, best effort (0 exact)"),
         "{links}"

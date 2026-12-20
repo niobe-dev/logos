@@ -233,14 +233,15 @@ pub struct Link {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Tier {
-    /// The compiler's run, where it was run.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub compiler: Option<Compiler>,
+    /// Each compiler-grade indexer's last run, one for each language that
+    /// has one and was indexed with it; none where none ran.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub compilers: Vec<Compiler>,
     /// The files whose uses are the syntax tier's best effort.
     pub best_effort_files: usize,
 }
 
-/// A compiler's run the graph's exact links come from.
+/// A compiler-grade indexer's run the graph's exact links come from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Compiler {
