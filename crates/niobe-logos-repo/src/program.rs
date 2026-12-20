@@ -7,11 +7,11 @@
 use std::ffi::{OsStr, OsString};
 use std::fmt;
 use std::fs;
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStderr, ChildStdout, Command, ExitStatus, Stdio};
+use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, JoinHandle};
@@ -105,6 +105,31 @@ impl Program {
         env: &[(&str, &OsStr)],
         limits: Limits,
     ) -> Result<Ran, RunError> {
+        self.start(dir, args, env, None, limits)
+    }
+
+    /// Runs the program as [`Program::run`] does, with `input` written to
+    /// its standard input from a thread of its own, so a program that
+    /// writes before it has read all of it never waits on Logos.
+    pub fn run_fed(
+        &self,
+        dir: &Path,
+        args: &[&OsStr],
+        env: &[(&str, &OsStr)],
+        input: Vec<u8>,
+        limits: Limits,
+    ) -> Result<Ran, RunError> {
+        self.start(dir, args, env, Some(input), limits)
+    }
+
+    fn start(
+        &self,
+        dir: &Path,
+        args: &[&OsStr],
+        env: &[(&str, &OsStr)],
+        input: Option<Vec<u8>>,
+        limits: Limits,
+    ) -> Result<Ran, RunError> {
         let command = self.command(args);
         let io = |error: io::Error| RunError::Io {
             command: command.clone(),
@@ -115,7 +140,10 @@ impl Program {
             .args(args)
             .current_dir(dir)
             .env("PATH", &self.path)
-            .stdin(Stdio::null())
+            .stdin(match input {
+                Some(_) => Stdio::piped(),
+                None => Stdio::null(),
+            })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .process_group(0);
@@ -124,6 +152,12 @@ impl Program {
         });
         let mut child = started.spawn().map_err(io)?;
         let group = Pid::from_child(&child);
+        if let (Some(input), Some(stdin)) = (input, child.stdin.take())
+            && let Err(error) = feed(stdin, input)
+        {
+            end(group, &mut child);
+            return Err(io(error));
+        }
         let over = Arc::new(AtomicBool::new(false));
         let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
             end(group, &mut child);
@@ -271,6 +305,17 @@ fn read_output(
         }
         Ok(read)
     })
+}
+
+/// Writes `input` to the program's standard input and closes it. A program
+/// that ends before reading it all is not waited on: the write fails and
+/// the thread ends.
+fn feed(mut stdin: ChildStdin, input: Vec<u8>) -> io::Result<()> {
+    thread::Builder::new()
+        .spawn(move || {
+            let _ = stdin.write_all(&input);
+        })
+        .map(drop)
 }
 
 /// Reads what the program says on its standard error, keeping the first.

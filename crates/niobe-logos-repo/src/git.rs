@@ -282,15 +282,25 @@ impl Git {
 
     /// Runs git with `args` in `root`, after [`COMMON`], as
     /// [`Program::run`] runs a program.
-    fn run(&self, root: &Path, args: &[&str], limits: Limits) -> Result<Ran, GitError> {
+    pub(crate) fn run(&self, root: &Path, args: &[&str], limits: Limits) -> Result<Ran, GitError> {
         let all: Vec<&OsStr> = COMMON.iter().chain(args).map(OsStr::new).collect();
         self.program
             .run(root, &all, &[], limits)
-            .map_err(|failure| match failure {
-                RunError::TooMuch { command, most } => GitError::TooMuch { command, most },
-                RunError::TimedOut { command, after } => GitError::TimedOut { command, after },
-                RunError::Io { command, kind } => GitError::Io { command, kind },
-            })
+            .map_err(failed_run)
+    }
+
+    /// Runs git as [`Git::run`] does, with `input` on its standard input.
+    pub(crate) fn run_fed(
+        &self,
+        root: &Path,
+        args: &[&str],
+        input: Vec<u8>,
+        limits: Limits,
+    ) -> Result<Ran, GitError> {
+        let all: Vec<&OsStr> = COMMON.iter().chain(args).map(OsStr::new).collect();
+        self.program
+            .run_fed(root, &all, &[], input, limits)
+            .map_err(failed_run)
     }
 }
 
@@ -316,8 +326,17 @@ fn under(path: &RepoPath, dir: &RepoPath) -> bool {
             .is_some_and(|rest| rest.starts_with('/'))
 }
 
+/// A run that did not end with git's answer, as a [`GitError`].
+fn failed_run(failure: RunError) -> GitError {
+    match failure {
+        RunError::TooMuch { command, most } => GitError::TooMuch { command, most },
+        RunError::TimedOut { command, after } => GitError::TimedOut { command, after },
+        RunError::Io { command, kind } => GitError::Io { command, kind },
+    }
+}
+
 /// What git wrote, where it succeeded.
-fn success(ran: Ran) -> Result<Vec<u8>, GitError> {
+pub(crate) fn success(ran: Ran) -> Result<Vec<u8>, GitError> {
     match ran.status.success() {
         true => Ok(ran.output),
         false => Err(GitError::Failed {

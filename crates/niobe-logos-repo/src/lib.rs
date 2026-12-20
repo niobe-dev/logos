@@ -18,10 +18,12 @@
 
 mod add;
 mod git;
+mod history;
 mod program;
 mod read;
 
 pub use add::{Access, Added, Listed, Replaced, Unwritable, WriteError};
 pub use git::{Change, Git, GitError, Listing, Unlistable, Unlisted};
+pub use history::{BlobId, Commit, FileChange, Hunk, Version};
 pub use program::{DEADLINE, Limits, OUTPUT, Program, Ran, RunError};
 pub use read::{ReadError, Refusal, Root};

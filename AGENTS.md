@@ -222,7 +222,21 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   repository, where an empty or relative entry finds a program the clone commits — started in
   the directory and with the variables the caller names, in a process group of its own with
   nothing on its standard input, its output read to a bound and waited for, pipes and all, to a
-  deadline, past either of which the whole group is ended (`RunError`). `tests/read.rs` provokes each refusal on
+  deadline, past either of which the whole group is ended (`RunError`), or with bytes the caller
+  hands it on its standard input, written on a thread of their own so a program that does not read
+  them holds nothing up (`run_fed`). `history.rs` reads what commits did, through `Git`: the
+  newest commits on the one checked out, merges left out, and how many there are in all
+  (`commits`), those made since one (`after`), each commit's author, time, subject and each file
+  it changed with its versions before and after by blob, the hunks of its lines and whether it is
+  binary (`read_commits`, one `git log --no-walk` for a batch, at `-U0` with renames found, with
+  every setting a repository's config could turn to change what is read or to run a program set
+  on the command line — no external diff, converter, signature check, pager or colour — and
+  quoted names unquoted), and blobs by name, each to a size, through `git cat-file --batch` fed
+  on its standard input (`blobs`). `tests/history.rs` reads a scratch repository's commits —
+  a rename, a merge, a binary file and a name that is not ASCII among them — holds each commit's
+  lines to `git show --numstat`, and holds a repository whose config names an external diff,
+  converters, a pager, signature programs and an fsmonitor, and holds a signed commit, to running
+  none of them. `tests/read.rs` provokes each refusal on
   a scratch directory: a FIFO, a link to `/dev/zero`, a link out of the root, a directory
   swapped for a link, a file past the limit, bytes that are not UTF-8. `tests/git.rs` lists a
   scratch repository with the real `git`, and runs stand-ins that fail, write names no path can
