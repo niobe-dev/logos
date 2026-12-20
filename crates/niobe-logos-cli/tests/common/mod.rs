@@ -177,7 +177,7 @@ pub fn answers(cache: &Path, root: &Path) -> Vec<String> {
             file.overlaid
         ));
         let stored = index
-            .stored(&file.content, PARSER)
+            .stored(&file.content, PARSER, &file.place)
             .expect("the index reads")
             .expect("each file's store is kept");
         let items = FileItems::decode(&stored).expect("a store reads back");

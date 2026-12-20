@@ -53,6 +53,9 @@ impl Drop for Scratch {
     }
 }
 
+/// Where every file of these tests lies, as a language keys it.
+const PLACE: &str = "4:demo";
+
 fn hash(text: &str) -> Sha256 {
     Sha256::of(text.as_bytes())
 }
@@ -61,6 +64,7 @@ fn store(text: &str) -> Store {
     Store {
         content: hash(text),
         parser: "rust/1".to_owned(),
+        place: PLACE.to_owned(),
         facts: format!("facts of {text}").into_bytes(),
     }
 }
@@ -70,6 +74,7 @@ fn indexed(path: &str, text: &str) -> Indexed {
         path: RepoPath::new(path).expect("a path"),
         content: hash(text),
         parser: "rust/1".to_owned(),
+        place: PLACE.to_owned(),
         stat: Stat {
             size: text.len() as u64,
             modified: 1_700_000_000_000_000_000,
@@ -103,7 +108,7 @@ fn stores(files: &[(&str, &str)]) -> Vec<Store> {
 const ROOT: &str = "/work/repository";
 
 #[test]
-fn a_store_saved_is_found_by_its_content_and_parser_and_no_other() {
+fn a_store_saved_is_found_by_its_content_parser_and_place_and_no_other() {
     let scratch = Scratch::new();
     let mut index = scratch.open();
     let files = [("a.rs", "fn a() {}")];
@@ -114,15 +119,85 @@ fn a_store_saved_is_found_by_its_content_and_parser_and_no_other() {
 
     assert_eq!(
         index
-            .stored(&hash("fn a() {}"), "rust/1")
+            .stored(&hash("fn a() {}"), "rust/1", PLACE)
             .expect("the index reads"),
         Some(b"facts of fn a() {}".to_vec())
     );
     assert_eq!(
-        index.stored(&hash("fn a() {}"), "rust/2").expect("reads"),
+        index
+            .stored(&hash("fn a() {}"), "rust/2", PLACE)
+            .expect("reads"),
         None
     );
-    assert_eq!(index.stored(&hash("other"), "rust/1").expect("reads"), None);
+    assert_eq!(
+        index
+            .stored(&hash("other"), "rust/1", PLACE)
+            .expect("reads"),
+        None
+    );
+    assert_eq!(
+        index
+            .stored(&hash("fn a() {}"), "rust/1", "5:other")
+            .expect("reads"),
+        None
+    );
+}
+
+#[test]
+fn the_same_bytes_at_two_places_are_kept_as_two_stores_each_file_naming_its_own() {
+    let scratch = Scratch::new();
+    let mut index = scratch.open();
+    let text = "pub fn same() {}";
+    let at = |path: &str, place: &str| Indexed {
+        place: place.to_owned(),
+        ..indexed(path, text)
+    };
+    let kept = |place: &str| Store {
+        place: place.to_owned(),
+        facts: format!("facts at {place}").into_bytes(),
+        ..store(text)
+    };
+    let mut both = snapshot(&[]);
+    both.files = vec![at("src/a.rs", "1:p/1:a"), at("src/b.rs", "1:p/1:b")];
+
+    index
+        .save(Path::new(ROOT), &both, &[kept("1:p/1:a"), kept("1:p/1:b")])
+        .expect("the index saves");
+
+    let read = index
+        .snapshot(Path::new(ROOT))
+        .expect("the index reads")
+        .expect("the repository is indexed");
+    let facts: Vec<Option<Vec<u8>>> = read
+        .files
+        .iter()
+        .map(|file| {
+            index
+                .stored(&file.content, &file.parser, &file.place)
+                .expect("reads")
+        })
+        .collect();
+    assert_eq!(
+        facts,
+        [
+            Some(b"facts at 1:p/1:a".to_vec()),
+            Some(b"facts at 1:p/1:b".to_vec())
+        ]
+    );
+}
+
+#[test]
+fn a_file_whose_place_no_store_is_kept_at_is_refused() {
+    let scratch = Scratch::new();
+    let mut index = scratch.open();
+    let files = [("a.rs", "fn a() {}")];
+    let mut elsewhere = snapshot(&files);
+    elsewhere.files[0].place = "5:other".to_owned();
+
+    let saved = index.save(Path::new(ROOT), &elsewhere, &stores(&files));
+
+    assert!(saved.is_err(), "{saved:?}");
+    assert_eq!(index.snapshot(Path::new(ROOT)).expect("reads"), None);
 }
 
 #[test]
@@ -168,7 +243,7 @@ fn a_later_snapshot_replaces_the_earlier_whole() {
     assert_eq!(index.snapshot(Path::new(ROOT)).expect("reads"), Some(later));
     assert!(
         index
-            .stored(&hash("fn gone() {}"), "rust/1")
+            .stored(&hash("fn gone() {}"), "rust/1", PLACE)
             .expect("reads")
             .is_some(),
         "a store outlives the snapshot that named it, for the next branch that holds it"
@@ -207,7 +282,9 @@ fn a_snapshot_naming_a_store_nobody_kept_is_refused_and_nothing_is_saved() {
     assert!(error.to_string().contains("b.rs"), "{error}");
     assert_eq!(index.snapshot(Path::new(ROOT)).expect("reads"), None);
     assert_eq!(
-        index.stored(&hash("fn a() {}"), "rust/1").expect("reads"),
+        index
+            .stored(&hash("fn a() {}"), "rust/1", PLACE)
+            .expect("reads"),
         None
     );
 }
@@ -264,7 +341,9 @@ fn an_index_laid_out_by_another_version_is_emptied() {
 
     assert_eq!(index.snapshot(Path::new(ROOT)).expect("reads"), None);
     assert_eq!(
-        index.stored(&hash("fn a() {}"), "rust/1").expect("reads"),
+        index
+            .stored(&hash("fn a() {}"), "rust/1", PLACE)
+            .expect("reads"),
         None
     );
 }

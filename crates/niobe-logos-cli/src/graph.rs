@@ -105,7 +105,7 @@ pub fn load(index: &Index, root: &Path) -> Result<Option<Loaded>, IndexError> {
     let mut items = Vec::with_capacity(snapshot.files.len());
     for file in &snapshot.files {
         let decoded = index
-            .stored(&file.content, &file.parser)?
+            .stored(&file.content, &file.parser, &file.place)?
             .and_then(|facts| FileItems::decode(&facts).ok());
         match decoded {
             Some(decoded) => items.push((file.path.clone(), file.content, decoded)),

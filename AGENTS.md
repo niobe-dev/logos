@@ -184,7 +184,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   is not followed, so a use it joins says nothing of its route. `layout.rs` is `place`, the package and module a Rust file is read as from
   its path alone, as Cargo lays a package out by default — the directory holding `src`, `tests`,
   `benches` or `examples` the package, the path below `src` the module, a test, bench, example
-  or binary each a crate's root — with no `Cargo.toml` or `#[path]` read. `stored.rs` is what a
+  or binary each a crate's root — with no `Cargo.toml` or `#[path]` read — and `Place::key`, a
+  place written so no other writes it alike, each name after its length. `stored.rs` is what a
   file was read into as bytes an index keeps — Logos's own form, every length held to the bytes
   left before anything is reserved for it, bytes that are not one whole store refused — and
   `PARSER`, the version an index keys every store by, so that a store is read only by the
@@ -258,8 +259,9 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   repository — shared by every repository indexed, so two worktrees read each file once. Depends
   on `niobe-logos-core` only, and on rusqlite over the SQLite it bundles, so the index behaves the
   same on every machine. `lib.rs` is `Index`: a `Store` of what a file was read into, kept by the
-  SHA-256 of its bytes and the parser version that read it, in the reader's own form, which the
-  crate does not read, and outliving every snapshot that names it, so a branch switched back to
+  SHA-256 of its bytes, the parser version that read it and where the file lies (`place`, as its
+  language keys it, since a file's parts are named from where it lies and two files of the same
+  bytes in two modules name theirs apart), in the reader's own form, which the crate does not read, and outliving every snapshot that names it, so a branch switched back to
   reads nothing again; and each repository's `Snapshot`, keyed by its root — the commit checked
   out, when its files were looked at, how many git listed, each file read with its content, what
   it looked like on disk and whether it lies over the commit, and each file skipped and why —
@@ -332,8 +334,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   once, then reads each file it lists that a language of the set claims: one whose size, times and inode are as the last
   snapshot saw them, and which was last written more than two seconds before that snapshot was
   taken — a file saved within the same tick as it looks the same — is taken as it was, without
-  being opened; any other is read and hashed, and parsed only where no store of those bytes and
-  that parser is kept, the reading and the parsing spread over the machine's processors. Nothing
+  being opened; any other is read and hashed, and parsed only where no store of those bytes,
+  that parser and that place is kept, the reading and the parsing spread over the machine's processors. Nothing
   is answered from git hooks or a process left running: the index is as new as the last `logos
   index`. `index --precise` runs `precise.rs` after it: the indexer the language most files indexed
   are in names — `rust-analyzer scip` for Rust — found on the

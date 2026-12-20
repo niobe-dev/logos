@@ -6,7 +6,7 @@
 //! language, where its content was never parsed before, and the snapshot
 //! saved whole.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 use std::fs;
 use std::os::unix::fs::MetadataExt;
@@ -18,7 +18,7 @@ use std::thread;
 use niobe_logos_core::{CommitId, RepoPath, Sha256};
 use niobe_logos_index::{Index, IndexError, Indexed, Skipped, Snapshot, Stat, Store};
 use niobe_logos_repo::{Git, GitError, Limits, Root};
-use niobe_logos_syntax::{FileItems, Language, Languages, Reading};
+use niobe_logos_syntax::{FileItems, Language, Languages, Place, Reading};
 
 /// How long after a file's modification time the index must have looked at
 /// it for an unchanged stat to be trusted: a file written again within the
@@ -109,10 +109,22 @@ pub fn index(
 ) -> Result<Report, IndexingError> {
     let reader = Root::open(root).map_err(|error| IndexingError::Root(error.kind()))?;
     let earlier = index.snapshot(root).map_err(IndexingError::Index)?;
-    let claimed: Vec<(&RepoPath, &dyn Language)> = listed
+    let root_package = root
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("root");
+    let claimed: Vec<Claimed<'_>> = listed
         .paths
         .iter()
-        .filter_map(|path| Some((path, languages.of(path)?)))
+        .filter_map(|path| {
+            let language = languages.of(path)?;
+            let place = language.place(path, root_package);
+            Some(Claimed {
+                path,
+                language,
+                place,
+            })
+        })
         .collect();
     let mut report = Report {
         listed: listed.paths.len(),
@@ -122,7 +134,7 @@ pub fn index(
             .map(|language| {
                 let count = claimed
                     .iter()
-                    .filter(|(_, claiming)| claiming.parser() == language.parser())
+                    .filter(|file| file.language.parser() == language.parser())
                     .count();
                 (language.name().to_owned(), count)
             })
@@ -131,19 +143,8 @@ pub fn index(
     };
     let (unchanged, looked) = by_stat(root, &claimed, earlier.as_ref());
     report.unchanged = unchanged.len();
-    let read = parallel(
-        &looked,
-        |Looked {
-             path,
-             language,
-             stat,
-         }| { read(&reader, path, *language, *stat) },
-    );
-    let root_package = root
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("root");
-    let outcome = parse_new(index, read, root_package)?;
+    let read = parallel(&looked, |looked| read(&reader, looked));
+    let outcome = parse_new(index, read)?;
     report.reused = outcome.reused;
     report.parsed = outcome.stores.len();
     report.skipped = outcome.skipped.len();
@@ -168,11 +169,18 @@ pub fn index(
     Ok(report)
 }
 
+/// A file a language claims, and where it lies in that language, which
+/// names its parts.
+struct Claimed<'a> {
+    path: &'a RepoPath,
+    language: &'a dyn Language,
+    place: Place,
+}
+
 /// A file a language claims that is to be read, with the stat it had
 /// before it was read.
 struct Looked<'a> {
-    path: &'a RepoPath,
-    language: &'a dyn Language,
+    file: &'a Claimed<'a>,
     stat: Option<Stat>,
 }
 
@@ -181,7 +189,7 @@ struct Looked<'a> {
 /// a change while it is read shows as a stat that differs next time.
 fn by_stat<'a>(
     root: &Path,
-    claimed: &[(&'a RepoPath, &'a dyn Language)],
+    claimed: &'a [Claimed<'a>],
     earlier: Option<&Snapshot>,
 ) -> (Vec<Indexed>, Vec<Looked<'a>>) {
     let before: BTreeMap<&RepoPath, &Indexed> = earlier
@@ -196,20 +204,17 @@ fn by_stat<'a>(
     let trusted_before = earlier.map_or(i64::MIN, |snapshot| snapshot.taken.saturating_sub(GRACE));
     let mut unchanged = Vec::new();
     let mut looked = Vec::new();
-    for &(path, language) in claimed {
-        let stat = stat(&root.join(path.as_str()));
-        let same = before.get(path).filter(|file| {
-            file.parser == language.parser()
-                && Some(file.stat) == stat
-                && file.stat.modified < trusted_before
+    for file in claimed {
+        let stat = stat(&root.join(file.path.as_str()));
+        let same = before.get(file.path).filter(|before| {
+            before.parser == file.language.parser()
+                && before.place == file.place.key()
+                && Some(before.stat) == stat
+                && before.stat.modified < trusted_before
         });
         match same {
-            Some(file) => unchanged.push((*file).clone()),
-            None => looked.push(Looked {
-                path,
-                language,
-                stat,
-            }),
+            Some(before) => unchanged.push((*before).clone()),
+            None => looked.push(Looked { file, stat }),
         }
     }
     (unchanged, looked)
@@ -233,8 +238,7 @@ fn stat(at: &Path) -> Option<Stat> {
 /// A file read for this index, or why it was not.
 enum Read<'a> {
     Text {
-        path: RepoPath,
-        language: &'a dyn Language,
+        file: &'a Claimed<'a>,
         stat: Option<Stat>,
         text: String,
         content: Sha256,
@@ -242,32 +246,27 @@ enum Read<'a> {
     Skipped(Skipped),
 }
 
-fn read<'a>(
-    reader: &Root,
-    path: &RepoPath,
-    language: &'a dyn Language,
-    stat: Option<Stat>,
-) -> Read<'a> {
+fn read<'a>(reader: &Root, looked: &Looked<'a>) -> Read<'a> {
+    let Looked { file, stat } = *looked;
     let most = u64::try_from(niobe_logos_syntax::LARGEST).unwrap_or(u64::MAX);
-    match reader.read_text(path, most) {
+    match reader.read_text(file.path, most) {
         Ok(text) => Read::Text {
-            path: path.clone(),
-            language,
+            file,
             stat,
             content: Sha256::of(text.as_bytes()),
             text,
         },
         Err(error) => Read::Skipped(Skipped {
-            path: path.clone(),
+            path: file.path.clone(),
             why: error.why().to_string(),
         }),
     }
 }
 
-/// A file read whose content no store holds yet in its language.
+/// A file read whose content no store holds yet in its language at its
+/// place.
 struct ToParse<'a> {
-    path: RepoPath,
-    language: &'a dyn Language,
+    file: &'a Claimed<'a>,
     stat: Option<Stat>,
     text: String,
     content: Sha256,
@@ -281,50 +280,45 @@ struct Outcome {
     reused: usize,
 }
 
-/// Finds each file's store, kept already or made by one parse per content
-/// and language, the parses run at once.
-fn parse_new(
-    index: &Index,
-    read: Vec<Read<'_>>,
-    root_package: &str,
-) -> Result<Outcome, IndexingError> {
+/// Finds each file's store, kept already or made by one parse per content,
+/// language and place, the parses run at once.
+fn parse_new(index: &Index, read: Vec<Read<'_>>) -> Result<Outcome, IndexingError> {
     let mut outcome = Outcome {
         files: Vec::new(),
         stores: Vec::new(),
         skipped: Vec::new(),
         reused: 0,
     };
-    let mut kept: HashMap<(Sha256, &str), bool> = HashMap::new();
+    let mut kept: HashMap<(Sha256, &str, String), bool> = HashMap::new();
     let mut to_parse: Vec<ToParse<'_>> = Vec::new();
-    for file in read {
-        match file {
+    for read in read {
+        match read {
             Read::Skipped(skipped) => outcome.skipped.push(skipped),
             Read::Text {
-                path,
-                language,
+                file,
                 stat,
                 text,
                 content,
             } => {
-                let is_kept = match kept.get(&(content, language.parser())) {
+                let key = (content, file.language.parser(), file.place.key());
+                let is_kept = match kept.get(&key) {
                     Some(known) => *known,
                     None => {
                         let found = index
-                            .stored(&content, language.parser())
+                            .stored(&content, key.1, &key.2)
                             .map_err(IndexingError::Index)?
                             .is_some();
-                        kept.insert((content, language.parser()), found);
+                        kept.insert(key, found);
                         found
                     }
                 };
                 match is_kept {
                     true => {
                         outcome.reused = outcome.reused.saturating_add(1);
-                        outcome.files.push(indexed(path, content, language, stat));
+                        outcome.files.push(indexed(file, content, stat));
                     }
                     false => to_parse.push(ToParse {
-                        path,
-                        language,
+                        file,
                         stat,
                         text,
                         content,
@@ -333,35 +327,35 @@ fn parse_new(
             }
         }
     }
-    let parsed = parallel(&to_parse, |file| {
-        let (path, language, text) = (&file.path, file.language, &file.text);
-        let place = language.place(path, root_package);
-        language
-            .read(text, &place, Reading::Whole)
+    let parsed = parallel(&to_parse, |parse| {
+        let file = parse.file;
+        file.language
+            .read(&parse.text, &file.place, Reading::Whole)
             .map(|items| FileItems::encode(&items))
     });
-    let mut made: HashMap<(Sha256, &str), ()> = HashMap::new();
-    for (file, facts) in to_parse.into_iter().zip(parsed) {
+    let mut made: HashSet<(Sha256, &str, String)> = HashSet::new();
+    for (parse, facts) in to_parse.into_iter().zip(parsed) {
         let ToParse {
-            path,
-            language,
+            file,
             stat,
             content,
             ..
-        } = file;
+        } = parse;
         match facts {
             Ok(facts) => {
-                if made.insert((content, language.parser()), ()).is_none() {
+                let place = file.place.key();
+                if made.insert((content, file.language.parser(), place.clone())) {
                     outcome.stores.push(Store {
                         content,
-                        parser: language.parser().to_owned(),
+                        parser: file.language.parser().to_owned(),
+                        place,
                         facts,
                     });
                 }
-                outcome.files.push(indexed(path, content, language, stat));
+                outcome.files.push(indexed(file, content, stat));
             }
             Err(error) => outcome.skipped.push(Skipped {
-                path,
+                path: file.path.clone(),
                 why: error.to_string(),
             }),
         }
@@ -369,16 +363,12 @@ fn parse_new(
     Ok(outcome)
 }
 
-fn indexed(
-    path: RepoPath,
-    content: Sha256,
-    language: &dyn Language,
-    stat: Option<Stat>,
-) -> Indexed {
+fn indexed(file: &Claimed<'_>, content: Sha256, stat: Option<Stat>) -> Indexed {
     Indexed {
-        path,
+        path: file.path.clone(),
         content,
-        parser: language.parser().to_owned(),
+        parser: file.language.parser().to_owned(),
+        place: file.place.key(),
         // A file that could not be looked at but read is kept with a stat no
         // file has, so it is read again next time.
         stat: stat.unwrap_or(Stat {

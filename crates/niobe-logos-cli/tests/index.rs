@@ -287,3 +287,74 @@ fn two_runs_at_once_both_index_and_leave_a_whole_index() {
         "two runs at once leave what one run from nothing leaves"
     );
 }
+
+/// A crate of two modules whose files hold the same bytes.
+fn twins(scratch: &Scratch) {
+    scratch.git(&["init", "-q"]);
+    scratch.write("src/lib.rs", b"mod a;\nmod b;\n");
+    scratch.write("src/a.rs", b"pub fn same() {}\n");
+    scratch.write("src/b.rs", b"pub fn same() {}\n");
+    scratch.git(&["add", "-A"]);
+}
+
+/// The symbols of each file the index read back, by path.
+fn symbols(cache: &Path, root: &Path) -> Vec<(String, Vec<String>)> {
+    let index = niobe_logos_index::Index::open(cache).expect("the index opens");
+    let loaded = niobe_logos_cli::graph::load(&index, root)
+        .expect("the index reads")
+        .expect("the repository is indexed");
+    loaded
+        .files()
+        .map(|(path, file)| {
+            let names = file
+                .items()
+                .iter()
+                .map(|item| item.symbol().to_string())
+                .collect();
+            (path.as_str().to_owned(), names)
+        })
+        .collect()
+}
+
+#[test]
+fn two_files_of_the_same_bytes_in_two_modules_are_each_named_for_their_own() {
+    let scratch = Scratch::new();
+    twins(&scratch);
+    let root = scratch.repo();
+    let cache = scratch.cache("c");
+
+    let report = index_into(&cache, &root, &listed(&root));
+
+    assert_eq!(report.parsed, 3, "{report:?}");
+    assert_eq!(
+        symbols(&cache, &root),
+        [
+            (
+                "src/a.rs".to_owned(),
+                vec!["cargo repo . a/same().".to_owned()]
+            ),
+            (
+                "src/b.rs".to_owned(),
+                vec!["cargo repo . b/same().".to_owned()]
+            ),
+            ("src/lib.rs".to_owned(), vec![]),
+        ]
+    );
+}
+
+#[test]
+fn the_same_bytes_at_the_same_place_in_another_repository_are_found_in_the_index() {
+    let (first, second) = (Scratch::new(), Scratch::new());
+    twins(&first);
+    twins(&second);
+    let cache = first.cache("c");
+    index_into(&cache, &first.repo(), &listed(&first.repo()));
+
+    let report = index_into(&cache, &second.repo(), &listed(&second.repo()));
+
+    assert_eq!(
+        (report.reused, report.parsed),
+        (3, 0),
+        "each place's store is shared, both of the files alike: {report:?}"
+    );
+}

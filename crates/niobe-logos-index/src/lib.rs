@@ -26,14 +26,18 @@ mod history;
 
 pub use history::{HistoryCommit, HistoryPart};
 
-/// What a file was read into, kept by the file's content and the parser
-/// version that read it.
+/// What a file was read into, kept by the file's content, the parser
+/// version that read it and where the file lies, since a file's parts are
+/// named from where it lies: two files of the same bytes in two modules
+/// are read into two stores.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Store {
     /// The SHA-256 of the file's bytes.
     pub content: Sha256,
     /// The version of the reader that read it.
     pub parser: String,
+    /// Where the file lies, as the reader's language keys it.
+    pub place: String,
     /// What it was read into, in the reader's own stored form.
     pub facts: Vec<u8>,
 }
@@ -61,6 +65,9 @@ pub struct Indexed {
     pub content: Sha256,
     /// The version of the reader that read it.
     pub parser: String,
+    /// Where it lies, as the reader's language keys it; with `content` and
+    /// `parser`, what names its [`Store`].
+    pub place: String,
     /// What it looked like on disk when read.
     pub stat: Stat,
     /// Whether its content differs from the commit checked out.
@@ -123,7 +130,7 @@ pub const FILE: &str = "index.sqlite";
 
 /// The version of the tables below. An index of another version is
 /// emptied and laid out again, since it is a cache.
-const SCHEMA: i64 = 2;
+const SCHEMA: i64 = 3;
 
 /// How long a writer waits for another to finish before giving up.
 const BUSY: Duration = Duration::from_secs(30);
@@ -132,8 +139,9 @@ const TABLES: &str = "
     CREATE TABLE IF NOT EXISTS stores (
         content BLOB NOT NULL,
         parser TEXT NOT NULL,
+        place TEXT NOT NULL,
         facts BLOB NOT NULL,
-        PRIMARY KEY (content, parser)
+        PRIMARY KEY (content, parser, place)
     ) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS repositories (
         id INTEGER PRIMARY KEY,
@@ -147,6 +155,7 @@ const TABLES: &str = "
         path TEXT NOT NULL,
         content BLOB NOT NULL,
         parser TEXT NOT NULL,
+        place TEXT NOT NULL,
         size INTEGER NOT NULL,
         modified INTEGER NOT NULL,
         changed INTEGER NOT NULL,
@@ -215,8 +224,8 @@ const DROP: &str = "
 ";
 
 /// The index, open: a SQLite file of what each file was read into, by its
-/// content and the parser version that read it, and of each repository's
-/// files as last indexed.
+/// content, the parser version that read it and where it lies, and of each
+/// repository's files as last indexed.
 ///
 /// It is a cache: removing it loses nothing but the time to read the
 /// files again. A store is kept whatever snapshot names it, so a branch
@@ -293,12 +302,18 @@ impl Index {
         &self.path
     }
 
-    /// What `content` was read into by `parser`, where it is kept.
-    pub fn stored(&self, content: &Sha256, parser: &str) -> Result<Option<Vec<u8>>, IndexError> {
+    /// What `content` was read into by `parser` at `place`, where it is
+    /// kept.
+    pub fn stored(
+        &self,
+        content: &Sha256,
+        parser: &str,
+        place: &str,
+    ) -> Result<Option<Vec<u8>>, IndexError> {
         self.connection
             .query_row(
-                "SELECT facts FROM stores WHERE content = ?1 AND parser = ?2",
-                params![content.bytes().as_slice(), parser],
+                "SELECT facts FROM stores WHERE content = ?1 AND parser = ?2 AND place = ?3",
+                params![content.bytes().as_slice(), parser, place],
                 |row| row.get(0),
             )
             .optional()
@@ -337,7 +352,7 @@ impl Index {
         let mut statement = self
             .connection
             .prepare(
-                "SELECT path, content, parser, size, modified, changed, inode, overlaid
+                "SELECT path, content, parser, place, size, modified, changed, inode, overlaid
                  FROM files WHERE repository = ?1 ORDER BY path",
             )
             .map_err(|error| read(&error))?;
@@ -347,11 +362,12 @@ impl Index {
                     path: row.get(0)?,
                     content: row.get(1)?,
                     parser: row.get(2)?,
-                    size: row.get(3)?,
-                    modified: row.get(4)?,
-                    changed: row.get(5)?,
-                    inode: row.get(6)?,
-                    overlaid: row.get(7)?,
+                    place: row.get(3)?,
+                    size: row.get(4)?,
+                    modified: row.get(5)?,
+                    changed: row.get(6)?,
+                    inode: row.get(7)?,
+                    overlaid: row.get(8)?,
                 })
             })
             .map_err(|error| read(&error))?;
@@ -368,6 +384,7 @@ impl Index {
             path: RepoPath::new(&row.path).map_err(|_| self.corrupt("a path"))?,
             content: sha256(&row.content).ok_or_else(|| self.corrupt("a content hash"))?,
             parser: row.parser,
+            place: row.place,
             stat: Stat {
                 size: u64::from_ne_bytes(row.size.to_ne_bytes()),
                 modified: row.modified,
@@ -550,6 +567,7 @@ struct Row {
     path: String,
     content: Vec<u8>,
     parser: String,
+    place: String,
     size: i64,
     modified: i64,
     changed: i64,
@@ -575,12 +593,13 @@ impl From<rusqlite::Error> for Written {
 
 /// A row of `files` as it is compared: everything but the repository and
 /// the path, which key it.
-type FileRow = (Vec<u8>, String, i64, i64, i64, i64, bool);
+type FileRow = (Vec<u8>, String, String, i64, i64, i64, i64, bool);
 
 fn file_row(indexed: &Indexed) -> FileRow {
     (
         indexed.content.bytes().to_vec(),
         indexed.parser.clone(),
+        indexed.place.clone(),
         i64::from_ne_bytes(indexed.stat.size.to_ne_bytes()),
         indexed.stat.modified,
         indexed.stat.changed,
@@ -598,12 +617,14 @@ fn write(
     snapshot: &Snapshot,
     stores: &[Store],
 ) -> Result<(), Written> {
-    let mut keep = transaction
-        .prepare("INSERT OR IGNORE INTO stores (content, parser, facts) VALUES (?1, ?2, ?3)")?;
+    let mut keep = transaction.prepare(
+        "INSERT OR IGNORE INTO stores (content, parser, place, facts) VALUES (?1, ?2, ?3, ?4)",
+    )?;
     for store in stores {
         keep.execute(params![
             store.content.bytes().as_slice(),
             store.parser,
+            store.place,
             store.facts
         ])?;
     }
@@ -611,7 +632,7 @@ fn write(
     let mut before: HashMap<String, FileRow> = HashMap::new();
     {
         let mut statement = transaction.prepare(
-            "SELECT path, content, parser, size, modified, changed, inode, overlaid
+            "SELECT path, content, parser, place, size, modified, changed, inode, overlaid
              FROM files WHERE repository = ?1",
         )?;
         let rows = statement.query_map(params![id], |row| {
@@ -625,6 +646,7 @@ fn write(
                     row.get(5)?,
                     row.get(6)?,
                     row.get(7)?,
+                    row.get(8)?,
                 ),
             ))
         })?;
@@ -634,11 +656,12 @@ fn write(
         }
     }
     let mut file = transaction.prepare(
-        "INSERT INTO files (repository, path, content, parser, size, modified, changed, inode, overlaid)
-         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9
-         WHERE EXISTS (SELECT 1 FROM stores WHERE content = ?3 AND parser = ?4)
+        "INSERT INTO files (repository, path, content, parser, place, size, modified, changed, inode, overlaid)
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10
+         WHERE EXISTS (SELECT 1 FROM stores WHERE content = ?3 AND parser = ?4 AND place = ?5)
          ON CONFLICT (repository, path) DO UPDATE SET
-             content = excluded.content, parser = excluded.parser, size = excluded.size,
+             content = excluded.content, parser = excluded.parser, place = excluded.place,
+             size = excluded.size,
              modified = excluded.modified, changed = excluded.changed, inode = excluded.inode,
              overlaid = excluded.overlaid",
     )?;
@@ -647,12 +670,13 @@ fn write(
         if before.remove(indexed.path.as_str()).as_ref() == Some(&row) {
             continue;
         }
-        let (content, parser, size, modified, changed, inode, overlaid) = row;
+        let (content, parser, place, size, modified, changed, inode, overlaid) = row;
         let written = file.execute(params![
             id,
             indexed.path.as_str(),
             content,
             parser,
+            place,
             size,
             modified,
             changed,

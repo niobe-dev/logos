@@ -38,6 +38,20 @@ impl Place {
     pub fn module(&self) -> &[String] {
         &self.module
     }
+
+    /// The place written so that no other place writes it the same: the
+    /// package and each module's name, each after its length in bytes, so
+    /// a name holding a `/` or a digit cannot read as two. A file's parts
+    /// are named from where it lies, so what a file is read into is kept
+    /// under this beside its content.
+    #[must_use]
+    pub fn key(&self) -> String {
+        std::iter::once(&self.package)
+            .chain(&self.module)
+            .map(|name| format!("{}:{name}", name.len()))
+            .collect::<Vec<_>>()
+            .join("/")
+    }
 }
 
 /// Where the targets of a package lie, below its directory.
@@ -101,4 +115,19 @@ fn module_of(below: &[&str], roots: bool) -> Vec<String> {
         module.push(stem.to_owned());
     }
     module
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Place;
+
+    #[test]
+    fn two_places_whose_names_run_together_alike_are_keyed_apart() {
+        let key = |package: &str, module: &[&str]| Place::new(package, module).key();
+        assert_eq!(key("units", &["a", "b"]), "5:units/1:a/1:b");
+        assert_ne!(key("a", &["bc"]), key("ab", &["c"]));
+        assert_ne!(key("p", &["a/b"]), key("p", &["a", "b"]));
+        assert_ne!(key("p", &["1:a"]), key("p", &["1", "a"]));
+        assert_ne!(key("p", &[]), key("p", &[""]));
+    }
 }
