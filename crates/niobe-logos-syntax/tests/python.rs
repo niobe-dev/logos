@@ -17,7 +17,7 @@ use std::fs;
 use std::path::Path;
 
 use niobe_logos_core::sha256::Hasher;
-use niobe_logos_core::{NodeKind, RepoPath, Symbol};
+use niobe_logos_core::{LinkKind, NodeKind, RepoPath, Symbol};
 use niobe_logos_syntax::{FileItems, Item, Language, PYTHON_PARSER, Python, Reading, module_name};
 
 const FIXTURE: &str = "tests/fixtures/pyshapes";
@@ -147,8 +147,8 @@ fn each_line_range_maps_to_the_node_written_by_hand() {
 /// The SHA-256 of the fixture's files stored one after another, in the
 /// order the README lists them, under the parser version that stores them so.
 const STORED: (&str, &str) = (
-    "python/1",
-    "sha256:461da055f363806beebbbfa8b4df835e2ba5c1e0eb7834583c70ac5843e13eb4",
+    "python/2",
+    "sha256:65601720ae6bd94ad84198c2a30225b6b7b9282564399dbcce966372be320683",
 );
 
 #[test]
@@ -541,4 +541,33 @@ fn hundreds_of_random_respacings_hash_as_the_source_did() {
         }
         assert_eq!(original.surface(), respaced.surface(), "seed {seed}");
     }
+}
+
+#[test]
+fn every_line_of_an_import_statement_is_kept_as_an_import_naming_no_path() {
+    let items = read(
+        "from __future__ import annotations\nimport os\nfrom .shape import (\n    Shape,\n    area,\n)\n\n\ndef total(shapes):\n    import math\n    return math.fsum(area(shape) for shape in shapes)\n",
+    );
+    let lines: Vec<(usize, Option<String>)> = items
+        .references()
+        .iter()
+        .map(|reference| {
+            assert_eq!(reference.kind(), LinkKind::Imports);
+            assert!(reference.candidates().is_empty());
+            (reference.line(), reference.from().map(ToString::to_string))
+        })
+        .collect();
+    let total = Some("python shapes . probe/total().".to_owned());
+    assert_eq!(
+        lines,
+        vec![
+            (1, None),
+            (2, None),
+            (3, None),
+            (4, None),
+            (5, None),
+            (6, None),
+            (10, total),
+        ]
+    );
 }

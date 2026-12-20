@@ -23,27 +23,36 @@ use niobe_logos_syntax::{FileItems, Languages, PARSER, ReadFile, resolve};
 
 /// A directory of its own under the system's temporary directory, taken
 /// away when the test ends, holding a repository and a cache apart.
-pub struct Scratch(PathBuf);
+pub struct Scratch {
+    at: PathBuf,
+    name: &'static str,
+}
 
 impl Scratch {
     pub fn new() -> Self {
+        Self::named("repo")
+    }
+
+    /// A scratch whose repository's directory is called `name`, which is
+    /// the package a Python file directly under it is read as part of.
+    pub fn named(name: &'static str) -> Self {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let at = std::env::temp_dir().join(format!(
             "logos-cli-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
-        fs::create_dir_all(at.join("repo")).expect("a scratch directory is made");
+        fs::create_dir_all(at.join(name)).expect("a scratch directory is made");
         let at = fs::canonicalize(&at).expect("the scratch directory is there");
-        Self(at)
+        Self { at, name }
     }
 
     pub fn repo(&self) -> PathBuf {
-        self.0.join("repo")
+        self.at.join(self.name)
     }
 
     pub fn cache(&self, name: &str) -> PathBuf {
-        self.0.join(name)
+        self.at.join(name)
     }
 
     pub fn write(&self, path: &str, bytes: &[u8]) {
@@ -106,7 +115,7 @@ impl Scratch {
 
 impl Drop for Scratch {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
+        let _ = fs::remove_dir_all(&self.at);
     }
 }
 

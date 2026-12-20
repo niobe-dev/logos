@@ -1,0 +1,169 @@
+<!--
+SPDX-License-Identifier: Apache-2.0
+Copyright (c) Viacheslav Shynkarenko
+-->
+
+# The `pycalls` fixture
+
+A Python project small enough to read whole, written for the compiler tier. It has:
+
+- a method called on a parameter typed as the base class (`geometry.total`) and on one typed as
+  the subclass (`report.describe`), which only a reader of the types can follow;
+- a class imported through a package's re-export (`from geometry import Square`) and a module
+  imported under another name (`import geometry.shape as shapes`);
+- relative imports (`from .shape import Shape`), whose modules scip-python names apart from how it
+  names them where they are defined.
+
+`index.scip` is what scip-python 0.6.8 wrote of it, run on a copy outside the repository so it
+reads nothing beside the fixture, with the arguments `logos index --precise` runs it with — the
+project named by its folder, the version left empty and an empty environment, so that it starts
+neither `git` nor `pip`:
+
+```sh
+cp -R crates/niobe-logos-scip/tests/fixtures/pycalls /tmp/pycalls
+echo '[]' > /tmp/environment.json
+cd /tmp/pycalls && scip-python index . --project-name pycalls --project-version . \
+  --environment /tmp/environment.json --output index.scip --quiet
+```
+
+The tables below were written by hand from the source, then checked against that index. Lines are
+counted from 1, the copyright header among them. A symbol is written in Logos's form, the scheme
+and version left out. The index also holds the standard library's symbols, which the tables leave
+out. scip-python marks no occurrence as an import, and every row below is a definition or a
+reference.
+
+## Files
+
+| File |
+| --- |
+| `geometry/__init__.py` |
+| `geometry/shape.py` |
+| `geometry/square.py` |
+| `report.py` |
+| `stats.py` |
+
+## Definitions
+
+A module is defined on its file's first line as `__init__:` under the module's dotted name. Each
+parameter is defined where it is written, `self` among them, and so is an attribute first assigned
+in a method (`self.side`) and a module's assignment (`__all__`); a name bound in a comprehension is
+local.
+
+| File | Line | Symbol |
+| --- | --- | --- |
+| `geometry/__init__.py` | 1 | `python pycalls . geometry/__init__:` |
+| `geometry/__init__.py` | 10 | `python pycalls . geometry/total().` |
+| `geometry/__init__.py` | 10 | `python pycalls . geometry/total().(shapes)` |
+| `geometry/__init__.py` | 14 | `python pycalls . geometry/__all__.` |
+| `geometry/shape.py` | 1 | ``python pycalls . `geometry.shape`/__init__:`` |
+| `geometry/shape.py` | 5 | ``python pycalls . `geometry.shape`/Shape#`` |
+| `geometry/shape.py` | 6 | ``python pycalls . `geometry.shape`/Shape#area().`` |
+| `geometry/shape.py` | 6 | ``python pycalls . `geometry.shape`/Shape#area().(self)`` |
+| `geometry/shape.py` | 9 | ``python pycalls . `geometry.shape`/Shape#sides().`` |
+| `geometry/shape.py` | 9 | ``python pycalls . `geometry.shape`/Shape#sides().(self)`` |
+| `geometry/square.py` | 1 | ``python pycalls . `geometry.square`/__init__:`` |
+| `geometry/square.py` | 7 | ``python pycalls . `geometry.square`/Square#`` |
+| `geometry/square.py` | 8 | ``python pycalls . `geometry.square`/Square#__init__().`` |
+| `geometry/square.py` | 8 | ``python pycalls . `geometry.square`/Square#__init__().(self)`` |
+| `geometry/square.py` | 8 | ``python pycalls . `geometry.square`/Square#__init__().(side)`` |
+| `geometry/square.py` | 9 | ``python pycalls . `geometry.square`/Square#side.`` |
+| `geometry/square.py` | 11 | ``python pycalls . `geometry.square`/Square#area().`` |
+| `geometry/square.py` | 11 | ``python pycalls . `geometry.square`/Square#area().(self)`` |
+| `geometry/square.py` | 14 | ``python pycalls . `geometry.square`/Square#sides().`` |
+| `geometry/square.py` | 14 | ``python pycalls . `geometry.square`/Square#sides().(self)`` |
+| `report.py` | 1 | `python pycalls . report/__init__:` |
+| `report.py` | 8 | `python pycalls . report/build().` |
+| `report.py` | 12 | `python pycalls . report/describe().` |
+| `report.py` | 12 | `python pycalls . report/describe().(square)` |
+| `report.py` | 16 | `python pycalls . report/named().` |
+| `stats.py` | 1 | `python pycalls . stats/__init__:` |
+| `stats.py` | 8 | `python pycalls . stats/of_squares().` |
+| `stats.py` | 8 | `python pycalls . stats/of_squares().(count)` |
+
+## References
+
+Every naming of the project's own symbols that is not a definition. A class imported through
+`geometry`'s re-export is named where it is defined, `` `geometry.square`/Square# ``; calling a class
+names the class, not its `__init__`. A module imported is named by its `__init__:`, but a relative
+import names it by the words written after the dots (`shape/__init__:`), which is no module the
+project defines. A module's name written through its alias (`shapes.Shape`) names only what it
+holds.
+
+| File | Line | Symbol |
+| --- | --- | --- |
+| `geometry/__init__.py` | 6 | `python pycalls . shape/__init__:` |
+| `geometry/__init__.py` | 6 | ``python pycalls . `geometry.shape`/Shape#`` |
+| `geometry/__init__.py` | 7 | `python pycalls . square/__init__:` |
+| `geometry/__init__.py` | 7 | ``python pycalls . `geometry.square`/Square#`` |
+| `geometry/__init__.py` | 10 | ``python pycalls . `geometry.shape`/Shape#`` |
+| `geometry/__init__.py` | 11 | ``python pycalls . `geometry.shape`/Shape#area().`` |
+| `geometry/__init__.py` | 11 | `python pycalls . geometry/total().(shapes)` |
+| `geometry/square.py` | 4 | `python pycalls . shape/__init__:` |
+| `geometry/square.py` | 4 | ``python pycalls . `geometry.shape`/Shape#`` |
+| `geometry/square.py` | 7 | ``python pycalls . `geometry.shape`/Shape#`` |
+| `geometry/square.py` | 9 | ``python pycalls . `geometry.square`/Square#__init__().(self)`` |
+| `geometry/square.py` | 9 | ``python pycalls . `geometry.square`/Square#__init__().(side)`` |
+| `geometry/square.py` | 12 | ``python pycalls . `geometry.square`/Square#area().(self)`` |
+| `geometry/square.py` | 12 | ``python pycalls . `geometry.square`/Square#area().(self)`` |
+| `geometry/square.py` | 12 | ``python pycalls . `geometry.square`/Square#side.`` |
+| `geometry/square.py` | 12 | ``python pycalls . `geometry.square`/Square#side.`` |
+| `report.py` | 4 | ``python pycalls . `geometry.shape`/__init__:`` |
+| `report.py` | 5 | `python pycalls . geometry/__init__:` |
+| `report.py` | 5 | ``python pycalls . `geometry.square`/Square#`` |
+| `report.py` | 8 | ``python pycalls . `geometry.square`/Square#`` |
+| `report.py` | 9 | ``python pycalls . `geometry.square`/Square#`` |
+| `report.py` | 12 | ``python pycalls . `geometry.square`/Square#`` |
+| `report.py` | 13 | ``python pycalls . `geometry.square`/Square#area().`` |
+| `report.py` | 13 | `python pycalls . report/describe().(square)` |
+| `report.py` | 16 | ``python pycalls . `geometry.shape`/Shape#`` |
+| `report.py` | 17 | `python pycalls . report/build().` |
+| `stats.py` | 4 | `python pycalls . geometry/__init__:` |
+| `stats.py` | 4 | `python pycalls . geometry/total().` |
+| `stats.py` | 5 | ``python pycalls . `geometry.square`/__init__:`` |
+| `stats.py` | 5 | ``python pycalls . `geometry.square`/Square#`` |
+| `stats.py` | 9 | ``python pycalls . `geometry.square`/Square#`` |
+| `stats.py` | 9 | `python pycalls . geometry/total().` |
+| `stats.py` | 9 | `python pycalls . stats/of_squares().(count)` |
+
+## Joined to the syntax tier
+
+The syntax tier names each class, function and method as scip-python defines it, so every one of
+the 33 references above joins to a part or the file holding it — a parameter to its function, an
+attribute to its class, a module's `__init__:` to its file — but three. The relative imports'
+`shape/__init__:` (`geometry/__init__.py` line 6, `geometry/square.py` line 4) and
+`square/__init__:` (`geometry/__init__.py` line 7) name modules the project does not define, so
+they are counted as not joined and make no link; the class each of those lines imports is named
+right and joins. That leaves 30 uses.
+
+## Callers
+
+Each function the project defines and every function that calls it, read off the references
+above: a reference to a method or function inside another function's span is a call. The syntax
+tier reads no Python uses, so it finds no caller.
+
+| Function | Called by, from the compiler |
+| --- | --- |
+| ``python pycalls . `geometry.shape`/Shape#area().`` | `python pycalls . geometry/total().` |
+| `python pycalls . geometry/total().` | `python pycalls . stats/of_squares().` |
+| ``python pycalls . `geometry.square`/Square#area().`` | `python pycalls . report/describe().` |
+| `python pycalls . report/build().` | `python pycalls . report/named().` |
+
+## Links at the root
+
+The 30 uses rolled up to the root's children: `report.py`, `stats.py` and the folder `geometry`.
+A use inside one child is no link at this level: the thirteen inside `geometry`, `report.py`'s on
+lines 13 (the parameter) and 17, and `stats.py`'s on line 9 naming the parameter. No Python use is
+read from the text, so no link names the module it passes through.
+
+| From | To | Uses | The references |
+| --- | --- | --- | --- |
+| `report.py` | `geometry` | 8 | lines 4, 5 twice, 8, 9, 12, 13 naming `area`, 16 |
+| `stats.py` | `geometry` | 6 | lines 4 twice, 5 twice, 9 naming `Square` and `total` |
+
+## Links under `geometry`
+
+| From | To | Uses | The references |
+| --- | --- | --- | --- |
+| `geometry/__init__.py` | `geometry/shape.py` | 3 | lines 6, 10 and 11 naming `area` |
+| `geometry/__init__.py` | `geometry/square.py` | 1 | line 7 |
+| `geometry/square.py` | `geometry/shape.py` | 2 | lines 4 and 7 |

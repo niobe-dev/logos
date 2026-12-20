@@ -56,11 +56,12 @@ commands:
              index up to date: a file is read only where it changed, and parsed
              only where its content was never parsed before
   index --precise
-             the same, then run rust-analyzer over the repository and keep what
-             it resolved: calls through traits, generics and re-exports. It
-             builds the code, running its build scripts and macros, takes a
-             minute or more and gigabytes of memory on a large workspace, and
-             runs only when asked for here
+             the same, then run each language's compiler over the repository
+             and keep what it resolved: calls through traits, generics and
+             re-exports. rust-analyzer, for Rust, builds the code, running its
+             build scripts and macros, and takes a minute or more and gigabytes
+             of memory on a large workspace; scip-python, for Python, reads the
+             code and runs none of it. Each runs only when asked for here
   status     say what the index covers: the commit, the files read, the files
              lying over the commit and the files not read
   links [<path>]
@@ -108,10 +109,11 @@ XDG_CACHE_HOME, else ~/Library/Caches on macOS and ~/.cache elsewhere), never in
 the repository; removing it loses nothing, and rust-analyzer's build is kept
 there too. Private records are kept in the user's data directory (LOGOS_DATA_DIR,
 else XDG_DATA_HOME, else ~/Library/Application Support on macOS and
-~/.local/share elsewhere). Rust and Python files are read; rust-analyzer is
-the compiler tier for Rust, and Python's parts are read from their text alone.
-A link from a file changed since rust-analyzer last ran is read from the text
-alone, and says best effort.
+~/.local/share elsewhere). Rust and Python files are read; `index --precise`
+runs rust-analyzer for Rust, which builds the code, and scip-python for Python,
+which reads it and runs none of it. A link from a Rust file changed since
+rust-analyzer last ran is read from the text alone, and says best effort; a
+Python file's links come from scip-python alone.
 ";
 
 /// What a run was asked for, read off its arguments.
@@ -584,7 +586,7 @@ fn shown_links(
         .collect();
     if !unrun.is_empty() {
         out.push_str(&format!(
-            "  compiler  {} never run: `logos index --precise` runs it, and until then its links are best effort\n",
+            "  compiler  {} never run: `logos index --precise` runs it, and until then its language's links are the syntax tier's alone\n",
             unrun.join(", ")
         ));
     } else if loaded.runs().is_empty() {

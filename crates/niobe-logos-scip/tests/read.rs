@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) Viacheslav Shynkarenko
 
-//! The index `rust-analyzer scip` wrote of the `calls` fixture, read and
-//! compared with the tables its README holds, which were written by hand
-//! from the source; then that index cut short, its bytes changed one at a
-//! time and random bytes, none of which may panic.
+//! The index `rust-analyzer scip` wrote of the `calls` fixture and the one
+//! scip-python wrote of `pycalls`, read and compared with the tables each
+//! README holds, which were written by hand from the source; then the first
+//! cut short, its bytes changed one at a time and random bytes, none of
+//! which may panic.
 
 #![allow(
     clippy::expect_used,
@@ -17,15 +18,42 @@ use std::path::Path;
 use niobe_logos_core::symbol::Descriptor;
 use niobe_logos_scip::{Document, Role, read};
 
-const FIXTURE: &str = "tests/fixtures/calls";
-
-fn index() -> Vec<u8> {
-    fs::read(Path::new(FIXTURE).join("index.scip")).expect("the fixture's index is checked in")
+/// A fixture: its directory, the package its symbols are in, and the
+/// indexer that wrote its index, by name and the start of its version.
+struct Fixture {
+    dir: &'static str,
+    package: &'static str,
+    tool: &'static str,
+    version: &'static str,
 }
 
-/// The rows of the table under `heading` in the README, backticks taken off.
-fn table(heading: &str) -> Vec<Vec<String>> {
-    let readme = fs::read_to_string(Path::new(FIXTURE).join("README.md"))
+const CALLS: Fixture = Fixture {
+    dir: "tests/fixtures/calls",
+    package: "calls",
+    tool: "rust-analyzer",
+    version: "1.91.0",
+};
+
+const PYCALLS: Fixture = Fixture {
+    dir: "tests/fixtures/pycalls",
+    package: "pycalls",
+    tool: "scip-python",
+    version: "0.6.8",
+};
+
+fn index() -> Vec<u8> {
+    index_of(&CALLS)
+}
+
+fn index_of(fixture: &Fixture) -> Vec<u8> {
+    fs::read(Path::new(fixture.dir).join("index.scip")).expect("the fixture's index is checked in")
+}
+
+/// The rows of the table under `heading` in the README, backticks around
+/// each cell taken off: a cell quoted with two, its content opening or
+/// ending with one, keeps that one.
+fn table(fixture: &Fixture, heading: &str) -> Vec<Vec<String>> {
+    let readme = fs::read_to_string(Path::new(fixture.dir).join("README.md"))
         .expect("the fixture's README is checked in");
     let section = readme
         .split("\n## ")
@@ -38,16 +66,26 @@ fn table(heading: &str) -> Vec<Vec<String>> {
         .map(|line| {
             line.trim_matches('|')
                 .split(" | ")
-                .map(|cell| cell.trim().trim_matches('`').to_owned())
+                .map(|cell| unquote(cell.trim()).to_owned())
                 .collect()
         })
         .collect()
 }
 
-/// Each occurrence of the crate's own symbols with `role`, as a row: its
+fn unquote(cell: &str) -> &str {
+    cell.strip_prefix("``")
+        .and_then(|inner| inner.strip_suffix("``"))
+        .or_else(|| {
+            cell.strip_prefix('`')
+                .and_then(|inner| inner.strip_suffix('`'))
+        })
+        .unwrap_or(cell)
+}
+
+/// Each occurrence of the package's own symbols with `role`, as a row: its
 /// file, line and symbol. A module named on the way to something in it is
 /// no reference.
-fn rows(documents: &[Document], role: Role) -> Vec<Vec<String>> {
+fn rows(documents: &[Document], package: &str, role: Role) -> Vec<Vec<String>> {
     let mut rows: Vec<Vec<String>> = documents
         .iter()
         .flat_map(|document| {
@@ -58,7 +96,7 @@ fn rows(documents: &[Document], role: Role) -> Vec<Vec<String>> {
                 .filter_map(move |occurrence| {
                     let symbol = document.symbol(occurrence);
                     let module = matches!(symbol.descriptors().last(), Descriptor::Namespace(_));
-                    (symbol.package() == "calls" && (role == Role::Definition || !module)).then(
+                    (symbol.package() == package && (role == Role::Definition || !module)).then(
                         || {
                             vec![
                                 document.path().as_str().to_owned(),
@@ -79,33 +117,57 @@ fn sorted(mut rows: Vec<Vec<String>>) -> Vec<Vec<String>> {
     rows
 }
 
-#[test]
-fn the_fixtures_index_holds_each_file_once_and_said_who_wrote_it() {
-    let scip = read(&index()).expect("the fixture's index reads");
-    let tool = scip.tool().expect("rust-analyzer names itself");
-    assert_eq!(tool.name, "rust-analyzer");
-    assert!(tool.version.starts_with("1.91.0"), "{}", tool.version);
-    let paths: Vec<&str> = scip.documents().iter().map(|d| d.path().as_str()).collect();
-    let files: Vec<String> = table("Files")
+fn holds_each_file_once_and_says_who_wrote_it(fixture: &Fixture) {
+    let scip = read(&index_of(fixture)).expect("the fixture's index reads");
+    let tool = scip.tool().expect("the indexer names itself");
+    assert_eq!(tool.name, fixture.tool);
+    assert!(
+        tool.version.starts_with(fixture.version),
+        "{}",
+        tool.version
+    );
+    let mut paths: Vec<&str> = scip.documents().iter().map(|d| d.path().as_str()).collect();
+    paths.sort_unstable();
+    let mut files: Vec<String> = table(fixture, "Files")
         .into_iter()
         .map(|row| row[0].clone())
         .collect();
+    files.sort();
     assert_eq!(paths, files);
     assert_eq!(*scip.skipped(), niobe_logos_scip::Skipped::default());
 }
 
 #[test]
+fn the_fixtures_index_holds_each_file_once_and_said_who_wrote_it() {
+    holds_each_file_once_and_says_who_wrote_it(&CALLS);
+}
+
+#[test]
+fn the_python_fixtures_index_holds_each_file_once_and_said_who_wrote_it() {
+    holds_each_file_once_and_says_who_wrote_it(&PYCALLS);
+}
+
+fn each_definition_and_reference_is_where_the_readme_puts_it(fixture: &Fixture) {
+    let scip = read(&index_of(fixture)).expect("the fixture's index reads");
+    assert_eq!(
+        rows(scip.documents(), fixture.package, Role::Definition),
+        sorted(table(fixture, "Definitions"))
+    );
+    assert_eq!(
+        rows(scip.documents(), fixture.package, Role::Reference),
+        sorted(table(fixture, "References"))
+    );
+    assert!(rows(scip.documents(), fixture.package, Role::Import).is_empty());
+}
+
+#[test]
 fn every_definition_and_reference_is_where_the_readme_puts_it() {
-    let scip = read(&index()).expect("the fixture's index reads");
-    assert_eq!(
-        rows(scip.documents(), Role::Definition),
-        sorted(table("Definitions"))
-    );
-    assert_eq!(
-        rows(scip.documents(), Role::Reference),
-        sorted(table("References"))
-    );
-    assert!(rows(scip.documents(), Role::Import).is_empty());
+    each_definition_and_reference_is_where_the_readme_puts_it(&CALLS);
+}
+
+#[test]
+fn every_python_definition_and_reference_is_where_the_readme_puts_it() {
+    each_definition_and_reference_is_where_the_readme_puts_it(&PYCALLS);
 }
 
 #[test]
@@ -113,7 +175,7 @@ fn a_document_reads_back_as_it_was_stored() {
     let scip = read(&index()).expect("the fixture's index reads");
     let (mut all, mut kept_in_all) = (0, 0);
     for document in scip.documents() {
-        let own = document.only(|symbol| symbol.package() == "calls");
+        let own = document.only(|symbol| symbol.package() == CALLS.package);
         for kept in [document, &own] {
             let stored = kept.encode();
             assert_eq!(&Document::decode(&stored).expect("reads back"), kept);

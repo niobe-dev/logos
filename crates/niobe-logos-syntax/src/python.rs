@@ -19,25 +19,36 @@
 //! statement moved out of a block changes the body's hash, a comment, a
 //! blank line or a line broken inside brackets does not.
 //!
-//! What a file uses is not read: the uses resolver is Rust's own, and a
-//! Python file's are left to the compiler tier.
+//! What a file uses is not resolved: the uses resolver is Rust's own, and
+//! a Python file's are left to the compiler tier. Only the lines its
+//! import statements are written on are kept, each as an import naming no
+//! path, so a function a file imports reads as imported there and not as
+//! called. The compiler tier is scip-python, which reads
+//! the files and runs none of them. Run as [`Python::indexer`] runs it — a
+//! version given, so it asks git for none, and an empty environment file,
+//! so it asks pip for no installed packages — the one program it starts is
+//! the `python3` an absolute entry of `PATH` finds, asked for its search
+//! paths, which starts without the repository's directory on its own.
 
 use std::collections::BTreeSet;
+use std::ffi::OsString;
 
+use niobe_logos_core::link::LinkKind;
 use niobe_logos_core::sha256::Hasher;
 use niobe_logos_core::symbol::{Descriptor, Name};
 use niobe_logos_core::{NodeKind, NonEmpty, RepoPath, Sha256, Symbol};
 use tree_sitter::{Node, Parser};
 
 use crate::grammar::{Grammar, PYTHON, Shape};
-use crate::language::{Language, Reading};
+use crate::language::{Indexer, Language, Reading};
+use crate::reference::Reference;
 use crate::tokens::{feed, last_row};
 use crate::{FileItems, Item, LARGEST, Place, Span, SyntaxError};
 
 /// The version of what [`Python`] reads a file into, in the stored form
 /// [`crate::PARSER`] versions for Rust: an index keys every Python store by
 /// it, so raising it has every Python file read again.
-pub const PYTHON_PARSER: &str = "python/1";
+pub const PYTHON_PARSER: &str = "python/2";
 
 /// The package manager a Python symbol names.
 const MANAGER: &str = "python";
@@ -58,6 +69,13 @@ const AROUND: &[&str] = &[
     "while_statement",
     "match_statement",
     "case_clause",
+];
+
+/// The statements that bring a name into scope.
+const IMPORTS: &[&str] = &[
+    "import_statement",
+    "import_from_statement",
+    "future_import_statement",
 ];
 
 /// Python, named as scip-python names its parts.
@@ -90,7 +108,36 @@ impl Language for Python {
     ) -> Result<FileItems, SyntaxError> {
         read(source, place)
     }
+
+    fn indexer(&self) -> Option<Indexer> {
+        Some(Indexer {
+            program: "scip-python",
+            arguments: |invocation| {
+                vec![
+                    OsString::from("index"),
+                    OsString::from("."),
+                    OsString::from("--project-name"),
+                    OsString::from(invocation.root_package),
+                    OsString::from("--project-version"),
+                    OsString::from("."),
+                    OsString::from("--environment"),
+                    invocation.work.join(ENVIRONMENT).into_os_string(),
+                    OsString::from("--output"),
+                    invocation.written.as_os_str().to_owned(),
+                    OsString::from("--quiet"),
+                ]
+            },
+            environment: |_| Vec::new(),
+            files: &[(ENVIRONMENT, "[]\n")],
+        })
+    }
 }
+
+/// The file naming the packages installed beside the project, which
+/// scip-python otherwise asks pip for; none are named, so a use of one is
+/// left unresolved rather than read from a program the repository can put
+/// on the way.
+const ENVIRONMENT: &str = "scip-python-environment.json";
 
 /// The module a Python file is, as scip-python writes it: its path from
 /// the root with dots, without its extension, an `__init__` file naming its
@@ -140,6 +187,7 @@ fn read(source: &str, place: &Place) -> Result<FileItems, SyntaxError> {
         seen: BTreeSet::new(),
         duplicates: Vec::new(),
         unnamed: 0,
+        references: Vec::new(),
     };
     let root = tree.root_node();
     reader.walk(root, prefix);
@@ -148,6 +196,7 @@ fn read(source: &str, place: &Place) -> Result<FileItems, SyntaxError> {
         mut items,
         duplicates,
         unnamed,
+        references,
         ..
     } = reader;
     items.sort_by_key(|item| item.span.bytes.start);
@@ -155,7 +204,7 @@ fn read(source: &str, place: &Place) -> Result<FileItems, SyntaxError> {
         package: place.package().to_owned(),
         module: place.module().to_vec(),
         items,
-        references: Vec::new(),
+        references,
         surface,
         duplicates,
         unnamed,
@@ -177,6 +226,7 @@ struct Reader<'a> {
     seen: BTreeSet<Symbol>,
     duplicates: Vec<Symbol>,
     unnamed: usize,
+    references: Vec<Reference>,
 }
 
 /// Puts `node`'s children on `stack` in `scope`, the last first, so the
@@ -256,8 +306,24 @@ impl Reader<'_> {
                 }
             } else if AROUND.contains(&node.kind()) {
                 push_children(&mut stack, node, &scope);
+            } else if IMPORTS.contains(&node.kind()) {
+                self.imports(node, &scope);
             }
         }
+    }
+
+    /// Keeps each line the import statement `node` is written on as an
+    /// import from the part it is in, naming no path: which part a Python
+    /// name reaches is left to the compiler tier.
+    fn imports(&mut self, node: Node<'_>, scope: &Scope) {
+        let first = node.start_position().row.saturating_add(1);
+        let last = node.end_position().row.saturating_add(1);
+        self.references.extend((first..=last).map(|line| Reference {
+            from: scope.parent.clone(),
+            kind: LinkKind::Imports,
+            line,
+            candidates: Vec::new(),
+        }));
     }
 
     /// Makes a part of `definition` and hands back its body to be read in

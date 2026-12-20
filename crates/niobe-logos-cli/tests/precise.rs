@@ -4,7 +4,8 @@
 //! `logos index --precise` against a stand-in `rust-analyzer` that leaves a
 //! mark each time it is started and writes what each test hands it: the
 //! `calls` fixture's index, an index cut short, one too large to read, or
-//! the index while a file is edited under it.
+//! the index while a file is edited under it; and against a stand-in
+//! `scip-python` writing the `pycalls` fixture's, alone and beside Rust.
 
 #![allow(
     clippy::expect_used,
@@ -29,8 +30,67 @@ const SOURCES: [&str; 7] = [
     "src/stats.rs",
 ];
 
+const PYTHON_SOURCES: [&str; 5] = [
+    "geometry/__init__.py",
+    "geometry/shape.py",
+    "geometry/square.py",
+    "report.py",
+    "stats.py",
+];
+
 fn fixture() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../niobe-logos-scip/tests/fixtures/calls")
+    fixture_of("calls")
+}
+
+fn fixture_of(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../niobe-logos-scip/tests/fixtures")
+        .join(name)
+}
+
+/// Lays the `pycalls` fixture's Python files into the scratch repository.
+fn lay_out_pycalls(scratch: &Scratch) {
+    for path in PYTHON_SOURCES {
+        scratch.write(
+            path,
+            &fs::read(fixture_of("pycalls").join(path)).expect("the fixture is there"),
+        );
+    }
+}
+
+/// A repository named as the `pycalls` fixture's package, holding its
+/// Python files, committed.
+fn pycalls() -> Scratch {
+    let scratch = Scratch::named("pycalls");
+    lay_out_pycalls(&scratch);
+    scratch.git(&["init", "-q"]);
+    scratch.commit_all();
+    scratch
+}
+
+/// A stand-in `scip-python` in the stand-ins' directory, which appends
+/// where it ran and its arguments to `mark` and, where the environment
+/// file it was handed names no package, runs `then` with `$10` the file it
+/// was asked to write.
+fn python_stand_in(scratch: &Scratch, then: &str) -> PathBuf {
+    let bin = scratch.cache("bin");
+    fs::create_dir_all(&bin).expect("a directory is made");
+    let mark = scratch.cache("mark");
+    write_executable(
+        &bin.join("scip-python"),
+        &format!(
+            "#!/bin/sh\necho \"$PWD|scip-python|$*\" >> '{}'\n[ \"$(cat \"$8\")\" = '[]' ] || exit 3\n{then}\n",
+            mark.display()
+        ),
+    );
+    bin
+}
+
+fn copy_python_index() -> String {
+    format!(
+        "cp '{}' \"${{10}}\"",
+        fixture_of("pycalls").join("index.scip").display()
+    )
 }
 
 /// A scratch repository holding the `calls` fixture, committed.
@@ -259,13 +319,11 @@ fn links_under_a_path_the_index_does_not_hold_are_refused() {
 #[test]
 fn a_repository_of_no_language_with_an_indexer_is_not_sent_to_run_one() {
     let scratch = Scratch::new();
-    scratch.write(
-        "app/shapes.py",
-        b"def area(side):\n    return side * side\n",
-    );
+    scratch.write("notes/shapes.txt", b"a square has four sides\n");
     scratch.git(&["init", "-q"]);
     scratch.commit_all();
     let bin = stand_in(&scratch, &copy_index());
+    python_stand_in(&scratch, &copy_python_index());
 
     let output = logos(&scratch, &bin, &["index"]);
     assert!(output.status.success(), "{}", text(&output.stderr));
@@ -281,4 +339,139 @@ fn a_repository_of_no_language_with_an_indexer_is_not_sent_to_run_one() {
         text(&output.stderr)
     );
     assert_eq!(marks(&scratch), Vec::<String>::new());
+}
+
+#[test]
+fn a_python_repository_is_compiled_by_scip_python_handed_no_packages() {
+    let scratch = pycalls();
+    let bin = python_stand_in(&scratch, &copy_python_index());
+
+    let output = logos(&scratch, &bin, &["index"]);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let links = text(&logos(&scratch, &bin, &["links"]).stdout);
+    assert!(links.contains("compiler  scip-python never run"), "{links}");
+    assert!(
+        links.contains("links under the repository's root: 0\n"),
+        "{links}"
+    );
+
+    let output = logos(&scratch, &bin, &["index", "--precise"]);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let said = text(&output.stdout);
+    assert!(said.contains("compiled by scip-python 0.6.8"), "{said}");
+    assert!(said.contains("5 of 5 Python files kept"), "{said}");
+
+    let marks = marks(&scratch);
+    let [mark] = marks.as_slice() else {
+        panic!("one run: {marks:?}");
+    };
+    let fields: Vec<&str> = mark.split('|').collect();
+    assert_eq!(fields.first().copied(), scratch.repo().to_str());
+    let arguments: Vec<&str> = fields.get(2).expect("its arguments").split(' ').collect();
+    let cache = fs::canonicalize(scratch.cache("cache")).expect("the cache is there");
+    assert_eq!(
+        arguments.get(..6),
+        Some(
+            &[
+                "index",
+                ".",
+                "--project-name",
+                "pycalls",
+                "--project-version",
+                "."
+            ][..]
+        ),
+        "{mark}"
+    );
+    assert_eq!(arguments.get(6).copied(), Some("--environment"), "{mark}");
+    assert!(
+        arguments
+            .get(7)
+            .is_some_and(|file| Path::new(file).starts_with(&cache)),
+        "{mark}"
+    );
+    assert_eq!(arguments.get(8).copied(), Some("--output"), "{mark}");
+    assert_eq!(arguments.get(10).copied(), Some("--quiet"), "{mark}");
+    for written in common::files_under(&scratch.repo()) {
+        let path = written
+            .strip_prefix(scratch.repo())
+            .expect("under the repository");
+        assert!(
+            PYTHON_SOURCES
+                .iter()
+                .any(|source| Path::new(source) == path),
+            "{written:?}"
+        );
+    }
+
+    let links = text(&logos(&scratch, &bin, &["links"]).stdout);
+    assert!(
+        links.contains("compiler  scip-python 0.6.8, 5 files at"),
+        "{links}"
+    );
+    assert!(links.contains("report.py -> geometry  8 uses"), "{links}");
+    assert!(links.contains("stats.py -> geometry  6 uses"), "{links}");
+}
+
+#[test]
+fn a_repository_of_rust_and_python_keeps_both_compilers_answers() {
+    let scratch = Scratch::named("pycalls");
+    for path in SOURCES {
+        scratch.write(
+            path,
+            &fs::read(fixture().join(path)).expect("the fixture is there"),
+        );
+    }
+    lay_out_pycalls(&scratch);
+    scratch.git(&["init", "-q"]);
+    scratch.commit_all();
+    let bin = stand_in(&scratch, &copy_index());
+    python_stand_in(&scratch, &copy_python_index());
+
+    let output = logos(&scratch, &bin, &["index", "--precise"]);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let said = text(&output.stdout);
+    assert!(said.contains("6 of 6 Rust files kept"), "{said}");
+    assert!(said.contains("5 of 5 Python files kept"), "{said}");
+    assert_eq!(marks(&scratch).len(), 2);
+
+    let links = text(&logos(&scratch, &bin, &["links"]).stdout);
+    assert!(links.contains("compiler  rust-analyzer"), "{links}");
+    assert!(links.contains("compiler  scip-python 0.6.8"), "{links}");
+    assert!(!links.contains("never run"), "{links}");
+    let links = text(&logos(&scratch, &bin, &["links", "src"]).stdout);
+    assert!(
+        links.contains("report.rs -> geometry  7 uses, through src/facade.rs\n"),
+        "{links}"
+    );
+}
+
+#[test]
+fn one_compiler_failing_keeps_the_others_answer_and_says_why() {
+    let scratch = Scratch::named("pycalls");
+    for path in SOURCES {
+        scratch.write(
+            path,
+            &fs::read(fixture().join(path)).expect("the fixture is there"),
+        );
+    }
+    lay_out_pycalls(&scratch);
+    scratch.git(&["init", "-q"]);
+    scratch.commit_all();
+    let bin = stand_in(&scratch, &copy_index());
+    python_stand_in(&scratch, "echo 'no interpreter' >&2; exit 2");
+
+    let output = logos(&scratch, &bin, &["index", "--precise"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        text(&output.stdout).contains("6 of 6 Rust files kept"),
+        "{}",
+        text(&output.stdout)
+    );
+    let said = text(&output.stderr);
+    assert!(said.contains("scip-python"), "{said}");
+
+    let links = text(&logos(&scratch, &bin, &["links"]).stdout);
+    assert!(links.contains("compiler  rust-analyzer"), "{links}");
+    assert!(links.contains("compiler  scip-python never run"), "{links}");
 }

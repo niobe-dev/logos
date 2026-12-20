@@ -165,7 +165,13 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   scip-python reads as a use of its getter, is a duplicate of it, the first written kept;
   assignments are no part, and a file's surface is its public classes, functions and methods and
   its public assignments by name and annotation, a name opening `_` private but a dunder's;
-  its uses are not read, which is the compiler tier's. `grammar.rs` is the node
+  its uses are not resolved, which is the compiler tier's, but each line of an import statement
+  is kept as an import from the part it is in naming no path, so a use the compiler finds on it
+  reads as an import and not as a call. Its indexer is scip-python, run as `index . --project-name
+  <root package> --project-version . --environment <an empty list> --output <file> --quiet`: a
+  version given, it asks git for none, and handed an environment naming no package, it asks pip
+  for none, so the one program it starts is the `python3` on `PATH`, asked for its search paths,
+  and it runs none of the project's code. `grammar.rs` is the node
   kinds the reader acts on, per grammar, and the kinds a hash marks where they start and end
   (`marked`): Python's blocks and statements, since indentation is no token, so a statement
   moved out of its block changes the hash, and none of Rust's. `tokens.rs` feeds a node's tokens
@@ -209,7 +215,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   `tests/uses.rs` the rules uses are joined by; `tests/fixture.rs` holds the fixture's uses to its
   README's table of them, worked out by hand and checked against rust-analyzer's index;
   `tests/python.rs` holds the `tests/fixtures/pyshapes/` project to its README's tables, worked
-  out by hand and checked against scip-python's index, Python's hashing rules on small sources,
+  out by hand and checked against scip-python's index, Python's hashing rules and the lines kept
+  as imports on small sources,
   thousands of seeded random sources to reading into well-formed parts, and hundreds of seeded
   respacings — blank lines, comments, spaces and lines broken in brackets — to hashing as the
   source did; `tests/readme/` reads a fixture README's tables for it and `tests/fixture.rs`.
@@ -316,7 +323,10 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   a trait method called on a value, through `dyn` and in a generic, and a module reaching another
   only through a re-export — against the definitions and references its README works out by hand,
   stores each document and reads it back, and cuts the index short at every byte, changes every
-  byte and reads random bytes, none of which may panic.
+  byte and reads random bytes, none of which may panic; and the index scip-python 0.6.8 wrote of
+  the `pycalls` fixture — a package whose `__init__.py` re-exports a class and holds a function,
+  relative imports, a method called through a subclass — against its README's tables the same
+  way, the README saying which three references name a module the project does not define.
 - **`crates/niobe-logos-records/`** — records, in the format `docs/records.md` lays out, as bytes:
   it touches no file. Depends on `niobe-logos-core` and on `toml`'s parser alone, without serde.
   `write.rs` is `write`, the one form a decision is written in — its keys in a fixed order, one
@@ -358,11 +368,12 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   that parser and that place is kept, the reading and the parsing spread over the machine's processors. Nothing
   is answered from git hooks or a process left running: the index is as new as the last `logos
   index`. `index --precise` runs `precise.rs` after it: the indexer of each language that has one and
-  claimed a file indexed, in the set's order — `rust-analyzer scip` for Rust — each found on the
+  claimed a file indexed, in the set's order — `rust-analyzer scip` for Rust, `scip-python index`
+  for Python — each found on the
   absolute entries of `PATH`, handed the root package and a work directory under the cache that
   holds any file it names (`Invocation`), run in the repository with its build there
   (`CARGO_TARGET_DIR`), nothing on its standard input, a mebibyte of its output read and fifteen
-  minutes waited — and only when the operator types it, since the indexer builds the code and
+  minutes waited — and only when the operator types it, since rust-analyzer builds the code and
   runs its build scripts and macros: nothing a repository holds asks for it, and nothing on the
   way to an answer runs it. What it wrote is read as a regular file to the SCIP reader's bound;
   each document is kept, with only the symbols of the packages its definitions are in, for a file
@@ -378,7 +389,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   each file's syntax names, a part named twice kept once and counted, and the uses between them —
   the compiler's, exact, for each file whose content is what its SCIP document was read from, and
   the syntax tier's, best effort, for every other — each compiler use's kind and way read from the
-  path the file writes on its line: through the longest module that path names before the part's
+  path the file writes on its line, an import where the syntax tier read the line as one naming
+  no path, as Python's import statements are: through the longest module that path names before the part's
   own name, direct where that module holds the part, unsaid where no path is written or where it
   runs through the module the use is in or one around it other than the crate's root — `super::`
   from an inline module or a `mod tests;` reaches what the module above imported, and that import
@@ -468,12 +480,19 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   request fits in, and `init` on files it adds to, files it leaves alone and stand-in CLIs.
   `tests/graph.rs` builds it for the scip crate's `calls` fixture and holds its callers and its
   links under `src` to the README's tables, the syntax tier's callers beside them, and a file
-  edited since the compiler read it answered by the syntax tier. `tests/precise.rs` runs `index
+  edited since the compiler read it answered by the syntax tier. `tests/python_graph.rs` builds
+  it for the `pycalls` fixture with Python's parts and holds its callers, its links at the root and
+  under `geometry` and the three references it leaves unjoined to that README, an import read as
+  no call, no use without the compiler, and a file edited since losing its uses. `tests/precise.rs` runs `index
   --precise` against a stand-in `rust-analyzer` that leaves a mark when started: none from any
   other command, whatever files in the repository say, one from `--precise`; where it ran and
   where it built; an index cut short and one too large said as a notice, the syntax tier still
-  answering; a file edited while it ran left to the syntax tier; and a repository of Python
-  alone, which no indexer reads, told so by `links` and refused by `--precise` with none started.
+  answering; a file edited while it ran left to the syntax tier; a repository of no language with
+  an indexer told so by `links` and refused by `--precise` with none started; and against a
+  stand-in `scip-python` writing the `pycalls` index: a Python repository compiled, run in the
+  repository with its arguments and an environment file naming no package, writing nothing
+  there; Rust and Python in one repository, both answers kept and listed; and one of the two
+  failing, the other's kept and the failure said.
   `tests/language.rs` hands the indexer a toy language beside Rust, read through the `Language`
   interface alone — claimed, parsed, in the tree, decided on and read through its history — and
   indexes a Python file with the built-in set, its parts in the tree.

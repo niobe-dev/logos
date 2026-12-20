@@ -498,7 +498,13 @@ fn exact(
                 |symbol| NodeId::Symbol(Box::new(symbol.clone())),
             );
         let written_as = written_path(file, occurrence, symbol.name().as_str());
-        let kind = kind(written_as.as_ref().map(|written| written.kind), &symbol);
+        let kind = kind(
+            written_as
+                .as_ref()
+                .map(|written| written.kind)
+                .or_else(|| imported_on(file, occurrence.line())),
+            &symbol,
+        );
         let route = written_as.map_or(Route::Unwritten, |written| {
             route(
                 file,
@@ -567,6 +573,20 @@ fn written_path<'a>(file: &File<'a>, occurrence: &Occurrence, name: &str) -> Opt
                 })
             })
         })
+}
+
+/// Imports, where the file says a line it is written on imports and
+/// names no path there, as a Python import statement's lines do.
+fn imported_on(file: &File<'_>, line: usize) -> Option<LinkKind> {
+    file.items
+        .references()
+        .iter()
+        .any(|reference| {
+            reference.line() == line
+                && reference.kind() == LinkKind::Imports
+                && reference.candidates().is_empty()
+        })
+        .then_some(LinkKind::Imports)
 }
 
 /// What a use does: what the line's path does where it imports or
