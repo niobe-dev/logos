@@ -15,6 +15,7 @@
 mod common;
 
 use std::process::Command;
+use std::sync::{Arc, Mutex};
 
 use common::{Scratch, git, listed, now};
 use niobe_logos_cli::anchoring::{Asked, OnDisk, Parts};
@@ -23,7 +24,8 @@ use niobe_logos_cli::{graph, history, indexing};
 use niobe_logos_core::{CommitId, NodeId, NodeKind, RepoPath, Seen, Sha256, Symbol};
 use niobe_logos_index::Index;
 use niobe_logos_syntax::{
-    FileItems, Item, ItemParts, Language, Languages, Place, Reading, Rust, Span, SyntaxError,
+    FileItems, Item, ItemParts, Language, Languages, Place, ReadFile, Reading, Resolution, Rust,
+    Span, SyntaxError,
 };
 
 /// A language whose files end `.toy`, each line opening `fn <name>` a part
@@ -163,7 +165,7 @@ fn a_language_handed_in_beside_rust_is_counted_and_its_parts_are_in_the_tree() {
     let loaded = graph::load(&index, &root)
         .expect("the index reads")
         .expect("the repository is indexed");
-    let tree = loaded.graph().expect("the graph builds");
+    let tree = loaded.graph(&languages()).expect("the graph builds");
     let tree = tree.tree();
     let file = NodeId::Path(RepoPath::new("notes/greeting.toy").expect("a path"));
     let parts: Vec<&str> = tree.children(&file).map(|node| node.name()).collect();
@@ -294,7 +296,9 @@ fn a_python_file_is_read_by_the_built_in_set_and_its_parts_are_in_the_tree() {
     let loaded = graph::load(&index, &root)
         .expect("the index reads")
         .expect("the repository is indexed");
-    let tree = loaded.graph().expect("the graph builds");
+    let tree = loaded
+        .graph(&Languages::built_in())
+        .expect("the graph builds");
     let tree = tree.tree();
     let package = history::root_package(&root).to_owned();
     let area = Symbol::parse(&format!("python {package} . `app.shapes`/Square#area()."))
@@ -306,4 +310,98 @@ fn a_python_file_is_read_by_the_built_in_set_and_its_parts_are_in_the_tree() {
     let file = NodeId::Path(RepoPath::new("app/shapes.py").expect("a path"));
     let parts: Vec<&str> = tree.children(&file).map(|node| node.name()).collect();
     assert_eq!(parts, ["Square", "make"]);
+}
+
+/// The toy language, keeping the paths of each set of files it is handed
+/// to resolve.
+struct Watched {
+    handed: Arc<Mutex<Vec<Vec<String>>>>,
+}
+
+impl Language for Watched {
+    fn name(&self) -> &str {
+        Toy.name()
+    }
+
+    fn claims(&self, path: &RepoPath) -> bool {
+        Toy.claims(path)
+    }
+
+    fn parser(&self) -> &str {
+        Toy.parser()
+    }
+
+    fn place(&self, path: &RepoPath, root_package: &str) -> Place {
+        Toy.place(path, root_package)
+    }
+
+    fn read(
+        &self,
+        source: &str,
+        place: &Place,
+        reading: Reading,
+    ) -> Result<FileItems, SyntaxError> {
+        Toy.read(source, place, reading)
+    }
+
+    fn resolve(&self, files: &[ReadFile<'_>]) -> Resolution {
+        self.handed
+            .lock()
+            .expect("no test thread panicked holding it")
+            .push(
+                files
+                    .iter()
+                    .map(|file| file.path.as_str().to_owned())
+                    .collect(),
+            );
+        Resolution::default()
+    }
+}
+
+#[test]
+fn each_language_resolves_the_uses_of_the_files_it_claims_and_no_others() {
+    let handed = Arc::new(Mutex::new(Vec::new()));
+    let languages = Languages::new(vec![
+        Box::new(Rust),
+        Box::new(Watched {
+            handed: Arc::clone(&handed),
+        }),
+    ])
+    .expect("two parsers of their own");
+    let read = |written: &str, source: &str| {
+        let path = RepoPath::new(written).expect("a path the test writes");
+        let language = languages.of(&path).expect("a language claims it");
+        let items = language
+            .read(source, &language.place(&path, "two"), Reading::Whole)
+            .expect("a small source reads");
+        (path, items)
+    };
+    let files = [
+        read(
+            "src/lib.rs",
+            "pub fn a() -> u32 {\n    b()\n}\n\npub fn b() -> u32 {\n    1\n}\n",
+        ),
+        read("notes/greeting.toy", GREETING),
+        read("notes/b.toy", "fn b\n  say b\n"),
+    ];
+    let handed_in: Vec<ReadFile<'_>> = files
+        .iter()
+        .map(|(path, items)| ReadFile { path, items })
+        .collect();
+
+    let resolution = languages.resolve(&handed_in);
+
+    assert_eq!(
+        *handed.lock().expect("no test thread panicked holding it"),
+        [vec![
+            "notes/greeting.toy".to_owned(),
+            "notes/b.toy".to_owned()
+        ]]
+    );
+    let reached: Vec<String> = resolution
+        .resolved()
+        .iter()
+        .map(|one| format!("{} -> {}", one.used().from, one.used().to))
+        .collect();
+    assert_eq!(reached, ["cargo two . a(). -> cargo two . b()."]);
 }

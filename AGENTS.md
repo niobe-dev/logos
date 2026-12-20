@@ -144,8 +144,10 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   `language.rs` is the seam every language is read through: a `Language` names itself, claims a
   file by its path, names the parser its stores are kept under, places a file in a package and
   module, reads it whole or as its parts alone (`Reading`), and may name the compiler-grade
-  indexer `index --precise` runs (`Indexer`); `Languages` is the set a run reads in — Rust and
-  Python built in, no two naming one parser, a file read in the first that claims it — and nothing
+  indexer `index --precise` runs (`Indexer`), and resolves the uses of the files it read by its
+  own rules (`Language::resolve`); `Languages` is the set a run reads in — Rust and Python built
+  in, no two naming one parser, a file read in the first that claims it, and its uses resolved by
+  that language alone (`Languages::resolve`), so no Rust rule joins a Python use — and nothing
   outside a language's own module names its extension, its reader or its indexer.
   `rust.rs` is `Rust`, that language, and reads it — `read_rust` with the uses of names a file makes, `read_rust_parts`
   without them, for a commit's versions of a file, where the uses are most of the time and memory
@@ -165,9 +167,21 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   scip-python reads as a use of its getter, is a duplicate of it, the first written kept;
   assignments are no part, and a file's surface is its public classes, functions and methods and
   its public assignments by name and annotation, a name opening `_` private but a dunder's;
-  its uses are not resolved, which is the compiler tier's, but each line of an import statement
-  is kept as an import from the part it is in naming no path, so a use the compiler finds on it
-  reads as an import and not as a call. Its indexer is scip-python, run as `index . --project-name
+  `python/uses.rs` reads a file's uses from its text, read whole only, each from the narrowest
+  part holding its line: an import, a name called or named, a dotted name and `self.m` in a
+  method, the name looked up as Python does — the function it is in, those around it sixteen
+  deep at most, never a class body but its own, the module, what a `*` import brings, honouring
+  `global` and `nonlocal` — a parameter or variable standing for no part; `import a.b`, `from
+  .x import y` worked out from the module's dotted name, read both as a package's `__init__` and
+  as a plain module since the place does not say which, a dotted name on a module tried as
+  submodules longest first, at most six names of a chain and sixteen paths a use, a long chain
+  over a call walked once. `python/resolve.rs` joins them by Python's rules: one namespace, a
+  one-name path a module reaching its file, a module found by its dotted name or, where unique,
+  by the name it is imported by, the folders above its outermost package left off (`src.pkg.x`
+  as `pkg.x`), a name a module imports under its own name followed to what the import names, four
+  imports deep, sixteen paths kept per name and sixty-four lookups a use; a use is an import
+  where it is written in one, a call where it reaches a function, a naming otherwise, as the
+  compiler tier reads it. Its indexer is scip-python, run as `index . --project-name
   <root package> --project-version . --environment <an empty list> --output <file> --quiet`: a
   version given, it asks git for none, and handed an environment naming no package, it asks pip
   for none, so the one program it starts is the `python3` on `PATH`, asked for its search paths,
@@ -193,7 +207,9 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   module's, a name declared in a body standing for no part; a glob's paths worked out once per
   scope, an import followed through four more at most and sixteen scopes looked through at most,
   so no file makes a use cost more. `reference.rs` is that use, its paths and the `Rule` that gave
-  each, which a joined use is labelled with. `resolve.rs` joins the uses of a set of files to the
+  each, which a joined use is labelled with — Python's own among them: `import-statement`,
+  `enclosing-scope`, `self-attribute` and `re-export`. `resolve.rs` joins the uses of a set of
+  Rust files to the
   parts they reach by name — a call among functions, a type among types and modules, an import
   among both, a path opening with another crate's library name in that package, and
   `Type::method` among the methods of impl blocks of the type the path names, then of any type of
@@ -215,8 +231,9 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   `tests/uses.rs` the rules uses are joined by; `tests/fixture.rs` holds the fixture's uses to its
   README's table of them, worked out by hand and checked against rust-analyzer's index;
   `tests/python.rs` holds the `tests/fixtures/pyshapes/` project to its README's tables, worked
-  out by hand and checked against scip-python's index, Python's hashing rules and the lines kept
-  as imports on small sources,
+  out by hand and checked against scip-python's index — the uses read from the text among them,
+  each one the compiler finds too or one it leaves unjoined, and those the text misses counted —
+  Python's hashing rules and its name lookup, imports and `self` on small sources,
   thousands of seeded random sources to reading into well-formed parts, and hundreds of seeded
   respacings — blank lines, comments, spaces and lines broken in brackets — to hashing as the
   source did; `tests/readme/` reads a fixture README's tables for it and `tests/fixture.rs`.
@@ -389,8 +406,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   each file's syntax names, a part named twice kept once and counted, and the uses between them —
   the compiler's, exact, for each file whose content is what its SCIP document was read from, and
   the syntax tier's, best effort, for every other — each compiler use's kind and way read from the
-  path the file writes on its line, an import where the syntax tier read the line as one naming
-  no path, as Python's import statements are: through the longest module that path names before the part's
+  path the file writes on its line, an import where the syntax tier read an import on the line:
+  through the longest module that path names before the part's
   own name, direct where that module holds the part, unsaid where no path is written or where it
   runs through the module the use is in or one around it other than the crate's root — `super::`
   from an inline module or a `mod tests;` reaches what the module above imported, and that import
@@ -482,8 +499,10 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   links under `src` to the README's tables, the syntax tier's callers beside them, and a file
   edited since the compiler read it answered by the syntax tier. `tests/python_graph.rs` builds
   it for the `pycalls` fixture with Python's parts and holds its callers, its links at the root and
-  under `geometry` and the three references it leaves unjoined to that README, an import read as
-  no call, no use without the compiler, and a file edited since losing its uses. `tests/precise.rs` runs `index
+  under `geometry` to that README, and the uses read from its text to that README's table of
+  them: each one the compiler finds too but three relative imports it leaves unjoined, the
+  eleven it finds that the text misses counted, and a file edited since the compiler read it
+  answered by the text. `tests/precise.rs` runs `index
   --precise` against a stand-in `rust-analyzer` that leaves a mark when started: none from any
   other command, whatever files in the repository say, one from `--precise`; where it ran and
   where it built; an index cut short and one too large said as a notice, the syntax tier still
@@ -495,7 +514,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   failing, the other's kept and the failure said.
   `tests/language.rs` hands the indexer a toy language beside Rust, read through the `Language`
   interface alone — claimed, parsed, in the tree, decided on and read through its history — and
-  indexes a Python file with the built-in set, its parts in the tree.
+  indexes a Python file with the built-in set, its parts in the tree, each language handed the
+  uses of the files it claims and no others.
   `tests/cli.rs` runs the binary; `tests/index.rs` indexes scratch repositories with the
   real `git` — built twice, from nothing and in a shuffled order answering the same, one file
   saved parsed alone, a file saved a moment before indexing read again, a file put back taken from
@@ -693,8 +713,10 @@ Where tests live:
   attributes piled above one item, one name written many times, deep brackets, many glob imports,
   many imports and imports naming each other, function bodies nested deep, one long path, many
   types of one name, and in Python many functions, a class of many methods, definitions and
-  blocks nested deep, decorators piled above one function, one name written many times and
-  many assignments — at one size and four times it, the fastest of eleven readings of each, the
+  blocks nested deep, decorators piled above one function, one name written many times, many
+  assignments, many imports and calls through them, one name imported from its own module over
+  and over, functions nested deep each calling, one long attribute chain, many `self` calls and
+  comprehensions nested deep — at one size and four times it, the fastest of eleven readings of each, the
   tests taking turns on a lock, and holds the ratio under the 8 that a reader going back over
   what it read would pass. `niobe-logos-cli/tests/index_budget.rs` holds indexing to absolute
   budgets, the fastest of three cold runs and the median of eleven after a save; `cargo xtask ci`

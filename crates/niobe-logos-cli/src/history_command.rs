@@ -35,7 +35,7 @@ pub(crate) fn run_history(asked: Option<&OsStr>) -> Result<String, Failure> {
     let loaded = graph::load(&here.index, &here.root)
         .map_err(failed)?
         .ok_or_else(|| failed("the repository is not indexed"))?;
-    let built = loaded.graph().map_err(failed)?;
+    let built = loaded.graph(&here.languages).map_err(failed)?;
     let tree = built.tree();
     let level = deciding::level(asked)?;
     if tree.get(&level).is_none() {

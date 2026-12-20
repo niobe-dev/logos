@@ -413,7 +413,7 @@ pub(crate) fn run_decisions(asked: Option<&std::ffi::OsStr>) -> Result<String, F
     let loaded = graph::load(&place.index, &place.root)
         .map_err(failed)?
         .ok_or_else(|| failed("the repository is not indexed"))?;
-    let graph = loaded.graph().map_err(failed)?;
+    let graph = loaded.graph(&place.languages).map_err(failed)?;
     let tree = graph.tree();
     let level = level(asked)?;
     let on_disk_path =

@@ -2,12 +2,14 @@
 // Copyright (c) Viacheslav Shynkarenko
 
 //! The code graph of the `pycalls` fixture, scip-python's index of it
-//! joined to the parts the syntax tier reads. The expected callers, links
-//! and references left unjoined are the tables in the fixture's README,
-//! worked out by hand from the source and the index.
+//! joined to the parts the syntax tier reads, and the uses the syntax tier
+//! reads from the text held to the compiler's. The expected callers, links,
+//! references left unjoined and uses read from the text are the tables in
+//! the fixture's README, worked out by hand from the source and the index.
 
 #![allow(
     clippy::expect_used,
+    clippy::panic,
     reason = "test helpers: a failed expectation is the test failing"
 )]
 
@@ -18,7 +20,7 @@ use std::path::PathBuf;
 use niobe_logos_cli::graph::{self, Compiled, File, Graph};
 use niobe_logos_core::{Known, LinkKind, NodeId, RepoPath, Sha256, Symbol};
 use niobe_logos_scip::Scip;
-use niobe_logos_syntax::{FileItems, Language, Python, Reading};
+use niobe_logos_syntax::{FileItems, Language, Languages, Python, ReadFile, Reading};
 
 fn fixture() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../niobe-logos-scip/tests/fixtures/pycalls")
@@ -132,7 +134,11 @@ fn links(graph: &Graph, level: &str) -> Vec<(NodeId, NodeId, u64)> {
         .expect("links")
         .into_iter()
         .map(|link| {
-            assert_eq!(link.through(), None, "no Python use names a module");
+            assert_eq!(
+                link.through(),
+                None,
+                "every use in the fixture reaches its part directly"
+            );
             (link.from().clone(), link.to().clone(), link.uses())
         })
         .collect()
@@ -142,7 +148,12 @@ fn links(graph: &Graph, level: &str) -> Vec<(NodeId, NodeId, u64)> {
 fn the_syntax_tiers_python_parts_join_the_compilers_but_for_modules_it_does_not_define() {
     let read = read();
     let scip = index();
-    let graph = graph::build(&files(&read), &compiled(&read, &scip, &[])).expect("a graph");
+    let graph = graph::build(
+        &files(&read),
+        &compiled(&read, &scip, &[]),
+        &Languages::built_in(),
+    )
+    .expect("a graph");
 
     assert_eq!(
         callers(&graph),
@@ -167,7 +178,12 @@ fn the_syntax_tiers_python_parts_join_the_compilers_but_for_modules_it_does_not_
 fn each_link_counts_the_uses_between_the_parts_under_its_ends() {
     let read = read();
     let scip = index();
-    let graph = graph::build(&files(&read), &compiled(&read, &scip, &[])).expect("a graph");
+    let graph = graph::build(
+        &files(&read),
+        &compiled(&read, &scip, &[]),
+        &Languages::built_in(),
+    )
+    .expect("a graph");
 
     let root = RepoPath::root();
     let at_root: Vec<(NodeId, NodeId, u64)> = graph
@@ -194,30 +210,171 @@ fn each_link_counts_the_uses_between_the_parts_under_its_ends() {
     );
 }
 
-#[test]
-fn without_the_compiler_python_has_no_uses() {
-    let read = read();
-    let graph = graph::build(&files(&read), &HashMap::new()).expect("a graph");
+/// Each use of `graph` by where it is, what it reaches and what it does,
+/// with how many times it is made.
+fn ends(graph: &Graph) -> BTreeMap<(NodeId, NodeId, String), usize> {
+    let mut ends = BTreeMap::new();
+    for one in graph.uses() {
+        *ends
+            .entry((one.from.clone(), one.to.clone(), format!("{:?}", one.kind)))
+            .or_insert(0) += 1;
+    }
+    ends
+}
 
-    assert!(graph.uses().is_empty());
-    assert!(links(&graph, "geometry").is_empty());
-    assert_eq!(graph.counts().compiled, 0);
+/// What `left` holds that `right` does not, each as many times as it holds
+/// it more.
+fn less(
+    left: &BTreeMap<(NodeId, NodeId, String), usize>,
+    right: &BTreeMap<(NodeId, NodeId, String), usize>,
+) -> BTreeMap<(NodeId, NodeId, String), usize> {
+    left.iter()
+        .filter_map(|(end, count)| {
+            let more = count.saturating_sub(right.get(end).copied().unwrap_or(0));
+            (more > 0).then(|| (end.clone(), more))
+        })
+        .collect()
 }
 
 #[test]
-fn a_python_file_changed_since_the_compiler_read_it_loses_its_uses() {
+fn every_use_read_from_the_text_is_one_the_compiler_finds_but_three_imports_it_leaves_unjoined() {
     let read = read();
     let scip = index();
-    let graph =
-        graph::build(&files(&read), &compiled(&read, &scip, &["report.py"])).expect("a graph");
+    let languages = Languages::built_in();
+    let compiler =
+        graph::build(&files(&read), &compiled(&read, &scip, &[]), &languages).expect("a graph");
+    let text = graph::build(&files(&read), &HashMap::new(), &languages).expect("a graph");
+
+    assert_eq!(
+        text.uses().len(),
+        22,
+        "the README's 22 uses read from the text"
+    );
+    assert!(
+        text.uses()
+            .iter()
+            .all(|one| matches!(one.known, Known::BestEffort(_)))
+    );
+    let imports = |from: &str, to: &str| ((path(from), path(to), "Imports".to_owned()), 1);
+    assert_eq!(
+        less(&ends(&text), &ends(&compiler)),
+        BTreeMap::from([
+            imports("geometry/__init__.py", "geometry/shape.py"),
+            imports("geometry/__init__.py", "geometry/square.py"),
+            imports("geometry/square.py", "geometry/shape.py"),
+        ])
+    );
+    assert_eq!(
+        less(&ends(&compiler), &ends(&text)).values().sum::<usize>(),
+        11,
+        "the README's eleven uses a type or a variable is needed for"
+    );
+    assert_eq!(
+        callers(&text),
+        expected(&[
+            ("geometry/total().", &["stats/of_squares()."]),
+            ("report/build().", &["report/named()."]),
+        ])
+    );
+}
+
+#[test]
+fn a_python_file_changed_since_the_compiler_read_it_has_its_uses_from_the_text() {
+    let read = read();
+    let scip = index();
+    let graph = graph::build(
+        &files(&read),
+        &compiled(&read, &scip, &["report.py"]),
+        &Languages::built_in(),
+    )
+    .expect("a graph");
 
     let report = |id: &NodeId| match id {
         NodeId::Path(path) => path.as_str() == "report.py",
         NodeId::Symbol(symbol) => symbol.to_string().starts_with("python pycalls . report/"),
     };
-    assert!(graph.uses().iter().all(|one| !report(&one.from)));
-    assert!(graph.uses().iter().all(|one| one.known == Known::Exact));
+    for one in graph.uses() {
+        match report(&one.from) {
+            true => assert!(matches!(one.known, Known::BestEffort(_)), "{one:?}"),
+            false => assert_eq!(one.known, Known::Exact, "{one:?}"),
+        }
+    }
+    assert_eq!(
+        graph.uses().iter().filter(|one| report(&one.from)).count(),
+        8,
+        "report.py's eight uses read from the text"
+    );
     assert_eq!(graph.counts().compiled, 4);
+    assert_eq!(graph.counts().best_effort, 1);
     assert!(!callers(&graph).contains_key(&symbol("`geometry.square`/Square#area().")));
-    assert!(!callers(&graph).contains_key(&symbol("report/build().")));
+    assert!(callers(&graph).contains_key(&symbol("report/build().")));
+}
+
+/// The rows of the README's table under `heading`, each cell's backticks
+/// taken off.
+fn table(heading: &str) -> Vec<Vec<String>> {
+    let readme =
+        fs::read_to_string(fixture().join("README.md")).expect("the fixture's README is there");
+    let section = readme
+        .split("\n## ")
+        .find(|section| section.starts_with(heading))
+        .expect("the README has the section");
+    section
+        .lines()
+        .filter(|line| line.starts_with("| ") && !line.starts_with("| ---"))
+        .skip(1)
+        .map(|line| {
+            line.trim_matches('|')
+                .split(" | ")
+                .map(|cell| {
+                    let cell = cell.trim();
+                    cell.strip_prefix("``")
+                        .and_then(|inner| inner.strip_suffix("``"))
+                        .or_else(|| {
+                            cell.strip_prefix('`')
+                                .and_then(|inner| inner.strip_suffix('`'))
+                        })
+                        .unwrap_or(cell)
+                        .to_owned()
+                })
+                .collect()
+        })
+        .collect()
+}
+
+#[test]
+fn the_uses_read_from_the_text_are_the_ones_the_readme_works_out() {
+    let read = read();
+    let handed: Vec<ReadFile<'_>> = read
+        .iter()
+        .map(|file| ReadFile {
+            path: &file.path,
+            items: &file.items,
+        })
+        .collect();
+    let resolution = Languages::built_in().resolve(&handed);
+    let mut rows: Vec<Vec<String>> = resolution
+        .resolved()
+        .iter()
+        .map(|one| {
+            let used = one.used();
+            let to = match &used.to {
+                NodeId::Path(path) => path.as_str().to_owned(),
+                NodeId::Symbol(symbol) => symbol.to_string(),
+            };
+            let Known::BestEffort(label) = &used.known else {
+                panic!("a use read from the text is best effort");
+            };
+            vec![
+                one.path().as_str().to_owned(),
+                one.line().to_string(),
+                to,
+                label.as_str().to_owned(),
+            ]
+        })
+        .collect();
+    rows.sort();
+    let mut expected = table("Read from the text");
+    expected.sort();
+    assert_eq!(rows, expected);
 }

@@ -18,7 +18,7 @@ use std::path::PathBuf;
 use niobe_logos_cli::graph::{self, Compiled, File, Graph};
 use niobe_logos_core::{Known, LinkKind, NodeId, RepoPath, Sha256, Symbol};
 use niobe_logos_scip::Scip;
-use niobe_logos_syntax::{FileItems, place, read_rust};
+use niobe_logos_syntax::{FileItems, Languages, place, read_rust};
 
 fn fixture() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../niobe-logos-scip/tests/fixtures/calls")
@@ -128,7 +128,12 @@ fn expected(rows: &[(&str, &[&str])]) -> BTreeMap<NodeId, BTreeSet<NodeId>> {
 fn the_compiler_finds_the_callers_through_a_trait_a_generic_and_a_re_export() {
     let read = read();
     let scip = index();
-    let graph = graph::build(&files(&read), &compiled(&read, &scip, &[])).expect("a graph");
+    let graph = graph::build(
+        &files(&read),
+        &compiled(&read, &scip, &[]),
+        &Languages::built_in(),
+    )
+    .expect("a graph");
 
     assert_eq!(
         callers(&graph),
@@ -160,7 +165,8 @@ fn the_compiler_finds_the_callers_through_a_trait_a_generic_and_a_re_export() {
 #[test]
 fn without_the_compiler_the_syntax_tier_answers_each_use_best_effort() {
     let read = read();
-    let graph = graph::build(&files(&read), &HashMap::new()).expect("a graph");
+    let graph =
+        graph::build(&files(&read), &HashMap::new(), &Languages::built_in()).expect("a graph");
 
     assert_eq!(
         callers(&graph),
@@ -193,7 +199,12 @@ fn without_the_compiler_the_syntax_tier_answers_each_use_best_effort() {
 fn each_link_under_src_counts_the_uses_between_the_parts_under_its_ends() {
     let read = read();
     let scip = index();
-    let graph = graph::build(&files(&read), &compiled(&read, &scip, &[])).expect("a graph");
+    let graph = graph::build(
+        &files(&read),
+        &compiled(&read, &scip, &[]),
+        &Languages::built_in(),
+    )
+    .expect("a graph");
 
     let links: Vec<(NodeId, NodeId, u64, Option<NodeId>)> = graph
         .tree()
@@ -234,8 +245,12 @@ fn each_link_under_src_counts_the_uses_between_the_parts_under_its_ends() {
 fn a_file_changed_since_the_compiler_read_it_has_its_uses_from_the_syntax_tier() {
     let read = read();
     let scip = index();
-    let graph =
-        graph::build(&files(&read), &compiled(&read, &scip, &["src/report.rs"])).expect("a graph");
+    let graph = graph::build(
+        &files(&read),
+        &compiled(&read, &scip, &["src/report.rs"]),
+        &Languages::built_in(),
+    )
+    .expect("a graph");
 
     let report = |id: &NodeId| match id {
         NodeId::Path(path) => path.as_str() == "src/report.rs",

@@ -351,7 +351,11 @@ fn a_python_repository_is_compiled_by_scip_python_handed_no_packages() {
     let links = text(&logos(&scratch, &bin, &["links"]).stdout);
     assert!(links.contains("compiler  scip-python never run"), "{links}");
     assert!(
-        links.contains("links under the repository's root: 0\n"),
+        links.contains("report.py -> geometry  7 uses, best effort (0 exact)"),
+        "{links}"
+    );
+    assert!(
+        links.contains("stats.py -> geometry  6 uses, best effort (0 exact)"),
         "{links}"
     );
 

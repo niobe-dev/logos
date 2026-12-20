@@ -108,3 +108,59 @@ The narrowest node holding every line of the range; `file` where none does.
 | 13-13 | file | the `except` clause's own line |
 | 22-22 | `python shapes . top/outer().Local#method().` | three definitions down |
 | 24-24 | `python shapes . top/outer().` | after the class inside the function |
+
+## Uses read from the text
+
+Every use the syntax tier reads and joins to a node, worked out from the source by Python's rules: a
+name is looked up in the function it is written in, then the functions around it, then the module,
+never in a class body from a method inside it; a name a parameter, an assignment or a loop binds is
+a variable and no use; and a builtin — `len`, `property` — or a module outside the project — `sys`,
+`json`, `functools` — reaches no node. `From` is the narrowest node holding the line, `file` where
+none does; `To` is a node, or a file where the use names a module.
+
+`from .read import header` in `src/shapes/__init__.py`, a package's `__init__.py`, names the package
+`src.shapes.read` and the module `src.shapes.read.header` in it. `@width.setter` on line 20 names
+`width` in the class body it is written in: the getter, a method, so a call; nothing inside it is
+called `setter`, which is the property's own. `Local` on line 24 is the class `outer` defines.
+
+| File | Line | From | To | Rule |
+| --- | --- | --- | --- | --- |
+| `src/shapes/__init__.py` | 6 | file | `src/shapes/read/__init__.py` | import-statement |
+| `src/shapes/__init__.py` | 6 | file | `src/shapes/read/header.py` | import-statement |
+| `src/shapes/__init__.py` | 18 | ``python shapes . `src.shapes`/_hidden().`` | ``python shapes . `src.shapes`/area().`` | same-module |
+| `src/shapes/read/header.py` | 14 | ``python shapes . `src.shapes.read.header`/Header#read().`` | ``python shapes . `src.shapes.read.header`/parse().`` | same-module |
+| `src/shapes/read/header.py` | 20 | ``python shapes . `src.shapes.read.header`/Header#`` | ``python shapes . `src.shapes.read.header`/Header#width().`` | enclosing-scope |
+| `src/shapes/read/header.py` | 33 | ``python shapes . `src.shapes.read.header`/parse().`` | ``python shapes . `src.shapes.read.header`/parse().helper().`` | enclosing-scope |
+| `top.py` | 24 | `python shapes . top/outer().` | `python shapes . top/outer().Local#` | enclosing-scope |
+
+## The compiler's uses
+
+Every reference scip-python 0.6.8 writes to the project's own symbols, run as above, and whether the
+syntax tier reads it. A parameter's use joins to its function, an attribute's to its class and a
+module's `__init__:` to its file. The relative import on line 6 is named by the words after the dot
+(`read/__init__:` and `` `read.header`/__init__: ``),
+neither a module the project defines as scip-python names it from the root, so the compiler joins
+neither; the syntax tier joins both, to the files they are. Of the sixteen it joins, the syntax
+tier reads five; the eleven it misses are variables and attributes, whose meaning a type gives,
+and the setter's `def`, which scip-python reads as a use of the getter.
+
+| File | Line | Symbol | Read from the text |
+| --- | --- | --- | --- |
+| `src/shapes/__init__.py` | 6 | `python shapes . read/__init__:` | not joined by the compiler |
+| `src/shapes/__init__.py` | 6 | ``python shapes . `read.header`/__init__:`` | not joined by the compiler |
+| `src/shapes/__init__.py` | 14 | ``python shapes . `src.shapes`/area().(w)`` | no: a parameter |
+| `src/shapes/__init__.py` | 14 | ``python shapes . `src.shapes`/area().(h)`` | no: a parameter |
+| `src/shapes/__init__.py` | 18 | ``python shapes . `src.shapes`/area().`` | yes |
+| `src/shapes/read/header.py` | 14 | ``python shapes . `src.shapes.read.header`/parse().`` | yes |
+| `src/shapes/read/header.py` | 14 | ``python shapes . `src.shapes.read.header`/Header#read().(data)`` | no: a parameter |
+| `src/shapes/read/header.py` | 18 | ``python shapes . `src.shapes.read.header`/Header#width().(self)`` | no: a parameter |
+| `src/shapes/read/header.py` | 18 | ``python shapes . `src.shapes.read.header`/Header#size.`` | no: an attribute |
+| `src/shapes/read/header.py` | 20 | ``python shapes . `src.shapes.read.header`/Header#width().`` | yes |
+| `src/shapes/read/header.py` | 21 | ``python shapes . `src.shapes.read.header`/Header#width().`` | no: the setter's `def` |
+| `src/shapes/read/header.py` | 22 | ``python shapes . `src.shapes.read.header`/Header#width().(self)`` | no: a parameter |
+| `src/shapes/read/header.py` | 22 | ``python shapes . `src.shapes.read.header`/Header#size.`` | no: an attribute |
+| `src/shapes/read/header.py` | 22 | ``python shapes . `src.shapes.read.header`/Header#width().(value)`` | no: a parameter |
+| `src/shapes/read/header.py` | 33 | ``python shapes . `src.shapes.read.header`/parse().helper().`` | yes |
+| `src/shapes/read/header.py` | 33 | ``python shapes . `src.shapes.read.header`/parse().(data)`` | no: a parameter |
+| `src/shapes/read/header.py` | 38 | ``python shapes . `src.shapes.read.header`/cached().(key)`` | no: a parameter |
+| `top.py` | 24 | `python shapes . top/outer().Local#` | yes |

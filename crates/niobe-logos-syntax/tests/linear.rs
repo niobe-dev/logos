@@ -58,7 +58,11 @@ fn read_python_file(source: &str) {
     let items = Python
         .read(source, &place, Reading::Whole)
         .expect("a timed source reads");
-    std::hint::black_box(items);
+    let resolution = Python.resolve(&[ReadFile {
+        path: &path,
+        items: &items,
+    }]);
+    std::hint::black_box((items, resolution));
 }
 
 fn assert_linear(shape: &str, write: impl Fn(usize) -> String) {
@@ -339,6 +343,89 @@ fn many_public_python_assignments_read_in_linear_time() {
     assert_linear_python("python assignments", |count| {
         (0..count)
             .map(|at| format!("NAME{at}: int = {at}\n"))
+            .collect()
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn many_python_imports_and_calls_through_them_read_in_linear_time() {
+    assert_linear_python("python imports and calls", |count| {
+        let imports: String = (0..count)
+            .map(|at| format!("from pkg{at}.inner import f{at}\nimport mod{at}.deep\n"))
+            .collect();
+        let calls: String = (0..count)
+            .map(|at| format!("    f{at}()\n    mod{at}.deep.g{at}()\n"))
+            .collect();
+        format!("{imports}def caller():\n{calls}")
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn one_python_name_imported_from_its_own_module_many_times_reads_in_linear_time() {
+    assert_linear_python("python re-exports", |count| {
+        let imports = "from m import x\nfrom m import x as y\n".repeat(count);
+        let calls = "    x()\n    y.z()\n".repeat(count);
+        format!("{imports}def caller():\n{calls}")
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn python_functions_nested_deep_each_calling_read_in_linear_time() {
+    assert_linear_python("python nested calls", |count| {
+        let depth = count.min(400);
+        let nest: String = (0..depth)
+            .map(|at| {
+                let pad = " ".repeat(at);
+                format!("{pad}def n{at}(p{at}):\n{pad} called(p{at})\n")
+            })
+            .collect();
+        let leaf = format!("{}pass\n", " ".repeat(depth));
+        let tops: String = (0..count / depth)
+            .map(|at| format!("def top{at}():\n{}", indented(&format!("{nest}{leaf}"))))
+            .collect();
+        format!("def called(x):\n    pass\n{tops}")
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn one_long_python_attribute_chain_reads_in_linear_time() {
+    assert_linear_python("python attribute chain", |count| {
+        let names = ".a".repeat(count);
+        format!("import m\ndef caller():\n    m{names}()\n    m(){names}()\n")
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn many_python_methods_calling_each_other_through_self_read_in_linear_time() {
+    assert_linear_python("python self calls", |count| {
+        let methods: String = (0..count)
+            .map(|at| {
+                format!(
+                    "    def m{at}(self):\n        self.m{}()\n        self.missing()\n",
+                    at.saturating_sub(1)
+                )
+            })
+            .collect();
+        format!("class Many:\n{methods}")
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn python_comprehensions_nested_deep_read_in_linear_time() {
+    assert_linear_python("python comprehensions", |count| {
+        let depth = count.min(90);
+        let open: String = (0..depth)
+            .map(|at| format!("[v{at} for v{at} in "))
+            .collect();
+        let close = "]".repeat(depth);
+        (0..count / depth)
+            .map(|at| format!("def f{at}():\n    return {open}source(){close}\n"))
             .collect()
     });
 }

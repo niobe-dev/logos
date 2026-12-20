@@ -32,7 +32,9 @@ use tree_sitter::{Node, Parser};
 use crate::grammar::{Grammar, RUST, Shape};
 use crate::language::{Indexer, Language, Reading};
 use crate::tokens::{feed, last_row, written};
-use crate::{FileItems, Item, LARGEST, PARSER, Place, Span, SyntaxError, place};
+use crate::{
+    FileItems, Item, LARGEST, PARSER, Place, ReadFile, Resolution, Span, SyntaxError, place,
+};
 
 /// The package manager a Rust symbol names.
 const MANAGER: &str = "cargo";
@@ -109,6 +111,10 @@ impl Language for Rust {
             },
             files: &[],
         })
+    }
+
+    fn resolve(&self, files: &[ReadFile<'_>]) -> Resolution {
+        crate::resolve::resolve(files)
     }
 }
 

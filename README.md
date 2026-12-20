@@ -23,8 +23,8 @@ meant for any coding agent.
 
 **Early.** This build indexes a repository's Rust and Python files (`logos index`, with
 `--precise` for the compiler's view through `rust-analyzer` for Rust and `scip-python` for
-Python; without it, Python's parts are read from their text and the links between them wait for
-`--precise`), says what the index covers (`logos status`) and the
+Python; without it, the links are read from the text by each language's own rules, best
+effort), says what the index covers (`logos status`) and the
 links between the parts under a path (`logos links`), and keeps decisions as records on the part
 they are about (`logos decide`, `logos decisions`, `logos init`; the format is in
 [`docs/records.md`](docs/records.md)). It reads from git what kind of work changed each part, and

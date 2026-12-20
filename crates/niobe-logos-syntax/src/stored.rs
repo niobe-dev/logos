@@ -409,6 +409,10 @@ const fn rule(rule: Rule) -> u8 {
         Rule::CratePath => 4,
         Rule::OtherCrate => 5,
         Rule::TypeAndMethod => 6,
+        Rule::ImportStatement => 7,
+        Rule::EnclosingScope => 8,
+        Rule::SelfAttribute => 9,
+        Rule::ReExport => 10,
     }
 }
 

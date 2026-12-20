@@ -111,9 +111,9 @@ there too. Private records are kept in the user's data directory (LOGOS_DATA_DIR
 else XDG_DATA_HOME, else ~/Library/Application Support on macOS and
 ~/.local/share elsewhere). Rust and Python files are read; `index --precise`
 runs rust-analyzer for Rust, which builds the code, and scip-python for Python,
-which reads it and runs none of it. A link from a Rust file changed since
-rust-analyzer last ran is read from the text alone, and says best effort; a
-Python file's links come from scip-python alone.
+which reads it and runs none of it. A link from a file changed since its
+compiler last ran, or never compiled, is read from the text alone, and says
+best effort.
 ";
 
 /// What a run was asked for, read off its arguments.
@@ -537,7 +537,7 @@ fn run_links(path: Option<&std::ffi::OsStr>) -> Result<String, Failure> {
     let loaded = graph::load(&place.index, &place.root)
         .map_err(failed)?
         .ok_or_else(|| failed("the repository is not indexed yet: `logos index` reads it"))?;
-    let graph = loaded.graph().map_err(failed)?;
+    let graph = loaded.graph(&place.languages).map_err(failed)?;
     let level = NodeId::Path(level);
     if graph.tree().get(&level).is_none() {
         return Err(failed(format!(

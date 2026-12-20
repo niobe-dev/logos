@@ -92,8 +92,36 @@ impl Resolution {
     }
 }
 
+impl Resolution {
+    /// Takes in what resolving another set of files came to.
+    pub(crate) fn extend(&mut self, other: Self) {
+        self.resolved.extend(other.resolved);
+        self.unresolved = self.unresolved.saturating_add(other.unresolved);
+        self.ambiguous = self.ambiguous.saturating_add(other.ambiguous);
+    }
+
+    /// A use resolved, written at `line` of the file at `path`.
+    pub(crate) fn push(&mut self, path: &RepoPath, line: usize, used: Use) {
+        self.resolved.push(Resolved {
+            path: path.clone(),
+            line,
+            used,
+        });
+    }
+
+    /// A use that reached no part.
+    pub(crate) fn missed(&mut self) {
+        self.unresolved = self.unresolved.saturating_add(1);
+    }
+
+    /// A use that reached more than one part.
+    pub(crate) fn many(&mut self) {
+        self.ambiguous = self.ambiguous.saturating_add(1);
+    }
+}
+
 /// Resolves every use in `files`, each to the one part of them its name
-/// reaches.
+/// reaches, by Rust's rules.
 #[must_use]
 pub fn resolve(files: &[ReadFile<'_>]) -> Resolution {
     let index = Index::of(files);

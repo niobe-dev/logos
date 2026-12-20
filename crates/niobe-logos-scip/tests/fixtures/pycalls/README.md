@@ -138,8 +138,9 @@ right and joins. That leaves 30 uses.
 ## Callers
 
 Each function the project defines and every function that calls it, read off the references
-above: a reference to a method or function inside another function's span is a call. The syntax
-tier reads no Python uses, so it finds no caller.
+above: a reference to a method or function inside another function's span is a call. Read from the
+text, the first and third are missed — `one.area()` and `square.area()` call a method on a value,
+whose class only a type says — and the other two are found.
 
 | Function | Called by, from the compiler |
 | --- | --- |
@@ -152,8 +153,9 @@ tier reads no Python uses, so it finds no caller.
 
 The 30 uses rolled up to the root's children: `report.py`, `stats.py` and the folder `geometry`.
 A use inside one child is no link at this level: the thirteen inside `geometry`, `report.py`'s on
-lines 13 (the parameter) and 17, and `stats.py`'s on line 9 naming the parameter. No Python use is
-read from the text, so no link names the module it passes through.
+lines 13 (the parameter) and 17, and `stats.py`'s on line 9 naming the parameter. Read from the
+text, `report.py -> geometry` has seven uses, `square.area()` on line 13 missed, and
+`stats.py -> geometry` all six.
 
 | From | To | Uses | The references |
 | --- | --- | --- | --- |
@@ -167,3 +169,38 @@ read from the text, so no link names the module it passes through.
 | `geometry/__init__.py` | `geometry/shape.py` | 3 | lines 6, 10 and 11 naming `area` |
 | `geometry/__init__.py` | `geometry/square.py` | 1 | line 7 |
 | `geometry/square.py` | `geometry/shape.py` | 2 | lines 4 and 7 |
+
+## Read from the text
+
+The uses the syntax tier reads, worked out by Python's rules (the syntax crate's `pyshapes` README
+says them): 22, of which 19 are the compiler's and three the relative imports' modules, which the
+compiler names by the words after the dot and leaves unjoined. `Square` in `report.py` is imported
+from `geometry`, which defines no `Square` but imports it under that name from `.square`, so the use
+is followed there. The eleven the compiler finds and the text does not are the seven parameters
+(`shapes`, `self` three times, `side`, `square`, `count`), `self.side` twice, and `one.area()` and
+`square.area()`, each a method called on a value.
+
+| File | Line | To | Rule |
+| --- | --- | --- | --- |
+| `geometry/__init__.py` | 6 | `geometry/shape.py` | import-statement |
+| `geometry/__init__.py` | 6 | ``python pycalls . `geometry.shape`/Shape#`` | import-statement |
+| `geometry/__init__.py` | 7 | `geometry/square.py` | import-statement |
+| `geometry/__init__.py` | 7 | ``python pycalls . `geometry.square`/Square#`` | import-statement |
+| `geometry/__init__.py` | 10 | ``python pycalls . `geometry.shape`/Shape#`` | imported-name |
+| `geometry/square.py` | 4 | `geometry/shape.py` | import-statement |
+| `geometry/square.py` | 4 | ``python pycalls . `geometry.shape`/Shape#`` | import-statement |
+| `geometry/square.py` | 7 | ``python pycalls . `geometry.shape`/Shape#`` | imported-name |
+| `report.py` | 4 | `geometry/shape.py` | import-statement |
+| `report.py` | 5 | `geometry/__init__.py` | import-statement |
+| `report.py` | 5 | ``python pycalls . `geometry.square`/Square#`` | re-export |
+| `report.py` | 8 | ``python pycalls . `geometry.square`/Square#`` | re-export |
+| `report.py` | 9 | ``python pycalls . `geometry.square`/Square#`` | re-export |
+| `report.py` | 12 | ``python pycalls . `geometry.square`/Square#`` | re-export |
+| `report.py` | 16 | ``python pycalls . `geometry.shape`/Shape#`` | imported-name |
+| `report.py` | 17 | `python pycalls . report/build().` | same-module |
+| `stats.py` | 4 | `geometry/__init__.py` | import-statement |
+| `stats.py` | 4 | `python pycalls . geometry/total().` | import-statement |
+| `stats.py` | 5 | `geometry/square.py` | import-statement |
+| `stats.py` | 5 | ``python pycalls . `geometry.square`/Square#`` | import-statement |
+| `stats.py` | 9 | `python pycalls . geometry/total().` | imported-name |
+| `stats.py` | 9 | ``python pycalls . `geometry.square`/Square#`` | imported-name |

@@ -155,7 +155,7 @@ fn read() -> Result<Read, Failure> {
     let loaded = graph::load(&here.index, &here.root)
         .map_err(failed)?
         .ok_or_else(|| failed("the repository is not indexed"))?;
-    let graph = loaded.graph().map_err(failed)?;
+    let graph = loaded.graph(&here.languages).map_err(failed)?;
     Ok(Read {
         here,
         loaded,

@@ -27,7 +27,7 @@ use niobe_logos_core::symbol::Descriptor;
 use niobe_logos_core::{NonEmpty, RepoPath, Sha256, Symbol};
 use niobe_logos_index::{Index, IndexError, Precise, Snapshot};
 use niobe_logos_scip::{Document, Occurrence, Role};
-use niobe_logos_syntax::{Candidate, FileItems, ReadFile, Root, resolve};
+use niobe_logos_syntax::{Candidate, FileItems, Languages, ReadFile, Root};
 
 /// What the index holds of a repository, read back to build its graph from.
 #[derive(Debug, Clone)]
@@ -80,8 +80,9 @@ impl Loaded {
         self.undecodable
     }
 
-    /// The graph of what was read.
-    pub fn graph(&self) -> Result<Graph, GraphError> {
+    /// The graph of what was read, the syntax tier's uses resolved by the
+    /// language of `languages` that claims each file.
+    pub fn graph(&self, languages: &Languages) -> Result<Graph, GraphError> {
         let files: Vec<File<'_>> = self
             .items
             .iter()
@@ -104,7 +105,7 @@ impl Loaded {
                 )
             })
             .collect();
-        build(&files, &compiled)
+        build(&files, &compiled, languages)
     }
 }
 
@@ -262,10 +263,13 @@ impl fmt::Display for GraphError {
 impl std::error::Error for GraphError {}
 
 /// The graph of `files`, each file's uses the compiler's where `compiled`
-/// holds what it read of the file with the content the file has now.
+/// holds what it read of the file with the content the file has now, and
+/// otherwise the syntax tier's, resolved by the language of `languages`
+/// that claims the file.
 pub fn build(
     files: &[File<'_>],
     compiled: &HashMap<RepoPath, Compiled<'_>>,
+    languages: &Languages,
 ) -> Result<Graph, GraphError> {
     let mut counts = Counts::default();
     let (nodes, parts) = nodes(files, &mut counts)?;
@@ -293,7 +297,7 @@ pub fn build(
                 items: file.items,
             })
             .collect();
-        let resolution = resolve(&read);
+        let resolution = languages.resolve(&read);
         uses.extend(
             resolution
                 .resolved()
@@ -575,17 +579,14 @@ fn written_path<'a>(file: &File<'a>, occurrence: &Occurrence, name: &str) -> Opt
         })
 }
 
-/// Imports, where the file says a line it is written on imports and
-/// names no path there, as a Python import statement's lines do.
+/// Imports, where the syntax tier read an import on the line, though no
+/// path it wrote there names the part: a Python module the compiler names
+/// by its `__init__:`.
 fn imported_on(file: &File<'_>, line: usize) -> Option<LinkKind> {
     file.items
         .references()
         .iter()
-        .any(|reference| {
-            reference.line() == line
-                && reference.kind() == LinkKind::Imports
-                && reference.candidates().is_empty()
-        })
+        .any(|reference| reference.line() == line && reference.kind() == LinkKind::Imports)
         .then_some(LinkKind::Imports)
 }
 

@@ -17,8 +17,10 @@ use std::fs;
 use std::path::Path;
 
 use niobe_logos_core::sha256::Hasher;
-use niobe_logos_core::{LinkKind, NodeKind, RepoPath, Symbol};
-use niobe_logos_syntax::{FileItems, Item, Language, PYTHON_PARSER, Python, Reading, module_name};
+use niobe_logos_core::{Known, NodeId, NodeKind, RepoPath, Symbol};
+use niobe_logos_syntax::{
+    FileItems, Item, Language, Languages, PYTHON_PARSER, Python, ReadFile, Reading, module_name,
+};
 
 const FIXTURE: &str = "tests/fixtures/pyshapes";
 
@@ -147,8 +149,8 @@ fn each_line_range_maps_to_the_node_written_by_hand() {
 /// The SHA-256 of the fixture's files stored one after another, in the
 /// order the README lists them, under the parser version that stores them so.
 const STORED: (&str, &str) = (
-    "python/2",
-    "sha256:65601720ae6bd94ad84198c2a30225b6b7b9282564399dbcce966372be320683",
+    "python/3",
+    "sha256:47b888c7d5722c528dc3a6028c977ed5f82d9105de47ae9b4a1deddf242233d8",
 );
 
 #[test]
@@ -428,7 +430,27 @@ fn assert_well_formed(source: &str, items: &FileItems, origin: &str) {
             );
         }
     }
-    assert!(items.references().is_empty(), "{origin}: no uses are read");
+    let lines = source.lines().count().max(1);
+    for reference in items.references() {
+        assert!(
+            (1..=lines).contains(&reference.line()),
+            "{origin}: a use on line {} of {lines}",
+            reference.line()
+        );
+        assert!(
+            !reference.candidates().is_empty(),
+            "{origin}: a use is kept only with a path it may name"
+        );
+        if let Some(from) = reference.from() {
+            let held = items.items().iter().find(|item| item.symbol() == from);
+            let held = held.unwrap_or_else(|| panic!("{origin}: {from} is read"));
+            assert!(
+                held.span().holds(reference.line(), reference.line()),
+                "{origin}: {from} holds line {}",
+                reference.line()
+            );
+        }
+    }
 }
 
 #[test]
@@ -543,31 +565,261 @@ fn hundreds_of_random_respacings_hash_as_the_source_did() {
     }
 }
 
-#[test]
-fn every_line_of_an_import_statement_is_kept_as_an_import_naming_no_path() {
-    let items = read(
-        "from __future__ import annotations\nimport os\nfrom .shape import (\n    Shape,\n    area,\n)\n\n\ndef total(shapes):\n    import math\n    return math.fsum(area(shape) for shape in shapes)\n",
-    );
-    let lines: Vec<(usize, Option<String>)> = items
-        .references()
+/// Each use `files` resolve to, as the README's table of them writes it:
+/// its file, its line, where it is, what it reaches and the rule.
+fn uses_of(files: &[(RepoPath, FileItems)]) -> (Vec<Vec<String>>, usize) {
+    let read: Vec<ReadFile<'_>> = files
         .iter()
-        .map(|reference| {
-            assert_eq!(reference.kind(), LinkKind::Imports);
-            assert!(reference.candidates().is_empty());
-            (reference.line(), reference.from().map(ToString::to_string))
+        .map(|(path, items)| ReadFile { path, items })
+        .collect();
+    let resolution = Languages::built_in().resolve(&read);
+    let node = |id: &NodeId| match id {
+        NodeId::Path(_) => "file".to_owned(),
+        NodeId::Symbol(symbol) => symbol.to_string(),
+    };
+    let mut rows: Vec<Vec<String>> = resolution
+        .resolved()
+        .iter()
+        .map(|one| {
+            let used = one.used();
+            let to = match &used.to {
+                NodeId::Path(path) => path.as_str().to_owned(),
+                NodeId::Symbol(symbol) => symbol.to_string(),
+            };
+            let rule = match &used.known {
+                Known::BestEffort(label) => label.as_str().to_owned(),
+                Known::Exact => "exact".to_owned(),
+            };
+            vec![
+                one.path().as_str().to_owned(),
+                one.line().to_string(),
+                node(&used.from),
+                to,
+                rule,
+            ]
         })
         .collect();
-    let total = Some("python shapes . probe/total().".to_owned());
+    rows.sort();
+    (rows, resolution.unresolved())
+}
+
+fn fixture_files() -> Vec<(RepoPath, FileItems)> {
+    readme::table(FIXTURE, "Files")
+        .into_iter()
+        .map(|row| (path(&row[0]), read_fixture(&row[0])))
+        .collect()
+}
+
+#[test]
+fn every_use_read_from_the_text_is_the_one_the_readme_works_out() {
+    let (rows, _) = uses_of(&fixture_files());
+    let mut expected = readme::table(FIXTURE, "Uses read from the text");
+    expected.sort();
+    assert_eq!(rows, expected);
+}
+
+#[test]
+fn every_use_read_from_the_text_is_one_the_compiler_finds_and_those_it_misses_are_counted() {
+    let (rows, _) = uses_of(&fixture_files());
+    let compiler = readme::table(FIXTURE, "The compiler's uses");
+    let said = |verdict: &str| {
+        compiler
+            .iter()
+            .filter(|row| row[3].starts_with(verdict))
+            .count()
+    };
+    assert_eq!(said("yes"), 5);
+    assert_eq!(said("no:"), 11);
+    assert_eq!(said("not joined"), 2);
+    for row in &rows {
+        let agreed = compiler.iter().any(|named| {
+            named[0] == row[0] && named[1] == row[1] && named[2] == row[3] && named[3] == "yes"
+        });
+        let unjoined = compiler.iter().any(|named| {
+            named[0] == row[0] && named[1] == row[1] && named[3] == "not joined by the compiler"
+        }) && !row[3].starts_with("python ");
+        assert!(agreed || unjoined, "{row:?} is no use the compiler finds");
+    }
+    assert_eq!(rows.len(), said("yes") + said("not joined"));
+}
+
+/// The uses read from small sources, each file by its path.
+fn uses_in(sources: &[(&str, &str)]) -> Vec<Vec<String>> {
+    let files: Vec<(RepoPath, FileItems)> = sources
+        .iter()
+        .map(|(file, source)| (path(file), read_as(source, file)))
+        .collect();
+    uses_of(&files).0
+}
+
+fn row(cells: [&str; 5]) -> Vec<String> {
+    cells.iter().map(|cell| (*cell).to_owned()).collect()
+}
+
+#[test]
+fn a_name_is_looked_up_in_its_function_then_those_around_it_then_the_module_never_a_class_body() {
+    let uses = uses_in(&[(
+        "m.py",
+        "def area():\n    return 1\n\n\nclass Shape:\n    def area(self):\n        return area()\n\n    size = area()\n\n\ndef outer():\n    def area():\n        return 2\n\n    def inner():\n        return area()\n\n    return inner\n",
+    )]);
     assert_eq!(
-        lines,
+        uses,
         vec![
-            (1, None),
-            (2, None),
-            (3, None),
-            (4, None),
-            (5, None),
-            (6, None),
-            (10, total),
+            row([
+                "m.py",
+                "17",
+                "python shapes . m/outer().inner().",
+                "python shapes . m/outer().area().",
+                "enclosing-scope"
+            ]),
+            row([
+                "m.py",
+                "19",
+                "python shapes . m/outer().",
+                "python shapes . m/outer().inner().",
+                "enclosing-scope"
+            ]),
+            row([
+                "m.py",
+                "7",
+                "python shapes . m/Shape#area().",
+                "python shapes . m/area().",
+                "same-module"
+            ]),
+            row([
+                "m.py",
+                "9",
+                "python shapes . m/Shape#",
+                "python shapes . m/Shape#area().",
+                "enclosing-scope"
+            ]),
         ]
     );
+}
+
+#[test]
+fn a_parameter_or_a_variable_hides_a_module_name_and_is_no_use() {
+    let uses = uses_in(&[(
+        "m.py",
+        "def area():\n    return 1\n\n\ndef first(area):\n    return area()\n\n\ndef second():\n    area = 3\n    return area\n\n\ndef third():\n    global area\n    area = 4\n    return area()\n\n\ndef fourth():\n    return [area for area in range(2)]\n",
+    )]);
+    assert_eq!(
+        uses,
+        vec![row([
+            "m.py",
+            "17",
+            "python shapes . m/third().",
+            "python shapes . m/area().",
+            "same-module"
+        ])]
+    );
+}
+
+#[test]
+fn self_names_the_methods_class_and_an_inherited_name_reaches_nothing() {
+    let uses = uses_in(&[(
+        "m.py",
+        "class Shape:\n    def area(self):\n        return self.sides() * self.width\n\n    def sides(this):\n        return this.area()\n\n    @staticmethod\n    def make(self):\n        return self.area()\n",
+    )]);
+    assert_eq!(
+        uses,
+        vec![
+            row([
+                "m.py",
+                "3",
+                "python shapes . m/Shape#area().",
+                "python shapes . m/Shape#sides().",
+                "self-attribute"
+            ]),
+            row([
+                "m.py",
+                "6",
+                "python shapes . m/Shape#sides().",
+                "python shapes . m/Shape#area().",
+                "self-attribute"
+            ]),
+        ]
+    );
+}
+
+#[test]
+fn imports_absolute_relative_aliased_and_starred_reach_what_they_name() {
+    let uses = uses_in(&[
+        ("pkg/__init__.py", "from .shape import Shape\n"),
+        (
+            "pkg/shape.py",
+            "class Shape:\n    pass\n\n\ndef make():\n    pass\n",
+        ),
+        (
+            "app.py",
+            "import pkg.shape\nimport pkg.shape as s\nfrom pkg import Shape as S\nfrom pkg.shape import *\n\n\ndef run():\n    pkg.shape.make()\n    s.Shape()\n    S()\n    make()\n",
+        ),
+    ]);
+    let rows: Vec<(String, String, String)> = uses
+        .into_iter()
+        .map(|cells| {
+            (
+                format!("{}:{}", cells[0], cells[1]),
+                cells[3].clone(),
+                cells[4].clone(),
+            )
+        })
+        .collect();
+    let shape = "python shapes . `pkg.shape`/Shape#".to_owned();
+    let make = "python shapes . `pkg.shape`/make().".to_owned();
+    let expected = |at: &str, to: &str, rule: &str| (at.to_owned(), to.to_owned(), rule.to_owned());
+    assert_eq!(
+        rows,
+        vec![
+            expected("app.py:1", "pkg/shape.py", "import-statement"),
+            expected("app.py:10", &shape, "re-export"),
+            expected("app.py:11", &make, "imported-name"),
+            expected("app.py:2", "pkg/shape.py", "import-statement"),
+            expected("app.py:3", "pkg/__init__.py", "import-statement"),
+            expected("app.py:3", &shape, "re-export"),
+            expected("app.py:4", "pkg/shape.py", "import-statement"),
+            expected("app.py:8", &make, "imported-name"),
+            expected("app.py:9", &shape, "imported-name"),
+            expected("pkg/__init__.py:1", "pkg/shape.py", "import-statement"),
+            expected("pkg/__init__.py:1", &shape, "import-statement"),
+        ]
+    );
+}
+
+#[test]
+fn a_module_under_a_folder_that_is_no_package_is_found_by_the_name_it_is_imported_by() {
+    let uses = uses_in(&[
+        ("src/pkg/__init__.py", ""),
+        ("src/pkg/shape.py", "def area():\n    pass\n"),
+        (
+            "tests/test_shape.py",
+            "from pkg.shape import area\n\n\ndef test():\n    area()\n",
+        ),
+    ]);
+    let reached: Vec<(&str, &str)> = uses
+        .iter()
+        .map(|cells| (cells[1].as_str(), cells[3].as_str()))
+        .collect();
+    assert_eq!(
+        reached,
+        [
+            ("1", "python shapes . `src.pkg.shape`/area()."),
+            ("1", "src/pkg/shape.py"),
+            ("5", "python shapes . `src.pkg.shape`/area()."),
+        ]
+    );
+}
+
+#[test]
+fn a_reading_for_parts_alone_reads_no_uses() {
+    let place = Python.place(&path("m.py"), "shapes");
+    let items = Python
+        .read(
+            "def a():\n    return b()\n\n\ndef b():\n    pass\n",
+            &place,
+            Reading::Parts,
+        )
+        .expect("a small source reads");
+    assert!(items.references().is_empty());
+    assert_eq!(items.items().len(), 2);
 }

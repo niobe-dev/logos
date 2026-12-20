@@ -14,7 +14,7 @@ use std::path::Path;
 
 use niobe_logos_core::RepoPath;
 
-use crate::{FileItems, Place, SyntaxError};
+use crate::{FileItems, Place, ReadFile, Resolution, SyntaxError};
 
 /// How much of a file is read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -88,6 +88,14 @@ pub trait Language: Send + Sync {
     fn indexer(&self) -> Option<Indexer> {
         None
     }
+
+    /// The parts the uses of `files`, each read in this language, reach
+    /// among them, by the language's own rules; none where it reads no
+    /// uses.
+    fn resolve(&self, files: &[ReadFile<'_>]) -> Resolution {
+        let _ = files;
+        Resolution::default()
+    }
 }
 
 /// The languages a repository is read with, each file by the first that
@@ -136,6 +144,30 @@ impl Languages {
     /// Each language, in the order files are offered to them.
     pub fn iter(&self) -> impl Iterator<Item = &dyn Language> {
         self.all.iter().map(AsRef::as_ref)
+    }
+
+    /// The uses of `files` resolved, each file's by the language that
+    /// claims it among the files that language claims, so no language's
+    /// rules apply to another's file; a file none claims is left out.
+    #[must_use]
+    pub fn resolve(&self, files: &[ReadFile<'_>]) -> Resolution {
+        let mut resolution = Resolution::default();
+        for (at, language) in self.all.iter().enumerate() {
+            let own: Vec<ReadFile<'_>> = files
+                .iter()
+                .filter(|file| {
+                    self.all
+                        .iter()
+                        .position(|claiming| claiming.claims(file.path))
+                        == Some(at)
+                })
+                .copied()
+                .collect();
+            if !own.is_empty() {
+                resolution.extend(language.resolve(&own));
+            }
+        }
+        resolution
     }
 }
 
