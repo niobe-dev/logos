@@ -252,3 +252,30 @@ fn links_under_a_path_the_index_does_not_hold_are_refused() {
     }
     assert!(logos(&scratch, &bin, &["links", "src/"]).status.success());
 }
+
+#[test]
+fn a_repository_of_no_language_with_an_indexer_is_not_sent_to_run_one() {
+    let scratch = Scratch::new();
+    scratch.write(
+        "app/shapes.py",
+        b"def area(side):\n    return side * side\n",
+    );
+    scratch.git(&["init", "-q"]);
+    scratch.commit_all();
+    let bin = stand_in(&scratch, &copy_index());
+
+    let output = logos(&scratch, &bin, &["index"]);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let links = text(&logos(&scratch, &bin, &["links"]).stdout);
+    assert!(links.contains("compiler  none: no language"), "{links}");
+
+    let output = logos(&scratch, &bin, &["index", "--precise"]);
+    assert!(!output.status.success());
+    assert!(
+        text(&output.stderr)
+            .contains("no language of the files indexed has a compiler-grade indexer"),
+        "{}",
+        text(&output.stderr)
+    );
+    assert_eq!(marks(&scratch), Vec::<String>::new());
+}

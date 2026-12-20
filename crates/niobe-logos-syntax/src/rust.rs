@@ -31,7 +31,7 @@ use tree_sitter::{Node, Parser};
 
 use crate::grammar::{Grammar, RUST, Shape};
 use crate::language::{Indexer, Language, Reading};
-use crate::tokens::{feed, written};
+use crate::tokens::{feed, last_row, written};
 use crate::{FileItems, Item, LARGEST, PARSER, Place, Span, SyntaxError, place};
 
 /// The package manager a Rust symbol names.
@@ -602,16 +602,5 @@ impl Reader<'_> {
         } else {
             Vec::new()
         }
-    }
-}
-
-/// The last row a node's text is on: a node that ends at the start of a
-/// line, as a line comment holding its newline does, ends on the row before.
-fn last_row(node: Node<'_>) -> usize {
-    let end = node.end_position();
-    if end.column == 0 && end.row > node.start_position().row {
-        end.row - 1
-    } else {
-        end.row
     }
 }

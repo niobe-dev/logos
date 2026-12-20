@@ -108,8 +108,10 @@ XDG_CACHE_HOME, else ~/Library/Caches on macOS and ~/.cache elsewhere), never in
 the repository; removing it loses nothing, and rust-analyzer's build is kept
 there too. Private records are kept in the user's data directory (LOGOS_DATA_DIR,
 else XDG_DATA_HOME, else ~/Library/Application Support on macOS and
-~/.local/share elsewhere). Only Rust files are read so far. A link from a file changed since
-rust-analyzer last ran is read from the text alone, and says best effort.
+~/.local/share elsewhere). Rust and Python files are read; rust-analyzer is
+the compiler tier for Rust, and Python's parts are read from their text alone.
+A link from a file changed since rust-analyzer last ran is read from the text
+alone, and says best effort.
 ";
 
 /// What a run was asked for, read off its arguments.
@@ -356,14 +358,19 @@ fn index_syntax(place: &mut Place, started: Instant) -> Result<String, Failure> 
     ))
 }
 
-/// The files each language claimed, in words: `12 Rust files`, every
-/// language Logos reads named, so a repository of none says `0 Rust files`.
+/// The files each language claimed, in words: `12 Rust files, 3 Python
+/// files`, a language that claimed none left out, and `0 files` where none
+/// claimed any.
 fn claimed<'a>(counts: impl IntoIterator<Item = (&'a str, usize)>) -> String {
-    counts
+    let named: Vec<String> = counts
         .into_iter()
+        .filter(|&(_, count)| count > 0)
         .map(|(name, count)| format!("{count} {name} files"))
-        .collect::<Vec<_>>()
-        .join(", ")
+        .collect();
+    if named.is_empty() {
+        return "0 files".to_owned();
+    }
+    named.join(", ")
 }
 
 /// The newest commits read into the index where it does not keep them
@@ -519,11 +526,19 @@ fn run_links(path: Option<&std::ffi::OsStr>) -> Result<String, Failure> {
         .tree()
         .links_at(&level, graph.uses())
         .map_err(failed)?;
-    Ok(shown_links(&loaded, &graph, &level, &links))
+    let compiler = indexed_language(&place.languages, loaded.snapshot()).is_some();
+    Ok(shown_links(&loaded, &graph, &level, &links, compiler))
 }
 
-/// The links under `level`, in words.
-fn shown_links(loaded: &Loaded, graph: &Graph, level: &NodeId, links: &[Link]) -> String {
+/// The links under `level`, in words; `compiler` whether a language of the
+/// files indexed has an indexer `index --precise` would run.
+fn shown_links(
+    loaded: &Loaded,
+    graph: &Graph,
+    level: &NodeId,
+    links: &[Link],
+    compiler: bool,
+) -> String {
     let counts = graph.counts();
     let shown_level = match level {
         NodeId::Path(path) if path.is_root() => "the repository's root".to_owned(),
@@ -538,8 +553,11 @@ fn shown_links(loaded: &Loaded, graph: &Graph, level: &NodeId, links: &[Link]) -
             precise::commit(head),
             counts.compiled
         )),
-        None => out.push_str(
+        None if compiler => out.push_str(
             "  compiler  never run: `logos index --precise` runs it, and until then every link is best effort\n",
+        ),
+        None => out.push_str(
+            "  compiler  none: no language of the files indexed has one Logos runs, so every link is best effort\n",
         ),
     }
     out.push_str(&format!(
@@ -672,11 +690,21 @@ fn ago(nanos: i64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Request, request};
+    use super::{Request, claimed, request};
     use std::ffi::OsString;
 
     fn asked(args: &[&str]) -> Request {
         request(args.iter().map(OsString::from))
+    }
+
+    #[test]
+    fn the_files_claimed_name_only_the_languages_that_claimed_some() {
+        assert_eq!(claimed([("Rust", 5), ("Python", 0)]), "5 Rust files");
+        assert_eq!(
+            claimed([("Rust", 5), ("Python", 2)]),
+            "5 Rust files, 2 Python files"
+        );
+        assert_eq!(claimed([("Rust", 0), ("Python", 0)]), "0 files");
     }
 
     #[test]

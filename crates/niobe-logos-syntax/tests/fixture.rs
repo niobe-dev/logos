@@ -9,6 +9,8 @@
     reason = "test helpers: a failed expectation is the test failing"
 )]
 
+mod readme;
+
 use std::fs;
 use std::path::Path;
 
@@ -18,63 +20,8 @@ use niobe_logos_syntax::{FileItems, ReadFile, read_rust, resolve};
 
 const FIXTURE: &str = "tests/fixtures/shapes";
 
-/// The rows of the table under the heading `heading` in the README, each a
-/// row's cells with the backticks around them taken off.
-fn table(heading: &str) -> Vec<Vec<String>> {
-    let readme = fs::read_to_string(Path::new(FIXTURE).join("README.md"))
-        .expect("the fixture's README is checked in");
-    let section = readme
-        .split("\n## ")
-        .find(|section| section.starts_with(heading))
-        .unwrap_or_else(|| panic!("the README has a section `{heading}`"));
-    section
-        .lines()
-        .filter(|line| line.starts_with("| ") && !line.starts_with("| ---"))
-        .skip(1)
-        .map(|line| {
-            line.trim_matches('|')
-                .split(" | ")
-                .map(|cell| unquote(cell.trim()))
-                .collect()
-        })
-        .collect()
-}
-
-fn unquote(cell: &str) -> String {
-    let cell = cell
-        .strip_prefix("`` ")
-        .and_then(|inner| inner.strip_suffix(" ``"))
-        .or_else(|| {
-            cell.strip_prefix("``")
-                .and_then(|inner| inner.strip_suffix("``"))
-        })
-        .or_else(|| {
-            cell.strip_prefix('`')
-                .and_then(|inner| inner.strip_suffix('`'))
-        })
-        .unwrap_or(cell);
-    cell.to_owned()
-}
-
-fn lines(cell: &str) -> (usize, usize) {
-    let (first, last) = cell.split_once('-').expect("a range written first-last");
-    (
-        first.parse().expect("a line number"),
-        last.parse().expect("a line number"),
-    )
-}
-
-fn kind(cell: &str) -> NodeKind {
-    match cell {
-        "namespace" => NodeKind::Namespace,
-        "type" => NodeKind::Type,
-        "function" => NodeKind::Function,
-        other => panic!("no kind is written `{other}`"),
-    }
-}
-
 fn read(file: &str) -> FileItems {
-    let modules = table("Files");
+    let modules = readme::table(FIXTURE, "Files");
     let row = modules
         .iter()
         .find(|row| row[0] == file)
@@ -97,11 +44,16 @@ type Row = (Symbol, NodeKind, Option<Symbol>, (usize, usize));
 
 fn the_nodes_are_those_written_by_hand(file: &str) {
     let read = read(file);
-    let expected: Vec<Row> = table(&format!("Nodes of `{file}`"))
+    let expected: Vec<Row> = readme::table(FIXTURE, &format!("Nodes of `{file}`"))
         .iter()
         .map(|row| {
             let parent = (row[2] != "file").then(|| symbol(&row[2]));
-            (symbol(&row[0]), kind(&row[1]), parent, lines(&row[3]))
+            (
+                symbol(&row[0]),
+                readme::kind(&row[1]),
+                parent,
+                readme::lines(&row[3]),
+            )
         })
         .collect();
     let found: Vec<Row> = read
@@ -123,8 +75,8 @@ fn the_nodes_are_those_written_by_hand(file: &str) {
 
 fn each_range_maps_to_the_node_written_by_hand(file: &str) {
     let read = read(file);
-    for row in table(&format!("Lines of `{file}`")) {
-        let (first, last) = lines(&row[0]);
+    for row in readme::table(FIXTURE, &format!("Lines of `{file}`")) {
+        let (first, last) = readme::lines(&row[0]);
         let found = read
             .narrowest(first, last)
             .map(|item| item.symbol().to_string());
@@ -189,7 +141,7 @@ fn kind_cell(kind: LinkKind) -> &'static str {
 
 #[test]
 fn the_uses_resolved_across_the_crate_are_those_written_by_hand() {
-    let files: Vec<(RepoPath, FileItems)> = table("Files")
+    let files: Vec<(RepoPath, FileItems)> = readme::table(FIXTURE, "Files")
         .iter()
         .map(|row| {
             let path = RepoPath::new(&row[0]).expect("the README names a path");
@@ -221,7 +173,7 @@ fn the_uses_resolved_across_the_crate_are_those_written_by_hand() {
             )
         })
         .collect();
-    let mut expected: Vec<UseRow> = table("Uses")
+    let mut expected: Vec<UseRow> = readme::table(FIXTURE, "Uses")
         .into_iter()
         .map(|row| {
             let line = row[1].parse().expect("a line number");

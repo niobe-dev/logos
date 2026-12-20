@@ -264,3 +264,46 @@ fn the_history_of_a_part_of_the_language_is_read_commit_by_commit() {
         "a set without the toy language keeps its file as a file, as any file no language claims"
     );
 }
+
+#[test]
+fn a_python_file_is_read_by_the_built_in_set_and_its_parts_are_in_the_tree() {
+    let scratch = Scratch::new();
+    scratch.git(&["init", "-q"]);
+    scratch.write("src/lib.rs", b"pub fn rusty() -> u32 {\n    1\n}\n");
+    scratch.write(
+        "app/shapes.py",
+        b"class Square:\n    def area(self):\n        return 4\n\n\ndef make():\n    return Square()\n",
+    );
+    commit(&scratch, "Shapes");
+    let root = scratch.repo();
+    let mut index = Index::open(&scratch.cache("cache")).expect("the index opens");
+
+    let report = indexing::index(
+        &root,
+        &listed(&root),
+        &mut index,
+        now(),
+        &Languages::built_in(),
+    )
+    .expect("the repository indexes");
+
+    assert_eq!(
+        report.by_language,
+        [("Rust".to_owned(), 1), ("Python".to_owned(), 1)]
+    );
+    let loaded = graph::load(&index, &root)
+        .expect("the index reads")
+        .expect("the repository is indexed");
+    let tree = loaded.graph().expect("the graph builds");
+    let tree = tree.tree();
+    let package = history::root_package(&root).to_owned();
+    let area = Symbol::parse(&format!("python {package} . `app.shapes`/Square#area()."))
+        .expect("a Python symbol");
+    let area = tree
+        .get(&NodeId::from(area))
+        .expect("the method is in the tree");
+    assert_eq!(area.kind(), NodeKind::Function);
+    let file = NodeId::Path(RepoPath::new("app/shapes.py").expect("a path"));
+    let parts: Vec<&str> = tree.children(&file).map(|node| node.name()).collect();
+    assert_eq!(parts, ["Square", "make"]);
+}

@@ -84,7 +84,7 @@ impl Languages {
     #[must_use]
     pub fn built_in() -> Self {
         Self {
-            all: vec![Box::new(crate::rust::Rust)],
+            all: vec![Box::new(crate::rust::Rust), Box::new(crate::python::Python)],
         }
     }
 
@@ -156,14 +156,15 @@ mod tests {
     }
 
     #[test]
-    fn the_built_in_set_reads_rust_files_and_no_others() {
+    fn the_built_in_set_reads_rust_and_python_files_and_no_others() {
         let languages = Languages::built_in();
-        assert_eq!(
-            languages.of(&path("src/lib.rs")).map(Language::parser),
-            Some(crate::PARSER)
-        );
-        assert!(languages.of(&path("src/lib.rs.orig")).is_none());
-        assert!(languages.of(&path("README.md")).is_none());
+        let parser = |written: &str| languages.of(&path(written)).map(Language::parser);
+        assert_eq!(parser("src/lib.rs"), Some(crate::PARSER));
+        assert_eq!(parser("src/shapes/read.py"), Some(crate::PYTHON_PARSER));
+        assert_eq!(parser("typings/shapes.pyi"), Some(crate::PYTHON_PARSER));
+        assert_eq!(parser("src/lib.rs.orig"), None);
+        assert_eq!(parser("setup.pyc"), None);
+        assert_eq!(parser("README.md"), None);
     }
 
     #[test]

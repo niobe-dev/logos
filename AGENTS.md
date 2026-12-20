@@ -144,8 +144,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   `language.rs` is the seam every language is read through: a `Language` names itself, claims a
   file by its path, names the parser its stores are kept under, places a file in a package and
   module, reads it whole or as its parts alone (`Reading`), and may name the compiler-grade
-  indexer `index --precise` runs (`Indexer`); `Languages` is the set a run reads in — Rust alone
-  built in, no two naming one parser, a file read in the first that claims it — and nothing
+  indexer `index --precise` runs (`Indexer`); `Languages` is the set a run reads in — Rust and
+  Python built in, no two naming one parser, a file read in the first that claims it — and nothing
   outside a language's own module names its extension, its reader or its indexer.
   `rust.rs` is `Rust`, that language, and reads it — `read_rust` with the uses of names a file makes, `read_rust_parts`
   without them, for a commit's versions of a file, where the uses are most of the time and memory
@@ -156,8 +156,20 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   crate; where rust-analyzer would shorten or lengthen the path otherwise, the names differ and
   the hashes find the part again. What is written inside a function body is no part, nor is a
   `mod` with no body, which is a file of its own; a name written twice in a file is read once
-  and listed, and an item nested past the deepest symbol is counted. `grammar.rs` is the node
-  kinds the reader acts on, per grammar. `tokens.rs` feeds a node's tokens to a hash, comments
+  and listed, and an item nested past the deepest symbol is counted. `python.rs` is `Python`, read
+  with tree-sitter's Python grammar and named as scip-python names a part when run at the root with
+  the root folder's name as the project's: the module one namespace, the file's path with dots and
+  an `__init__` naming its folder (`module_name`), a class a type and a function or method a
+  method under what holds it, a function or class in a function among them, one inside an `if`,
+  `try`, `with`, loop or `match` named where the statement is; a property's setter, which
+  scip-python reads as a use of its getter, is a duplicate of it, the first written kept;
+  assignments are no part, and a file's surface is its public classes, functions and methods and
+  its public assignments by name and annotation, a name opening `_` private but a dunder's;
+  its uses are not read, which is the compiler tier's. `grammar.rs` is the node
+  kinds the reader acts on, per grammar, and the kinds a hash marks where they start and end
+  (`marked`): Python's blocks and statements, since indentation is no token, so a statement
+  moved out of its block changes the hash, and none of Rust's. `tokens.rs` feeds a node's tokens
+  to a hash, a mark where a marked node starts and ends, comments
   and spacing left out and a comma before `}` or `]` too, since a formatter adds one and it
   changes nothing, but not before `)`, where `(x,)` is a tuple: the signature hash is the
   attributes — every one above the item, however far, since an attribute is its item's across a
@@ -196,6 +208,11 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   each layout. `tests/read.rs` holds the naming and hashing rules on small sources and
   `tests/uses.rs` the rules uses are joined by; `tests/fixture.rs` holds the fixture's uses to its
   README's table of them, worked out by hand and checked against rust-analyzer's index;
+  `tests/python.rs` holds the `tests/fixtures/pyshapes/` project to its README's tables, worked
+  out by hand and checked against scip-python's index, Python's hashing rules on small sources,
+  thousands of seeded random sources to reading into well-formed parts, and hundreds of seeded
+  respacings — blank lines, comments, spaces and lines broken in brackets — to hashing as the
+  source did; `tests/readme/` reads a fixture README's tables for it and `tests/fixture.rs`.
   `tests/trees.rs` reads thousands of seeded random sources and every Rust file of this
   repository, each placed by `place` and read back from its store as it was, a use in one crate
   reaching a part of another among them, and, ignored, the tree `LOGOS_READ_DIR` names,
@@ -448,7 +465,11 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   --precise` against a stand-in `rust-analyzer` that leaves a mark when started: none from any
   other command, whatever files in the repository say, one from `--precise`; where it ran and
   where it built; an index cut short and one too large said as a notice, the syntax tier still
-  answering; and a file edited while it ran left to the syntax tier.
+  answering; a file edited while it ran left to the syntax tier; and a repository of Python
+  alone, which no indexer reads, told so by `links` and refused by `--precise` with none started.
+  `tests/language.rs` hands the indexer a toy language beside Rust, read through the `Language`
+  interface alone — claimed, parsed, in the tree, decided on and read through its history — and
+  indexes a Python file with the built-in set, its parts in the tree.
   `tests/cli.rs` runs the binary; `tests/index.rs` indexes scratch repositories with the
   real `git` — built twice, from nothing and in a shuffled order answering the same, one file
   saved parsed alone, a file saved a moment before indexing read again, a file put back taken from
@@ -645,7 +666,9 @@ Where tests live:
   back over — many items, a trait of many default methods, modules nested deep, one long type,
   attributes piled above one item, one name written many times, deep brackets, many glob imports,
   many imports and imports naming each other, function bodies nested deep, one long path, many
-  types of one name — at one size and four times it, the fastest of eleven readings of each, the
+  types of one name, and in Python many functions, a class of many methods, definitions and
+  blocks nested deep, decorators piled above one function, one name written many times and
+  many assignments — at one size and four times it, the fastest of eleven readings of each, the
   tests taking turns on a lock, and holds the ratio under the 8 that a reader going back over
   what it read would pass. `niobe-logos-cli/tests/index_budget.rs` holds indexing to absolute
   budgets, the fastest of three cold runs and the median of eleven after a save; `cargo xtask ci`

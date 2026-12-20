@@ -6,8 +6,12 @@
 //! Each token is fed with a zero byte after it, so `a b` and `ab` hash
 //! apart while `a+b` and `a + b` hash alike. A separator directly before a
 //! closer the grammar says it changes nothing before is left out too, as a
-//! formatter adds one where it breaks a list over lines. The walk keeps its own stack:
-//! a file of thousands of nested brackets is read, not recursed into.
+//! formatter adds one where it breaks a list over lines. Where a grammar
+//! marks a node kind — Python's blocks and statements, whose bounds its
+//! indentation writes and no token does — a mark is fed where each such node
+//! starts and where it ends, so a statement moved out of a block hashes
+//! apart. The walk keeps its own stack: a file of thousands of nested
+//! brackets is read, not recursed into.
 
 use niobe_logos_core::sha256::Hasher;
 use tree_sitter::Node;
@@ -30,6 +34,10 @@ pub(crate) fn feed(
     'walk: loop {
         let at = cursor.node();
         let passed = grammar.is_comment(at.kind()) || skipped(skip, at);
+        let marked = !passed && grammar.is_marked(at.kind());
+        if marked {
+            held = take(hasher, grammar, held, OPENS);
+        }
         if !passed
             && at.child_count() == 0
             && let Some(token) = source
@@ -41,6 +49,9 @@ pub(crate) fn feed(
         if !passed && cursor.goto_first_child() {
             continue;
         }
+        if marked {
+            held = take(hasher, grammar, held, CLOSES);
+        }
         loop {
             if cursor.node().id() == root {
                 break 'walk;
@@ -51,12 +62,22 @@ pub(crate) fn feed(
             if !cursor.goto_parent() {
                 break 'walk;
             }
+            // Every child of the node climbed back to is read, and it was
+            // not passed over, or it would not have been entered.
+            if grammar.is_marked(cursor.node().kind()) {
+                held = take(hasher, grammar, held, CLOSES);
+            }
         }
     }
     if held {
         token_to(hasher, grammar.separator);
     }
 }
+
+/// The marks fed where a marked node starts and ends: no token of source
+/// text is a lone control character.
+const OPENS: &[u8] = b"\x01(";
+const CLOSES: &[u8] = b"\x01)";
 
 /// Whether `node` is one of `skip`, which are in written order and none
 /// inside another, so at most one starts where it does.
@@ -150,4 +171,15 @@ fn word_start(token: &str) -> bool {
         .chars()
         .next()
         .is_some_and(|c| c.is_alphanumeric() || c == '_')
+}
+
+/// The last row a node's text is on: a node that ends at the start of a
+/// line, as a line comment holding its newline does, ends on the row before.
+pub(crate) fn last_row(node: Node<'_>) -> usize {
+    let end = node.end_position();
+    if end.column == 0 && end.row > node.start_position().row {
+        end.row - 1
+    } else {
+        end.row
+    }
 }

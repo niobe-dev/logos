@@ -2,7 +2,7 @@
 // Copyright (c) Viacheslav Shynkarenko
 
 //! Reading a file four times as long, and resolving its uses, takes about
-//! four times as long, for
+//! four times as long, in Rust and in Python, for
 //! each shape of file that a reader going back over what it read would
 //! take sixteen times as long on.
 //!
@@ -19,7 +19,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use niobe_logos_core::RepoPath;
-use niobe_logos_syntax::{ReadFile, read_rust, resolve};
+use niobe_logos_syntax::{Language, Python, ReadFile, Reading, read_rust, resolve};
 
 /// How many items the shorter file of each pair holds.
 const BASE: usize = 3_000;
@@ -31,29 +31,51 @@ const MOST: f64 = 8.0;
 /// than share the cores they are timed on.
 static TURN: Mutex<()> = Mutex::new(());
 
-fn fastest_read(source: &str) -> Duration {
+fn fastest(read: impl Fn()) -> Duration {
     (0..11)
         .map(|_| {
             let started = Instant::now();
-            let items = read_rust(source, "timed", &["m"]).expect("a timed source reads");
-            let path = RepoPath::new("src/m.rs").expect("a test path");
-            let resolution = resolve(&[ReadFile {
-                path: &path,
-                items: &items,
-            }]);
-            std::hint::black_box((items, resolution));
+            read();
             started.elapsed()
         })
         .min()
         .expect("eleven readings")
 }
 
+fn read_rust_file(source: &str) {
+    let items = read_rust(source, "timed", &["m"]).expect("a timed source reads");
+    let path = RepoPath::new("src/m.rs").expect("a test path");
+    let resolution = resolve(&[ReadFile {
+        path: &path,
+        items: &items,
+    }]);
+    std::hint::black_box((items, resolution));
+}
+
+fn read_python_file(source: &str) {
+    let path = RepoPath::new("m.py").expect("a test path");
+    let place = Python.place(&path, "timed");
+    let items = Python
+        .read(source, &place, Reading::Whole)
+        .expect("a timed source reads");
+    std::hint::black_box(items);
+}
+
 fn assert_linear(shape: &str, write: impl Fn(usize) -> String) {
+    assert_linear_in(shape, read_rust_file, write);
+}
+
+fn assert_linear_python(shape: &str, write: impl Fn(usize) -> String) {
+    assert_linear_in(shape, read_python_file, write);
+}
+
+fn assert_linear_in(shape: &str, read: fn(&str), write: impl Fn(usize) -> String) {
     let _turn = TURN
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let short = fastest_read(&write(BASE));
-    let long = fastest_read(&write(BASE * 4));
+    let (short, long) = (write(BASE), write(BASE * 4));
+    let short = fastest(|| read(&short));
+    let long = fastest(|| read(&long));
     let ratio = long.as_secs_f64() / short.as_secs_f64().max(1e-9);
     assert!(
         ratio < MOST,
@@ -233,4 +255,95 @@ fn many_methods_of_types_of_one_name_read_in_linear_time() {
             .collect();
         format!("{modules}fn caller() {{\n{calls}}}\n")
     });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn many_python_functions_read_in_linear_time() {
+    assert_linear_python("python functions", |count| {
+        (0..count)
+            .map(|at| {
+                format!("# Doc {at}.\n@cache\ndef f{at}(x: int) -> int:\n    return x + {at}\n\n")
+            })
+            .collect()
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn a_python_class_of_many_methods_reads_in_linear_time() {
+    assert_linear_python("python methods", |count| {
+        let methods: String = (0..count)
+            .map(|at| format!("    def m{at}(self):\n        return {at}\n"))
+            .collect();
+        format!("class Many:\n{methods}")
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn python_definitions_nested_past_the_deepest_symbol_read_in_linear_time() {
+    assert_linear_python("python nesting past the deepest", |count| {
+        let depth = count.min(400);
+        let nest: String = (0..depth)
+            .map(|at| format!("{}def n{at}():\n", " ".repeat(at)))
+            .collect();
+        let leaf = format!("{}pass\n", " ".repeat(depth));
+        (0..count / depth)
+            .map(|at| format!("def top{at}():\n{}", indented(&format!("{nest}{leaf}"))))
+            .collect()
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn python_blocks_nested_deep_read_in_linear_time() {
+    assert_linear_python("python blocks", |count| {
+        let depth = count.min(400);
+        let nest: String = (0..depth)
+            .map(|at| format!("{}if x{at}:\n", " ".repeat(at)))
+            .collect();
+        let leaf = format!(
+            "{}def leaf():\n{} pass\n",
+            " ".repeat(depth),
+            " ".repeat(depth)
+        );
+        (0..count / depth)
+            .map(|_| format!("{nest}{leaf}"))
+            .collect()
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn many_decorators_and_comments_above_one_python_function_read_in_linear_time() {
+    assert_linear_python("python decorators", |count| {
+        format!(
+            "{}def marked():\n    pass\n",
+            "# Said.\n@a.b(c=1)\n".repeat(count)
+        )
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn one_python_name_written_many_times_reads_in_linear_time() {
+    assert_linear_python("python duplicates", |count| {
+        "def twice():\n    pass\n".repeat(count)
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn many_public_python_assignments_read_in_linear_time() {
+    assert_linear_python("python assignments", |count| {
+        (0..count)
+            .map(|at| format!("NAME{at}: int = {at}\n"))
+            .collect()
+    });
+}
+
+/// `text` with one space before each of its lines.
+fn indented(text: &str) -> String {
+    text.lines().map(|line| format!(" {line}\n")).collect()
 }
