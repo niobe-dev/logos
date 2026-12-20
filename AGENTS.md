@@ -139,7 +139,9 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   no blank line between, to its last line — its signature as written and three hashes, the
   narrowest part holding a range of lines, and the parts holding some lines (`holding`): for each
   line the narrowest part holding it, none inside another, and whether a line is in no part.
-  `rust.rs` reads Rust and names each part as rust-analyzer's SCIP index does, so the compiler's answer joins it by name: a module, a type,
+  `rust.rs` reads Rust — `read_rust` with the uses of names a file makes, `read_rust_parts`
+  without them, for a commit's versions of a file, where the uses are most of the time and memory
+  a reading takes and nothing places a change by them — and names each part as rust-analyzer's SCIP index does, so the compiler's answer joins it by name: a module, a type,
   a trait and its methods, a function, and a method under `impl#[<self type>]` — and the trait,
   last segment and arguments, after it — in the file or module where its impl block is written,
   the self type spaced as rust-analyzer writes it and a leading `super::` resolved from the

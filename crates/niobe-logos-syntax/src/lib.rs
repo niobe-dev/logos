@@ -43,7 +43,7 @@ use niobe_logos_core::{NodeKind, Sha256, Symbol};
 pub use layout::{Place, place};
 pub use reference::{Candidate, Path, Reference, Root, Rule};
 pub use resolve::{ReadFile, Resolution, Resolved, resolve};
-pub use rust::read_rust;
+pub use rust::{read_rust, read_rust_parts};
 pub use stored::{PARSER, Undecodable};
 
 /// The largest file read, in bytes. A source file past it is generated or

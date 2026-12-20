@@ -25,6 +25,33 @@ const MANAGER: &str = "cargo";
 /// integration test under `tests/` is a crate of its own, and named as the
 /// package's root its names would meet the library's.
 pub fn read_rust(source: &str, package: &str, module: &[&str]) -> Result<FileItems, SyntaxError> {
+    read(source, package, module, Uses::Read)
+}
+
+/// The parts of `source` as [`read_rust`] reads them, without the uses of
+/// names it makes: what a commit changed is placed by the parts alone, and
+/// the uses are most of the time and the memory a reading takes.
+pub fn read_rust_parts(
+    source: &str,
+    package: &str,
+    module: &[&str],
+) -> Result<FileItems, SyntaxError> {
+    read(source, package, module, Uses::Skipped)
+}
+
+/// Whether the uses of names are read.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Uses {
+    Read,
+    Skipped,
+}
+
+fn read(
+    source: &str,
+    package: &str,
+    module: &[&str],
+    reading: Uses,
+) -> Result<FileItems, SyntaxError> {
     if source.len() > LARGEST {
         return Err(SyntaxError::TooLarge);
     }
@@ -60,7 +87,10 @@ pub fn read_rust(source: &str, package: &str, module: &[&str]) -> Result<FileIte
     let root = tree.root_node();
     let surface = reader.surfaces(root);
     reader.walk(root, prefix);
-    let references = uses::read(reader.grammar, reader.source, root, module, &reader.owners);
+    let references = match reading {
+        Uses::Read => uses::read(reader.grammar, reader.source, root, module, &reader.owners),
+        Uses::Skipped => Vec::new(),
+    };
     let Reader {
         mut items,
         duplicates,
