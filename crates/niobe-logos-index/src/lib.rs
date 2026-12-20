@@ -22,6 +22,10 @@ use std::time::{Duration, Instant};
 use niobe_logos_core::{CommitId, RepoPath, Sha256};
 use rusqlite::{Connection, ErrorCode, OptionalExtension, TransactionBehavior, params};
 
+mod history;
+
+pub use history::{HistoryCommit, HistoryPart};
+
 /// What a file was read into, kept by the file's content and the parser
 /// version that read it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -162,6 +166,33 @@ const TABLES: &str = "
         head TEXT,
         taken INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS history_commits (
+        reader TEXT NOT NULL,
+        commit_id TEXT NOT NULL,
+        author TEXT NOT NULL,
+        at INTEGER NOT NULL,
+        subject TEXT NOT NULL,
+        unread TEXT,
+        PRIMARY KEY (reader, commit_id)
+    ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS history_parts (
+        reader TEXT NOT NULL,
+        commit_id TEXT NOT NULL,
+        place INTEGER NOT NULL,
+        node TEXT NOT NULL,
+        file TEXT NOT NULL,
+        added INTEGER NOT NULL,
+        removed INTEGER NOT NULL,
+        PRIMARY KEY (reader, commit_id, place)
+    ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS history_moves (
+        reader TEXT NOT NULL,
+        commit_id TEXT NOT NULL,
+        place INTEGER NOT NULL,
+        old TEXT NOT NULL,
+        new TEXT NOT NULL,
+        PRIMARY KEY (reader, commit_id, place)
+    ) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS precise_files (
         repository INTEGER NOT NULL REFERENCES precise (repository) ON DELETE CASCADE,
         path TEXT NOT NULL,
@@ -172,6 +203,9 @@ const TABLES: &str = "
 ";
 
 const DROP: &str = "
+    DROP TABLE IF EXISTS history_moves;
+    DROP TABLE IF EXISTS history_parts;
+    DROP TABLE IF EXISTS history_commits;
     DROP TABLE IF EXISTS precise_files;
     DROP TABLE IF EXISTS precise;
     DROP TABLE IF EXISTS skipped;

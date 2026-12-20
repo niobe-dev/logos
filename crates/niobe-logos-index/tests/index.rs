@@ -18,7 +18,8 @@ use std::time::Duration;
 
 use niobe_logos_core::{CommitId, RepoPath, Sha256};
 use niobe_logos_index::{
-    Index, IndexError, Indexed, Precise, PreciseFile, Skipped, Snapshot, Stat, Store,
+    HistoryCommit, HistoryPart, Index, IndexError, Indexed, Precise, PreciseFile, Skipped,
+    Snapshot, Stat, Store,
 };
 
 /// A directory of its own under the system's temporary directory, taken
@@ -498,4 +499,79 @@ fn many_opening_a_new_index_at_once_each_open_it() {
             assert_eq!(one, Ok(()), "round {round}");
         }
     }
+}
+
+fn read_commit(id: char, parts: &[(&str, u64)], moves: &[(&str, &str)]) -> HistoryCommit {
+    HistoryCommit {
+        id: CommitId::new(&id.to_string().repeat(40)).expect("40 hex digits"),
+        author: "Ada".to_owned(),
+        at: 1_700_000_000,
+        subject: format!("fix: {id}"),
+        parts: parts
+            .iter()
+            .map(|(node, added)| HistoryPart {
+                node: (*node).to_owned(),
+                file: "src/lib.rs".to_owned(),
+                added: *added,
+                removed: 1,
+            })
+            .collect(),
+        moves: moves
+            .iter()
+            .map(|(old, new)| ((*old).to_owned(), (*new).to_owned()))
+            .collect(),
+        unread: None,
+    }
+}
+
+#[test]
+fn what_a_reader_found_of_each_commit_is_read_back_by_name_and_reader() {
+    let scratch = Scratch::new();
+    let mut index = scratch.open();
+    let a = read_commit('a', &[("b", 3), ("a", 2)], &[("old", "new")]);
+    let b = read_commit('b', &[], &[]);
+    let mut unread = read_commit('c', &[], &[]);
+    unread.unread = Some("too large".to_owned());
+    index
+        .save_history("rust/2 units", &[a.clone(), b.clone(), unread.clone()])
+        .expect("the history is kept");
+    let asked = [b.id.clone(), a.id.clone(), unread.id.clone()];
+    let missing = CommitId::new(&"d".repeat(40)).expect("40 hex digits");
+    drop(index);
+    let index = scratch.open();
+    assert_eq!(
+        index
+            .history(
+                "rust/2 units",
+                &[asked.as_slice(), std::slice::from_ref(&missing)].concat()
+            )
+            .expect("the history reads"),
+        [Some(b), Some(a.clone()), Some(unread), None],
+        "in the order asked, parts and moves in the order kept"
+    );
+    assert_eq!(
+        index
+            .history("rust/3 units", std::slice::from_ref(&a.id))
+            .expect("the history reads"),
+        [None],
+        "another reader has read nothing"
+    );
+}
+
+#[test]
+fn a_commit_kept_again_replaces_what_was_kept_of_it() {
+    let scratch = Scratch::new();
+    let mut index = scratch.open();
+    let first = read_commit('a', &[("x", 1), ("y", 1)], &[("p", "q")]);
+    let again = read_commit('a', &[("z", 5)], &[]);
+    index.save_history("r", &[first]).expect("kept");
+    index
+        .save_history("r", std::slice::from_ref(&again))
+        .expect("kept again");
+    assert_eq!(
+        index
+            .history("r", std::slice::from_ref(&again.id))
+            .expect("reads"),
+        [Some(again)]
+    );
 }

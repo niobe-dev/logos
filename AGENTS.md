@@ -260,7 +260,10 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   nowhere. Beside each snapshot, what a compiler-grade indexer last found (`Precise`): the indexer,
   the commit and when it ran, and each file it read by the content it read, with its document in
   the reader's own form — replaced whole in one transaction, kept across snapshots, and refused
-  for a repository never indexed. A file there that is no SQLite database, or an index of another
+  for a repository never indexed. `history.rs` keeps what was read of each commit — its author,
+  time and subject, the lines it added and removed on each part with the file the part was in,
+  and the parts it renamed or moved, or why it could not be read — by the reader that read it and
+  the commit's name, so a commit is read once, all of a batch in one transaction. A file there that is no SQLite database, or an index of another
   layout, is emptied and laid out again. `tests/index.rs` runs it on a real file: a store and a snapshot read back,
   a reopened index, a file that is no index and one of another version, eight threads opening a
   new index at once — SQLite refuses a change to write-ahead logging that meets another's lock
