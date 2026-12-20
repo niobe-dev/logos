@@ -18,7 +18,7 @@ use std::time::{Duration, SystemTime};
 use niobe_logos_cli::indexing::{self, Listed, Report};
 use niobe_logos_index::Index;
 use niobe_logos_repo::Git;
-use niobe_logos_syntax::{FileItems, PARSER, ReadFile, resolve};
+use niobe_logos_syntax::{FileItems, Languages, PARSER, ReadFile, resolve};
 
 /// A directory of its own under the system's temporary directory, taken
 /// away when the test ends, holding a repository and a cache apart.
@@ -149,7 +149,8 @@ pub fn listed(root: &Path) -> Listed {
 
 pub fn index_into(cache: &Path, root: &Path, listed: &Listed) -> Report {
     let mut index = Index::open(cache).expect("the index opens");
-    indexing::index(root, listed, &mut index, now()).expect("the repository indexes")
+    indexing::index(root, listed, &mut index, now(), &Languages::built_in())
+        .expect("the repository indexes")
 }
 
 /// What the index says of the repository at `root`, as text: the commit,

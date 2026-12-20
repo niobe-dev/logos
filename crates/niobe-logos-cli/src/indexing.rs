@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) Viacheslav Shynkarenko
 
-//! Indexing a repository: git's list of its files, each Rust file read
-//! where it changed since the last index and parsed where its content was
-//! never parsed before, and the snapshot saved whole.
+//! Indexing a repository: git's list of its files, each file a language
+//! claims read where it changed since the last index and parsed, in that
+//! language, where its content was never parsed before, and the snapshot
+//! saved whole.
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
@@ -17,7 +18,7 @@ use std::thread;
 use niobe_logos_core::{CommitId, RepoPath, Sha256};
 use niobe_logos_index::{Index, IndexError, Indexed, Skipped, Snapshot, Stat, Store};
 use niobe_logos_repo::{Git, GitError, Limits, Root};
-use niobe_logos_syntax::{FileItems, PARSER, place, read_rust};
+use niobe_logos_syntax::{FileItems, Language, Languages, Reading};
 
 /// How long after a file's modification time the index must have looked at
 /// it for an unchanged stat to be trusted: a file written again within the
@@ -72,12 +73,15 @@ pub fn ask(git: &Git, root: &Path) -> Result<Listed, IndexingError> {
 }
 
 /// What an index run did, file by file.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Report {
     /// The files git listed.
     pub listed: usize,
-    /// The Rust files among them.
-    pub rust: usize,
+    /// The files among them a language claims.
+    pub claimed: usize,
+    /// How many of those each language claims, by its name, in the order
+    /// the languages are offered files, one that claims none among them.
+    pub by_language: Vec<(String, usize)>,
     /// Those whose stat said they were unchanged, so were not read.
     pub unchanged: usize,
     /// Those read whose content an earlier index had parsed.
@@ -86,12 +90,13 @@ pub struct Report {
     pub parsed: usize,
     /// Those not read, or read and not parsed.
     pub skipped: usize,
-    /// The files lying over the commit among the Rust files indexed.
+    /// The files lying over the commit among those indexed.
     pub overlaid: usize,
 }
 
 /// Indexes the repository at `root`, which git listed as `listed`, into
-/// `index`, `now` being the time in nanoseconds since the epoch.
+/// `index`, each file in the language of `languages` that claims it, `now`
+/// being the time in nanoseconds since the epoch.
 ///
 /// The order `listed` names the files in changes nothing: the snapshot is
 /// saved in path order and each store is kept by its content.
@@ -100,22 +105,40 @@ pub fn index(
     listed: &Listed,
     index: &mut Index,
     now: i64,
+    languages: &Languages,
 ) -> Result<Report, IndexingError> {
     let reader = Root::open(root).map_err(|error| IndexingError::Root(error.kind()))?;
     let earlier = index.snapshot(root).map_err(IndexingError::Index)?;
-    let rust: Vec<&RepoPath> = listed
+    let claimed: Vec<(&RepoPath, &dyn Language)> = listed
         .paths
         .iter()
-        .filter(|path| path.as_str().ends_with(".rs"))
+        .filter_map(|path| Some((path, languages.of(path)?)))
         .collect();
     let mut report = Report {
         listed: listed.paths.len(),
-        rust: rust.len(),
+        claimed: claimed.len(),
+        by_language: languages
+            .iter()
+            .map(|language| {
+                let count = claimed
+                    .iter()
+                    .filter(|(_, claiming)| claiming.parser() == language.parser())
+                    .count();
+                (language.name().to_owned(), count)
+            })
+            .collect(),
         ..Report::default()
     };
-    let (unchanged, looked) = by_stat(root, &rust, earlier.as_ref());
+    let (unchanged, looked) = by_stat(root, &claimed, earlier.as_ref());
     report.unchanged = unchanged.len();
-    let read = parallel(&looked, |(path, stat)| read(&reader, path, *stat));
+    let read = parallel(
+        &looked,
+        |Looked {
+             path,
+             language,
+             stat,
+         }| { read(&reader, path, *language, *stat) },
+    );
     let root_package = root
         .file_name()
         .and_then(|name| name.to_str())
@@ -145,14 +168,22 @@ pub fn index(
     Ok(report)
 }
 
+/// A file a language claims that is to be read, with the stat it had
+/// before it was read.
+struct Looked<'a> {
+    path: &'a RepoPath,
+    language: &'a dyn Language,
+    stat: Option<Stat>,
+}
+
 /// The files whose stat matches the earlier snapshot's, taken as they were,
 /// and those to read, each with the stat it had before it is read, so that
 /// a change while it is read shows as a stat that differs next time.
 fn by_stat<'a>(
     root: &Path,
-    rust: &[&'a RepoPath],
+    claimed: &[(&'a RepoPath, &'a dyn Language)],
     earlier: Option<&Snapshot>,
-) -> (Vec<Indexed>, Vec<(&'a RepoPath, Option<Stat>)>) {
+) -> (Vec<Indexed>, Vec<Looked<'a>>) {
     let before: BTreeMap<&RepoPath, &Indexed> = earlier
         .map(|snapshot| {
             snapshot
@@ -165,14 +196,20 @@ fn by_stat<'a>(
     let trusted_before = earlier.map_or(i64::MIN, |snapshot| snapshot.taken.saturating_sub(GRACE));
     let mut unchanged = Vec::new();
     let mut looked = Vec::new();
-    for path in rust {
+    for &(path, language) in claimed {
         let stat = stat(&root.join(path.as_str()));
         let same = before.get(path).filter(|file| {
-            file.parser == PARSER && Some(file.stat) == stat && file.stat.modified < trusted_before
+            file.parser == language.parser()
+                && Some(file.stat) == stat
+                && file.stat.modified < trusted_before
         });
         match same {
             Some(file) => unchanged.push((*file).clone()),
-            None => looked.push((*path, stat)),
+            None => looked.push(Looked {
+                path,
+                language,
+                stat,
+            }),
         }
     }
     (unchanged, looked)
@@ -194,9 +231,10 @@ fn stat(at: &Path) -> Option<Stat> {
 }
 
 /// A file read for this index, or why it was not.
-enum Read {
+enum Read<'a> {
     Text {
         path: RepoPath,
+        language: &'a dyn Language,
         stat: Option<Stat>,
         text: String,
         content: Sha256,
@@ -204,11 +242,17 @@ enum Read {
     Skipped(Skipped),
 }
 
-fn read(reader: &Root, path: &RepoPath, stat: Option<Stat>) -> Read {
+fn read<'a>(
+    reader: &Root,
+    path: &RepoPath,
+    language: &'a dyn Language,
+    stat: Option<Stat>,
+) -> Read<'a> {
     let most = u64::try_from(niobe_logos_syntax::LARGEST).unwrap_or(u64::MAX);
     match reader.read_text(path, most) {
         Ok(text) => Read::Text {
             path: path.clone(),
+            language,
             stat,
             content: Sha256::of(text.as_bytes()),
             text,
@@ -220,6 +264,15 @@ fn read(reader: &Root, path: &RepoPath, stat: Option<Stat>) -> Read {
     }
 }
 
+/// A file read whose content no store holds yet in its language.
+struct ToParse<'a> {
+    path: RepoPath,
+    language: &'a dyn Language,
+    stat: Option<Stat>,
+    text: String,
+    content: Sha256,
+}
+
 /// The files read, each with its store found or made.
 struct Outcome {
     files: Vec<Indexed>,
@@ -228,64 +281,84 @@ struct Outcome {
     reused: usize,
 }
 
-/// Finds each file's store, kept already or made by one parse per content,
-/// the parses run at once.
-fn parse_new(index: &Index, read: Vec<Read>, root_package: &str) -> Result<Outcome, IndexingError> {
+/// Finds each file's store, kept already or made by one parse per content
+/// and language, the parses run at once.
+fn parse_new(
+    index: &Index,
+    read: Vec<Read<'_>>,
+    root_package: &str,
+) -> Result<Outcome, IndexingError> {
     let mut outcome = Outcome {
         files: Vec::new(),
         stores: Vec::new(),
         skipped: Vec::new(),
         reused: 0,
     };
-    let mut kept: HashMap<Sha256, bool> = HashMap::new();
-    let mut to_parse: Vec<(RepoPath, Option<Stat>, String, Sha256)> = Vec::new();
+    let mut kept: HashMap<(Sha256, &str), bool> = HashMap::new();
+    let mut to_parse: Vec<ToParse<'_>> = Vec::new();
     for file in read {
         match file {
             Read::Skipped(skipped) => outcome.skipped.push(skipped),
             Read::Text {
                 path,
+                language,
                 stat,
                 text,
                 content,
             } => {
-                let is_kept = match kept.get(&content) {
+                let is_kept = match kept.get(&(content, language.parser())) {
                     Some(known) => *known,
                     None => {
                         let found = index
-                            .stored(&content, PARSER)
+                            .stored(&content, language.parser())
                             .map_err(IndexingError::Index)?
                             .is_some();
-                        kept.insert(content, found);
+                        kept.insert((content, language.parser()), found);
                         found
                     }
                 };
                 match is_kept {
                     true => {
                         outcome.reused = outcome.reused.saturating_add(1);
-                        outcome.files.push(indexed(path, content, stat));
+                        outcome.files.push(indexed(path, content, language, stat));
                     }
-                    false => to_parse.push((path, stat, text, content)),
+                    false => to_parse.push(ToParse {
+                        path,
+                        language,
+                        stat,
+                        text,
+                        content,
+                    }),
                 }
             }
         }
     }
-    let parsed = parallel(&to_parse, |(path, _, text, _)| {
-        let place = place(path, root_package);
-        let module: Vec<&str> = place.module().iter().map(String::as_str).collect();
-        read_rust(text, place.package(), &module).map(|items| FileItems::encode(&items))
+    let parsed = parallel(&to_parse, |file| {
+        let (path, language, text) = (&file.path, file.language, &file.text);
+        let place = language.place(path, root_package);
+        language
+            .read(text, &place, Reading::Whole)
+            .map(|items| FileItems::encode(&items))
     });
-    let mut made: HashMap<Sha256, ()> = HashMap::new();
-    for ((path, stat, _, content), facts) in to_parse.into_iter().zip(parsed) {
+    let mut made: HashMap<(Sha256, &str), ()> = HashMap::new();
+    for (file, facts) in to_parse.into_iter().zip(parsed) {
+        let ToParse {
+            path,
+            language,
+            stat,
+            content,
+            ..
+        } = file;
         match facts {
             Ok(facts) => {
-                if made.insert(content, ()).is_none() {
+                if made.insert((content, language.parser()), ()).is_none() {
                     outcome.stores.push(Store {
                         content,
-                        parser: PARSER.to_owned(),
+                        parser: language.parser().to_owned(),
                         facts,
                     });
                 }
-                outcome.files.push(indexed(path, content, stat));
+                outcome.files.push(indexed(path, content, language, stat));
             }
             Err(error) => outcome.skipped.push(Skipped {
                 path,
@@ -296,11 +369,16 @@ fn parse_new(index: &Index, read: Vec<Read>, root_package: &str) -> Result<Outco
     Ok(outcome)
 }
 
-fn indexed(path: RepoPath, content: Sha256, stat: Option<Stat>) -> Indexed {
+fn indexed(
+    path: RepoPath,
+    content: Sha256,
+    language: &dyn Language,
+    stat: Option<Stat>,
+) -> Indexed {
     Indexed {
         path,
         content,
-        parser: PARSER.to_owned(),
+        parser: language.parser().to_owned(),
         // A file that could not be looked at but read is kept with a stat no
         // file has, so it is read again next time.
         stat: stat.unwrap_or(Stat {

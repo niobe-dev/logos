@@ -68,7 +68,7 @@ fn built_twice_from_nothing_and_in_a_shuffled_order_the_index_answers_alike() {
     );
     assert_eq!(answers(&scratch.cache("fresh"), &root), first);
     assert_eq!(answers(&scratch.cache("shuffled"), &root), first);
-    assert_eq!(again.unchanged, again.rust, "{again:?}");
+    assert_eq!(again.unchanged, again.claimed, "{again:?}");
 }
 
 #[test]
@@ -99,9 +99,9 @@ fn after_one_file_is_saved_only_it_is_read_and_parsed() {
     scratch.write("crates/user/src/extra.rs", b"pub fn extra() { 2 }\n");
     let second = index_into(&cache, &root, &listed(&root));
 
-    assert_eq!(first.parsed, first.rust, "{first:?}");
+    assert_eq!(first.parsed, first.claimed, "{first:?}");
     assert_eq!(second.parsed, 1, "{second:?}");
-    assert_eq!(second.unchanged, second.rust - 1, "{second:?}");
+    assert_eq!(second.unchanged, second.claimed - 1, "{second:?}");
 }
 
 #[test]
@@ -116,7 +116,7 @@ fn a_file_saved_a_moment_before_it_was_indexed_is_read_again_next_time() {
 
     assert_eq!(
         (next.unchanged, next.reused, next.parsed),
-        (next.rust - 1, 1, 0),
+        (next.claimed - 1, 1, 0),
         "a write in the same tick of a coarse clock keeps the stat, so the stat is not trusted: {next:?}"
     );
 }

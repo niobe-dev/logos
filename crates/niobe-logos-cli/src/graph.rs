@@ -27,7 +27,7 @@ use niobe_logos_core::symbol::Descriptor;
 use niobe_logos_core::{NonEmpty, RepoPath, Sha256, Symbol};
 use niobe_logos_index::{Index, IndexError, Precise, Snapshot};
 use niobe_logos_scip::{Document, Occurrence, Role};
-use niobe_logos_syntax::{Candidate, FileItems, PARSER, ReadFile, Root, resolve};
+use niobe_logos_syntax::{Candidate, FileItems, ReadFile, Root, resolve};
 
 /// What the index holds of a repository, read back to build its graph from.
 #[derive(Debug, Clone)]
@@ -105,7 +105,7 @@ pub fn load(index: &Index, root: &Path) -> Result<Option<Loaded>, IndexError> {
     let mut items = Vec::with_capacity(snapshot.files.len());
     for file in &snapshot.files {
         let decoded = index
-            .stored(&file.content, PARSER)?
+            .stored(&file.content, &file.parser)?
             .and_then(|facts| FileItems::decode(&facts).ok());
         match decoded {
             Some(decoded) => items.push((file.path.clone(), file.content, decoded)),

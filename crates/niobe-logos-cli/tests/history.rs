@@ -473,16 +473,37 @@ fn a_read_reads_no_more_than_it_is_allowed_the_newest_first_and_keeps_them() {
             .collect()
     };
 
-    let first = niobe_logos_cli::history::read(&git, &mut index, &root, 2).expect("history reads");
+    let first = niobe_logos_cli::history::read(
+        &git,
+        &mut index,
+        &root,
+        2,
+        &niobe_logos_syntax::Languages::built_in(),
+    )
+    .expect("history reads");
     assert_eq!(first.total, 7);
     assert_eq!(first.read_now, 2);
     assert_eq!(subjects(&first), [SUBJECTS[6], SUBJECTS[5]]);
 
-    let again = niobe_logos_cli::history::read(&git, &mut index, &root, 1).expect("history reads");
+    let again = niobe_logos_cli::history::read(
+        &git,
+        &mut index,
+        &root,
+        1,
+        &niobe_logos_syntax::Languages::built_in(),
+    )
+    .expect("history reads");
     assert_eq!(again.read_now, 1, "the two read before are kept");
     assert_eq!(subjects(&again), [SUBJECTS[6], SUBJECTS[5], SUBJECTS[4]]);
 
-    let all = niobe_logos_cli::history::read(&git, &mut index, &root, 7).expect("history reads");
+    let all = niobe_logos_cli::history::read(
+        &git,
+        &mut index,
+        &root,
+        7,
+        &niobe_logos_syntax::Languages::built_in(),
+    )
+    .expect("history reads");
     assert_eq!(all.read_now, 4);
     assert_eq!(all.commits.len(), 7);
 }

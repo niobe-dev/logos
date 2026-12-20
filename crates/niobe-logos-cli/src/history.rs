@@ -16,7 +16,7 @@ use std::path::Path;
 use niobe_logos_core::{NodeId, NodeKind, RepoPath, Sha256, Symbol};
 use niobe_logos_index::{HistoryCommit, HistoryPart, Index, IndexError};
 use niobe_logos_repo::{BlobId, Commit, FileChange, Git, GitError, Limits};
-use niobe_logos_syntax::{FileItems, Item, LARGEST, PARSER, place, read_rust_parts};
+use niobe_logos_syntax::{FileItems, Item, LARGEST, Languages, Reading};
 
 use crate::indexing::parallel;
 
@@ -79,6 +79,7 @@ pub fn root_package(root: &Path) -> &str {
 }
 
 /// The newest [`MOST`] commits of the repository at `root`, newest first,
+/// each file's versions read in the language of `languages` that claims it,
 /// read where the index does not keep them already — no more than
 /// `at_most` of those, the newest — and only the newest run of them with
 /// none left unread between, so a part's history is never missing a
@@ -88,13 +89,15 @@ pub fn read(
     index: &mut Index,
     root: &Path,
     at_most: usize,
+    languages: &Languages,
 ) -> Result<History, HistoryError> {
     let limits = Limits {
         deadline: std::time::Duration::from_secs(300),
         ..Limits::default()
     };
     let (ids, total) = git.commits(root, MOST, limits).map_err(HistoryError::Git)?;
-    let reader = format!("{READER} {PARSER} {}", root_package(root));
+    let parsers: Vec<&str> = languages.iter().map(|language| language.parser()).collect();
+    let reader = format!("{READER} {} {}", parsers.join(" "), root_package(root));
     let mut kept = index.history(&reader, &ids).map_err(HistoryError::Index)?;
     let missing: Vec<usize> = kept
         .iter()
@@ -114,7 +117,7 @@ pub fn read(
         let commits = git
             .read_commits(root, &asked, limits)
             .map_err(HistoryError::Git)?;
-        let read = read_batch(git, root, &asked, &commits, limits)?;
+        let read = read_batch(git, root, &asked, &commits, limits, languages)?;
         index
             .save_history(&reader, &read)
             .map_err(HistoryError::Index)?;
@@ -140,13 +143,14 @@ fn read_batch(
     asked: &[niobe_logos_core::CommitId],
     commits: &[Commit],
     limits: Limits,
+    languages: &Languages,
 ) -> Result<Vec<HistoryCommit>, HistoryError> {
     let versions: Vec<&niobe_logos_repo::Version> = commits
         .iter()
         .flat_map(|commit| &commit.files)
         .flat_map(|file| [&file.before, &file.after])
         .flatten()
-        .filter(|version| version.path.as_str().ends_with(".rs"))
+        .filter(|version| languages.of(&version.path).is_some())
         .collect::<HashSet<_>>()
         .into_iter()
         .collect();
@@ -170,13 +174,12 @@ fn read_batch(
     let parsed: Parsed = versions
         .iter()
         .zip(parallel(&versions, |version| {
-            parse(version, &texts, package)
+            parse(version, &texts, languages, package)
         }))
         .filter_map(|(version, items)| Some(((*version).clone(), items?)))
         .collect();
     drop(texts);
-    let mut read: Vec<HistoryCommit> =
-        parallel(commits, |commit| parts_of(commit, &parsed, package));
+    let mut read: Vec<HistoryCommit> = parallel(commits, |commit| parts_of(commit, &parsed));
     for id in asked {
         if !read.iter().any(|commit| commit.id == *id) {
             read.push(HistoryCommit {
@@ -247,23 +250,26 @@ fn innermost(items: Option<&FileItems>) -> Vec<Option<u32>> {
     lines
 }
 
-/// Each version of a Rust file a batch of commits stands on, as the
-/// syntax tier read it.
+/// Each version of a file a language claims that a batch of commits stands
+/// on, as the syntax tier read it.
 type Parsed = HashMap<niobe_logos_repo::Version, FileItems>;
 
-/// The syntax tier's reading of `version`'s text, where it was read.
+/// The parts of `version`'s text, in the language that claims it, where
+/// one does and it was read.
 fn parse(
     version: &niobe_logos_repo::Version,
     texts: &HashMap<BlobId, String>,
-    package: &str,
+    languages: &Languages,
+    root_package: &str,
 ) -> Option<FileItems> {
     let text = texts.get(&version.blob)?;
-    let place = place(&version.path, package);
-    let module: Vec<&str> = place.module().iter().map(String::as_str).collect();
-    read_rust_parts(text, place.package(), &module).ok()
+    let language = languages.of(&version.path)?;
+    let place = language.place(&version.path, root_package);
+    language.read(text, &place, Reading::Parts).ok()
 }
 
-/// `version` as the syntax tier read it, where it is Rust and was read.
+/// `version` as the syntax tier read it, where a language claims it and it
+/// was read.
 fn side<'a>(
     version: Option<&'a niobe_logos_repo::Version>,
     parsed: &'a Parsed,
@@ -284,7 +290,7 @@ struct Tally {
 }
 
 /// What `commit` did to each part, and the parts it renamed or moved.
-fn parts_of(commit: &Commit, parsed: &Parsed, package: &str) -> HistoryCommit {
+fn parts_of(commit: &Commit, parsed: &Parsed) -> HistoryCommit {
     let mut tallies: BTreeMap<String, Tally> = BTreeMap::new();
     let mut moves: Vec<(String, String)> = Vec::new();
     let mut gone: Vec<(Movable, &RepoPath)> = Vec::new();
@@ -330,7 +336,7 @@ fn parts_of(commit: &Commit, parsed: &Parsed, package: &str) -> HistoryCommit {
                     .items()
                     .iter()
                     .filter(|item| !after_symbols.contains(item.symbol()))
-                    .map(|item| (Movable::of(item, side.path, package), side.path)),
+                    .map(|item| (Movable::of(item, items), side.path)),
             );
         }
         if let Some(side) = after
@@ -341,7 +347,7 @@ fn parts_of(commit: &Commit, parsed: &Parsed, package: &str) -> HistoryCommit {
                     .items()
                     .iter()
                     .filter(|item| !before_symbols.contains(item.symbol()))
-                    .map(|item| (Movable::of(item, side.path, package), side.path)),
+                    .map(|item| (Movable::of(item, items), side.path)),
             );
         }
     }
@@ -420,8 +426,8 @@ struct Movable {
 }
 
 impl Movable {
-    fn of(item: &Item, path: &RepoPath, package: &str) -> Self {
-        let module_depth = place(path, package).module().len();
+    fn of(item: &Item, file: &FileItems) -> Self {
+        let module_depth = file.module().len();
         let local = item
             .symbol()
             .descriptors()
@@ -549,10 +555,14 @@ mod tests {
                     .find(|(n, _)| blob(*n) == version.blob)
                     .map(|(_, text)| (*text).to_owned())?;
                 let texts = HashMap::from([(version.blob.clone(), text)]);
-                Some((version.clone(), parse(version, &texts, PACKAGE)?))
+                let languages = Languages::built_in();
+                Some((
+                    version.clone(),
+                    parse(version, &texts, &languages, PACKAGE)?,
+                ))
             })
             .collect();
-        parts_of(&commit, &parsed, PACKAGE)
+        parts_of(&commit, &parsed)
     }
 
     fn hunk(old_first: usize, old_count: usize, new_first: usize, new_count: usize) -> Hunk {
@@ -570,6 +580,7 @@ mod tests {
         let parsed = parse(
             &version("src/lib.rs", 1),
             &HashMap::from([(blob(1), text.to_owned())]),
+            &Languages::built_in(),
             PACKAGE,
         );
         let lines = innermost(parsed.as_ref());

@@ -26,6 +26,7 @@ use niobe_logos_core::printable::{Shape, defuse, defuse_bytes};
 use niobe_logos_core::{Link, NodeId, RepoPath};
 use niobe_logos_index::{Index, Snapshot};
 use niobe_logos_repo::{Git, Limits, Program};
+use niobe_logos_syntax::{Indexer, Language, Languages};
 
 /// The exit status of a run that was asked for something `logos` does not do.
 const USAGE_ERROR: u8 = 2;
@@ -270,12 +271,14 @@ fn failed(error: impl fmt::Display) -> Failure {
     }
 }
 
-/// The repository logos runs in, and the index it is kept in.
+/// The repository logos runs in, the index it is kept in, and the
+/// languages it is read in.
 struct Place {
     git: Git,
     root: PathBuf,
     cache: PathBuf,
     index: Index,
+    languages: Languages,
 }
 
 fn place() -> Result<Place, Failure> {
@@ -291,6 +294,7 @@ fn place() -> Result<Place, Failure> {
         root,
         cache,
         index,
+        languages: Languages::built_in(),
     })
 }
 
@@ -320,15 +324,27 @@ fn run_index(precise: bool) -> Result<String, Failure> {
 /// The syntax tier's index brought up to date, and what it did in words.
 fn index_syntax(place: &mut Place, started: Instant) -> Result<String, Failure> {
     let listed = indexing::ask(&place.git, &place.root).map_err(failed)?;
-    let report = indexing::index(&place.root, &listed, &mut place.index, now()).map_err(failed)?;
+    let report = indexing::index(
+        &place.root,
+        &listed,
+        &mut place.index,
+        now(),
+        &place.languages,
+    )
+    .map_err(failed)?;
     let commit = match &listed.head {
         Some(head) => format!("commit {head}"),
         None => "no commit yet".to_owned(),
     };
     Ok(format!(
-        "indexed {}\n  {} Rust files of {} listed: {} parsed, {} found in the index, {} unchanged, {} not read\n  {commit}, {} of the files lying over it\n  index {}, {} ms\n",
+        "indexed {}\n  {} of {} listed: {} parsed, {} found in the index, {} unchanged, {} not read\n  {commit}, {} of the files lying over it\n  index {}, {} ms\n",
         shown(&place.root),
-        report.rust,
+        claimed(
+            report
+                .by_language
+                .iter()
+                .map(|(name, count)| (name.as_str(), *count))
+        ),
         report.listed,
         report.parsed,
         report.reused,
@@ -340,12 +356,28 @@ fn index_syntax(place: &mut Place, started: Instant) -> Result<String, Failure> 
     ))
 }
 
+/// The files each language claimed, in words: `12 Rust files`, every
+/// language Logos reads named, so a repository of none says `0 Rust files`.
+fn claimed<'a>(counts: impl IntoIterator<Item = (&'a str, usize)>) -> String {
+    counts
+        .into_iter()
+        .map(|(name, count)| format!("{count} {name} files"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 /// The newest commits read into the index where it does not keep them
 /// already, and what that did in words.
 fn read_history(place: &mut Place) -> Result<String, Failure> {
     let started = Instant::now();
-    let history =
-        history::read(&place.git, &mut place.index, &place.root, history::MOST).map_err(failed)?;
+    let history = history::read(
+        &place.git,
+        &mut place.index,
+        &place.root,
+        history::MOST,
+        &place.languages,
+    )
+    .map_err(failed)?;
     let left_out = history.total.saturating_sub(history.commits.len());
     Ok(format!(
         "  history: {} commits read, {} of them now{}, {} ms\n",
@@ -372,48 +404,86 @@ fn run_precise(place: &mut Place, done: String) -> Result<String, Failure> {
             defuse(&why, Shape::Line, 2 * PATH_SHOWN)
         ),
     };
-    let program =
-        Program::find(precise::INDEXER, std::env::var_os("PATH").as_deref()).ok_or_else(|| {
-            stopped(format!(
-                "{} was not found on the absolute entries of PATH",
-                precise::INDEXER
-            ))
-        })?;
     let before = place
         .index
         .snapshot(&place.root)
         .map_err(|error| stopped(error.to_string()))?
         .ok_or_else(|| stopped("the repository is not indexed".to_owned()))?;
+    let (language, indexer) = indexed_language(&place.languages, &before).ok_or_else(|| {
+        stopped("no language of the files indexed has a compiler-grade indexer".to_owned())
+    })?;
+    let program =
+        Program::find(indexer.program, std::env::var_os("PATH").as_deref()).ok_or_else(|| {
+            stopped(format!(
+                "{} was not found on the absolute entries of PATH",
+                indexer.program
+            ))
+        })?;
     let taken = now();
     let work = precise::work_directory(&place.cache, &place.root);
-    let scip =
-        precise::run(&program, &place.root, &work).map_err(|error| stopped(error.to_string()))?;
+    let scip = precise::run(&indexer, &program, &place.root, &work)
+        .map_err(|error| stopped(error.to_string()))?;
     let listed =
         indexing::ask(&place.git, &place.root).map_err(|error| stopped(error.to_string()))?;
-    indexing::index(&place.root, &listed, &mut place.index, now())
-        .map_err(|error| stopped(error.to_string()))?;
+    indexing::index(
+        &place.root,
+        &listed,
+        &mut place.index,
+        now(),
+        &place.languages,
+    )
+    .map_err(|error| stopped(error.to_string()))?;
     let after = place
         .index
         .snapshot(&place.root)
         .map_err(|error| stopped(error.to_string()))?
         .ok_or_else(|| stopped("the repository is not indexed".to_owned()))?;
-    let kept = precise::kept(&scip, &before, &after, taken);
+    let kept = precise::kept(&scip, indexer.program, &before, &after, taken);
     place
         .index
         .save_precise(&place.root, &kept)
         .map_err(|error| stopped(error.to_string()))?;
     let skipped = scip.skipped();
     Ok(format!(
-        "{done}compiled by {}\n  {} of {} Rust files kept, at {}\n  {} documents, {} symbols and {} ranges it wrote not read, {} ms\n",
+        "{done}compiled by {}\n  {} of {} {} files kept, at {}\n  {} documents, {} symbols and {} ranges it wrote not read, {} ms\n",
         defuse(&kept.tool, Shape::Line, PATH_SHOWN),
         kept.files.len(),
-        after.files.len(),
+        after
+            .files
+            .iter()
+            .filter(|file| file.parser == language.parser())
+            .count(),
+        language.name(),
         precise::commit(kept.head.as_ref()),
         skipped.documents,
         skipped.symbols,
         skipped.ranges,
         started.elapsed().as_millis()
     ))
+}
+
+/// The language whose compiler-grade indexer `--precise` runs: of those that
+/// have one, the one the most files indexed are in, and the indexer. The
+/// index keeps one indexer's answer for a repository, so the files of any
+/// other language are left to the syntax tier.
+fn indexed_language<'a>(
+    languages: &'a Languages,
+    snapshot: &Snapshot,
+) -> Option<(&'a dyn Language, Indexer)> {
+    languages
+        .iter()
+        .filter_map(|language| Some((language, language.indexer()?)))
+        .map(|(language, indexer)| {
+            let files = snapshot
+                .files
+                .iter()
+                .filter(|file| file.parser == language.parser())
+                .count();
+            (files, language, indexer)
+        })
+        .filter(|(files, _, _)| *files > 0)
+        .max_by_key(|(files, _, _)| *files)
+        .map(|(_, language, indexer)| (language, indexer))
 }
 
 fn run_links(path: Option<&std::ffi::OsStr>) -> Result<String, Failure> {
@@ -536,13 +606,13 @@ fn run_status() -> Result<String, Failure> {
     );
     match snapshot {
         None => out.push_str("not indexed yet: `logos index` reads it\n"),
-        Some(snapshot) => out.push_str(&described(&snapshot, now())),
+        Some(snapshot) => out.push_str(&described(&snapshot, &place.languages, now())),
     }
     Ok(out)
 }
 
 /// What a snapshot covers, in words.
-fn described(snapshot: &Snapshot, now: i64) -> String {
+fn described(snapshot: &Snapshot, languages: &Languages, now: i64) -> String {
     let mut out = String::new();
     let commit = snapshot
         .head
@@ -550,8 +620,15 @@ fn described(snapshot: &Snapshot, now: i64) -> String {
         .map_or_else(|| "none yet".to_owned(), ToString::to_string);
     out.push_str(&format!("commit     {commit}\n"));
     out.push_str(&format!(
-        "indexed    {} Rust files of {} listed, {} ago\n",
-        snapshot.files.len(),
+        "indexed    {} of {} listed, {} ago\n",
+        claimed(languages.iter().map(|language| {
+            let count = snapshot
+                .files
+                .iter()
+                .filter(|file| file.parser == language.parser())
+                .count();
+            (language.name(), count)
+        })),
         snapshot.listed,
         ago(now.saturating_sub(snapshot.taken))
     ));

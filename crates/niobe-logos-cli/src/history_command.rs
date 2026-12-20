@@ -44,8 +44,14 @@ pub(crate) fn run_history(asked: Option<&OsStr>) -> Result<String, Failure> {
             defuse(&level.to_string(), Shape::Line, PATH_SHOWN)
         )));
     }
-    let history =
-        history::read(&here.git, &mut here.index, &here.root, history::MOST).map_err(failed)?;
+    let history = history::read(
+        &here.git,
+        &mut here.index,
+        &here.root,
+        history::MOST,
+        &here.languages,
+    )
+    .map_err(failed)?;
     let worked = Worked::new(tree, &history);
     let shared = store::read_all(
         &Root::open(&here.root).map_err(failed)?,

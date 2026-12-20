@@ -138,8 +138,16 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   kind, the part holding it, its span — from the doc comments and attributes directly above it,
   no blank line between, to its last line — its signature as written and three hashes, the
   narrowest part holding a range of lines, and the parts holding some lines (`holding`): for each
-  line the narrowest part holding it, none inside another, and whether a line is in no part.
-  `rust.rs` reads Rust — `read_rust` with the uses of names a file makes, `read_rust_parts`
+  line the narrowest part holding it, none inside another, and whether a line is in no part; its
+  constructors (`Span::new`, `Item::new`, `FileItems::new`) build parts for a language read
+  without tree-sitter, refusing two parts of one name and a part whose parent is none.
+  `language.rs` is the seam every language is read through: a `Language` names itself, claims a
+  file by its path, names the parser its stores are kept under, places a file in a package and
+  module, reads it whole or as its parts alone (`Reading`), and may name the compiler-grade
+  indexer `index --precise` runs (`Indexer`); `Languages` is the set a run reads in — Rust alone
+  built in, no two naming one parser, a file read in the first that claims it — and nothing
+  outside a language's own module names its extension, its reader or its indexer.
+  `rust.rs` is `Rust`, that language, and reads it — `read_rust` with the uses of names a file makes, `read_rust_parts`
   without them, for a commit's versions of a file, where the uses are most of the time and memory
   a reading takes and nothing places a change by them — and names each part as rust-analyzer's SCIP index does, so the compiler's answer joins it by name: a module, a type,
   a trait and its methods, a function, and a method under `impl#[<self type>]` — and the trait,
@@ -321,13 +329,14 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   and why — both from the index in the cache directory `cache.rs` names: `LOGOS_CACHE_DIR`, else
   `$XDG_CACHE_HOME/logos`, else the platform's own, an absolute path only, refused where it lies
   inside the repository. `indexing.rs` asks git for the files, the commit and what lies over it at
-  once, then reads each Rust file it lists: one whose size, times and inode are as the last
+  once, then reads each file it lists that a language of the set claims: one whose size, times and inode are as the last
   snapshot saw them, and which was last written more than two seconds before that snapshot was
   taken — a file saved within the same tick as it looks the same — is taken as it was, without
   being opened; any other is read and hashed, and parsed only where no store of those bytes and
   that parser is kept, the reading and the parsing spread over the machine's processors. Nothing
   is answered from git hooks or a process left running: the index is as new as the last `logos
-  index`. `index --precise` runs `precise.rs` after it: `rust-analyzer scip`, found on the
+  index`. `index --precise` runs `precise.rs` after it: the indexer the language most files indexed
+  are in names — `rust-analyzer scip` for Rust — found on the
   absolute entries of `PATH`, run in the repository with its build under the cache directory
   (`CARGO_TARGET_DIR`), nothing on its standard input, a mebibyte of its output read and fifteen
   minutes waited — and only when the operator types it, since the indexer builds the code and
@@ -402,7 +411,7 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   its own and with the parts under it; and attention said as not read, never as nothing; and
   `graph`, a level's parts and links; each cut to its budget. `history.rs` reads the newest 5,000
   commits into the index where it does not keep them, a hundred at a time: each version of a
-  Rust file a batch stands on parsed once by the syntax tier, a removed line put on the narrowest
+  file a language claims that a batch stands on parsed once by the syntax tier, a removed line put on the narrowest
   part holding it before the commit and an added one on the narrowest after, and the parts the
   commit moved — a file renamed, a part gone from one place and come to another with its
   signature and body, where one alone on each side has them, or at its place in a renamed file.

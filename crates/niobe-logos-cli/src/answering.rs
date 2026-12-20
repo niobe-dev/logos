@@ -185,6 +185,7 @@ pub(crate) fn node(asked: &ask::Node) -> Result<NodeRead, Failure> {
         &mut read.here.index,
         &read.here.root,
         history::ASKED,
+        &read.here.languages,
     )
     .map_err(failed)?;
     let tree = read.graph.tree();
