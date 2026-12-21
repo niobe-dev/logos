@@ -148,9 +148,10 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   package each names, a file's nearest above it found by its folders — reads it whole or as its parts alone (`Reading`), and may name the compiler-grade
   indexer `index --precise` runs (`Indexer`), handed where to write and the surroundings
   (`Invocation`), may say which of that indexer's symbols names a declaration adding to one made
-  elsewhere (`adds_to_another`), and resolves the uses of the files it read by its
+  elsewhere (`adds_to_another`) and which it guessed at for a name it could not resolve
+  (`guessed`), and resolves the uses of the files it read by its
   own rules (`Language::resolve`); `Languages` is the set a run reads in — Rust, Python,
-  TypeScript, JavaScript and Go built in, no two naming one parser, a file read in the first that claims it, and its uses resolved by
+  TypeScript, JavaScript, Go and Java built in, no two naming one parser, a file read in the first that claims it, and its uses resolved by
   that language alone (`Languages::resolve`), so no Rust rule joins a Python use — and nothing
   outside a language's own module names its extension, its reader or its indexer.
   `rust.rs` is `Rust`, that language, and reads it — `read_rust` with the uses of names a file makes, `read_rust_parts`
@@ -240,14 +241,38 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   run; it loads the packages `./...` finds with `go list`, which may download the modules the
   `go.mod` requires and runs none of the code, and indexes the module at the root alone — a
   module nested below it, and a repository with no `go.mod` at its root, are left to the syntax
-  tier, as is a file a build constraint leaves out on the machine it runs on. `grammar.rs` is the node
+  tier, as is a file a build constraint leaves out on the machine it runs on. `java.rs` is `Java`
+  (`.java`), read with tree-sitter's Java grammar and named as scip-java 0.14.2 names a part: every
+  file in the package `.`, as scip-java names a repository's own code, its namespaces those its
+  `package` declaration names; a class, interface, enum, record or annotation type a type under
+  the type it is written in, a method, constructor (`<init>`) or annotation element a method under
+  its type, the second of one name `(+1)` in the order written, and a type declared in a method's
+  body, a lambda's in it too, a type under the method — but none in an anonymous class, an enum
+  constant's body, an initializer or a field's value, which scip-java names as local or by a name
+  Logos does not read; a field, an enum constant and a record component no part. A part's span
+  starts at the comments directly above it, its annotations inside it; its surface is what code
+  outside the package sees — public types and their public and protected members, an interface's
+  that are not private, fields without their values and enum constants by name — and a package
+  of more names than a symbol holds names no part. Its uses are not read from the text. Its
+  indexer is scip-java, run at the root as `index --build-tool=scip --scip-config <work>/scip-java.json
+  --output <file> --targetroot <work>/target`, the configuration `{}` written into the work
+  directory (`Indexer::files`), so it compiles every `.java` file under the root but hidden ones
+  with the JDK's `javac` and its own plugin alone — no Maven, Gradle or sbt, no annotation
+  processor, no code of the repository's, its classes written to a temporary directory it removes
+  — and indexes what javac can place without the project's dependencies, a name it cannot
+  resolve guessed as one of the repository's own (`org/junit/Test#`, `SquareTest#assertEquals#`),
+  which `guessed` tells by its being defined nowhere and no member of a type defined — an enum's
+  `values()` and a record's accessors are such members — so it joins nothing and is not counted
+  unjoined. One `javac` compiles the whole root, so of two files declaring one class the one
+  javac refuses as a duplicate is left unindexed. `grammar.rs` is the node
   kinds the reader acts on, per grammar, and the kinds a hash marks where they start and end
   (`marked`): Python's blocks and statements, since indentation is no token, so a statement
   moved out of its block changes the hash, and none of Rust's; TypeScript's and JavaScript's
   statements and members, so that a `;` left out, which a line break stands for, hashes as one
   written, every `;` being dropped (`dropped`) but those a `for` holds (`dropped_kept_in`); Go's
   statements, declarations and members, its `;` dropped but in a `for` clause and before an `if`'s
-  or a `switch`'s condition, and an empty statement no mark, since gofmt takes it out; and
+  or a `switch`'s condition, and an empty statement no mark, since gofmt takes it out; none of
+  Java's, which ends every statement with a token; and
   JSX text read word by word (`spaced`), so a line broken in it changes nothing. `tokens.rs` feeds a node's tokens
   to a hash, a mark where a marked node starts and ends, comments
   and spacing left out and a comma before `}` or `]` too, since a formatter adds one and it
@@ -310,7 +335,12 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   surface rules on small sources — a reformat, a `;` joining statements, a statement moved out of
   its block, an exported or unexported signature, field, constant or variable changed — thousands
   of seeded random sources to reading into well-formed parts, and hundreds of seeded respacings to
-  hashing as the source did; `tests/readme/` reads a fixture README's tables for it and `tests/fixture.rs`.
+  hashing as the source did; `tests/java.rs` holds the `tests/fixtures/javashapes/` repository —
+  overloads and constructors numbered in order, a nested class, enum, record and annotation type,
+  a local class in a method and in a lambda and one in an anonymous class, a test and a file of the
+  unnamed package — to its README's tables, worked out by hand and checked against scip-java's
+  index, its hashing and surface rules on small sources, and seeded random sources and
+  respacings as Go's are; `tests/readme/` reads a fixture README's tables for it and `tests/fixture.rs`.
   `tests/trees.rs` reads thousands of seeded random sources and every Rust file of this
   repository, each placed by `place` and read back from its store as it was, a use in one crate
   reaching a part of another among them, and, ignored, the tree `LOGOS_READ_DIR` names,
@@ -425,7 +455,10 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   re-exported — the same way; and the index scip-go 0.2.10 wrote of the `gocalls` fixture — a
   package in two files, another importing it by the module's path, a command, a method called
   through an interface and one through a struct, a struct's field named — the same way, its README
-  saying how each field's reference joins its struct. The `tsmerge` fixture is a name declared twice, overloads and a
+  saying how each field's reference joins its struct; and the index scip-java 0.14.2 wrote of the
+  `javacalls` fixture — three packages, types imported by name, a method called through an
+  interface and one through a class, a constructor called by `new`, a public field read from
+  another package — the same way, its README saying how each reference joins. The `tsmerge` fixture is a name declared twice, overloads and a
   `declare module` and `declare global` adding to another's, which scip-typescript names once for
   each declaration wherever the name is written.
 - **`crates/niobe-logos-records/`** — records, in the format `docs/records.md` lays out, as bytes:
@@ -472,7 +505,7 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   index`. `index --precise` runs `precise.rs` after it: the indexer of each language that has one and
   claimed a file indexed, in the set's order, run once for all the languages sharing it
   (`indexers`) — `rust-analyzer scip` for Rust, `scip-python index` for Python, `scip-typescript
-  index` for TypeScript and JavaScript, `scip-go index` for Go — each found on the
+  index` for TypeScript and JavaScript, `scip-go index` for Go, `scip-java index` for Java — each found on the
   absolute entries of `PATH`, handed the surroundings the files were placed among and a work
   directory under the cache that holds any file it names (`Invocation`), run in the repository with its build there
   (`CARGO_TARGET_DIR`), nothing on its standard input, a mebibyte of its output read and fifteen
@@ -498,7 +531,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   declarations the compiler names there — the first of them that adds to none
   (`Language::adds_to_another`), or else the first, and of those the one that is a part itself
   before one reached through what holds it, a name whose own declaration is outside the
-  repository no use of what adds to it:
+  repository no use of what adds to it, and a name the language says the compiler guessed at
+  (`Language::guessed`, handed every symbol a document defines) a use of nothing:
   through the longest module that path names before the part's
   own name, direct where that module holds the part, unsaid where no path is written or where it
   runs through the module the use is in or one around it other than the crate's root — `super::`
@@ -610,9 +644,13 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   project the deepest first, writing nothing in the repository, its links the README's; and
   against a stand-in `scip-go` writing the `gocalls` index: Go compiled at the root with its
   version and remote given and `GOTOOLCHAIN` `local`, writing nothing in the repository, its links
-  the README's. `tests/go_graph.rs` builds the graph for the `gocalls` fixture and holds its
+  the README's; and against a stand-in `scip-java` writing the `javacalls` index: Java compiled
+  at the root through a configuration holding `{}` in the work directory, writing nothing in the
+  repository, its links the README's. `tests/go_graph.rs` builds the graph for the `gocalls` fixture and holds its
   callers and links to that README, each field's reference a use of its struct, and a file edited
-  since the compiler read it left with no use, since no use of Go is read from the text.
+  since the compiler read it left with no use, since no use of Go is read from the text;
+  `tests/java_graph.rs` does the same for the `javacalls` fixture, a constructor called by `new`
+  a call and a type named on an import line a naming from the file.
   `tests/script_graph.rs` builds the graph for the `tscalls` fixture and holds its callers and
   links to that README, a file edited since the compiler read it left with no use, since no use of
   TypeScript or JavaScript is read from the text, and for the `tsmerge` fixture, one use for each
@@ -779,8 +817,8 @@ Every file that can carry a comment starts with the SPDX header, followed by a b
 ```
 
 - Rust (`.rs`): `//` comments, before any `//!` doc comment or `#![…]` attribute.
-- TypeScript, JavaScript and Go (`.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs`, `.cjs`,
-  `.go`) and a `go.mod`: the same two lines with `//`.
+- TypeScript, JavaScript, Go and Java (`.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs`,
+  `.cjs`, `.go`, `.java`) and a `go.mod`: the same two lines with `//`.
 - TOML, YAML, Python, `.gitignore`, `.gitattributes`: the same two lines with `#`.
 - Shell scripts (`.sh`): the same two lines with `#`, directly under the `#!` line.
 - Markdown: the two lines inside a leading `<!-- … -->` block.
@@ -832,7 +870,9 @@ Where tests live:
   `const` of many functions, deep brackets and JSX, and many functions and class members, and in
   Go many functions, types and methods, a struct of many fields and an interface of many methods,
   comments piled above one function and one name declared many times, and deep brackets and a
-  receiver of many pointers — at one size and four times it, the fastest of eleven readings of each, the
+  receiver of many pointers, and in Java many classes, methods and overloads, a class of many
+  overloads, fields and constants, many local classes and comments above one method, deep
+  brackets and local classes nested deep, and a package of many names over many classes — at one size and four times it, the fastest of eleven readings of each, the
   tests taking turns on a lock, and holds the ratio under the 8 that a reader going back over
   what it read would pass. `niobe-logos-cli/tests/index_budget.rs` holds indexing to absolute
   budgets, the fastest of three cold runs and the median of eleven after a save; `cargo xtask ci`

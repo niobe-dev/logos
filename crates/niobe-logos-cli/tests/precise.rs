@@ -65,6 +65,17 @@ const GO_SOURCES: [&str; 6] = [
     "README.md",
 ];
 
+const JAVA_SOURCES: [&str; 8] = [
+    "src/main/java/com/example/App.java",
+    "src/main/java/com/example/report/Report.java",
+    "src/main/java/com/example/shapes/Shape.java",
+    "src/main/java/com/example/shapes/Shapes.java",
+    "src/main/java/com/example/shapes/Square.java",
+    "src/main/java/com/example/shapes/Unit.java",
+    "src/test/java/com/example/shapes/SquareTest.java",
+    "README.md",
+];
+
 fn fixture() -> PathBuf {
     fixture_of("calls")
 }
@@ -688,4 +699,98 @@ fn go_is_compiled_by_scip_go_at_the_root_with_the_installed_toolchain_alone() {
     );
     assert!(links.contains("cmd -> report  1 uses\n"), "{links}");
     assert!(links.contains("report -> shapes  7 uses\n"), "{links}");
+}
+
+/// A repository holding the `javacalls` fixture's files, committed.
+fn javacalls() -> Scratch {
+    let scratch = Scratch::new();
+    for path in JAVA_SOURCES {
+        scratch.write(
+            path,
+            &fs::read(fixture_of("javacalls").join(path)).expect("the fixture is there"),
+        );
+    }
+    scratch.git(&["init", "-q"]);
+    scratch.commit_all();
+    scratch
+}
+
+/// A stand-in `scip-java` in the stand-ins' directory, which appends where
+/// it ran and its arguments to `mark`, and what the configuration it was
+/// handed, `$4`, holds to `configuration`, and copies the `javacalls`
+/// fixture's index to the file it was asked to write, `$6`.
+fn java_stand_in(scratch: &Scratch) -> PathBuf {
+    let bin = scratch.cache("bin");
+    fs::create_dir_all(&bin).expect("a directory is made");
+    write_executable(
+        &bin.join("scip-java"),
+        &format!(
+            "#!/bin/sh\necho \"$PWD|$*\" >> '{}'\ncat \"$4\" >> '{}'\ncp '{}' \"$6\"\n",
+            scratch.cache("mark").display(),
+            scratch.cache("configuration").display(),
+            fixture_of("javacalls").join("index.scip").display()
+        ),
+    );
+    bin
+}
+
+#[test]
+fn java_is_compiled_by_scip_java_at_the_root_with_a_configuration_naming_nothing() {
+    let scratch = javacalls();
+    let bin = java_stand_in(&scratch);
+
+    let output = logos(&scratch, &bin, &["index", "--precise"]);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let said = text(&output.stdout);
+    assert!(said.contains("compiled by scip-java 0.14.2"), "{said}");
+    assert!(said.contains("7 of 7 Java files kept"), "{said}");
+
+    let marks = marks(&scratch);
+    let [mark] = marks.as_slice() else {
+        panic!("one run: {marks:?}");
+    };
+    let fields: Vec<&str> = mark.split('|').collect();
+    assert_eq!(fields.first().copied(), scratch.repo().to_str());
+    let arguments: Vec<&str> = fields.get(1).expect("its arguments").split(' ').collect();
+    let cache = fs::canonicalize(scratch.cache("cache")).expect("the cache is there");
+    let under_cache = |at: usize| {
+        arguments
+            .get(at)
+            .is_some_and(|file| Path::new(file).starts_with(&cache))
+    };
+    assert_eq!(
+        arguments.get(..3),
+        Some(&["index", "--build-tool=scip", "--scip-config"][..]),
+        "{mark}"
+    );
+    assert!(
+        under_cache(3)
+            && arguments
+                .get(3)
+                .is_some_and(|file| file.ends_with("/scip-java.json")),
+        "{mark}"
+    );
+    assert_eq!(arguments.get(4).copied(), Some("--output"), "{mark}");
+    assert!(under_cache(5), "{mark}");
+    assert_eq!(arguments.get(6).copied(), Some("--targetroot"), "{mark}");
+    assert!(under_cache(7) && arguments.len() == 8, "{mark}");
+    let configuration =
+        fs::read_to_string(scratch.cache("configuration")).expect("the stand-in read it");
+    assert_eq!(configuration, "{}\n");
+    let mut written: Vec<PathBuf> = common::files_under(&scratch.repo());
+    written.sort();
+    let mut expected: Vec<PathBuf> = JAVA_SOURCES
+        .iter()
+        .map(|source| scratch.repo().join(source))
+        .collect();
+    expected.sort();
+    assert_eq!(written, expected);
+
+    let links = text(&logos(&scratch, &bin, &["links", "src/main/java/com/example"]).stdout);
+    assert!(
+        links.contains("compiler  scip-java 0.14.2, 7 files at"),
+        "{links}"
+    );
+    assert!(links.contains("App.java -> report  3 uses\n"), "{links}");
+    assert!(links.contains("report -> shapes  11 uses\n"), "{links}");
 }

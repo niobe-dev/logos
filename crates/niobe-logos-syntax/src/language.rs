@@ -104,6 +104,16 @@ pub trait Language: Send + Sync {
         false
     }
 
+    /// Whether a compiler's `symbol`, named where the file's code could not
+    /// be resolved, is a guess at a name of the repository's own rather
+    /// than one: `defined` says whether a file the compiler read defines a
+    /// symbol. A guess is a use of nothing the repository holds, never of
+    /// the part that would hold the name guessed.
+    fn guessed(&self, symbol: &Symbol, defined: &dyn Fn(&Symbol) -> bool) -> bool {
+        let _ = (symbol, defined);
+        false
+    }
+
     /// The parts the uses of `files`, each read in this language, reach
     /// among them, by the language's own rules; none where it reads no
     /// uses.
@@ -130,6 +140,7 @@ impl Languages {
                 Box::new(crate::script::TypeScript),
                 Box::new(crate::script::JavaScript),
                 Box::new(crate::go::Go),
+                Box::new(crate::java::Java),
             ],
         }
     }

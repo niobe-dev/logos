@@ -57,6 +57,13 @@ const GOCALLS: Fixture = Fixture {
     version: "0.2.10",
 };
 
+const JAVACALLS: Fixture = Fixture {
+    dir: "tests/fixtures/javacalls",
+    packages: &["."],
+    tool: "scip-java",
+    version: "0.14.2",
+};
+
 fn index() -> Vec<u8> {
     index_of(&CALLS)
 }
@@ -203,6 +210,16 @@ fn the_go_fixtures_index_holds_each_file_once_and_said_who_wrote_it() {
 #[test]
 fn every_go_definition_and_reference_is_where_the_readme_puts_it() {
     each_definition_and_reference_is_where_the_readme_puts_it(&GOCALLS);
+}
+
+#[test]
+fn the_java_fixtures_index_holds_each_file_once_and_said_who_wrote_it() {
+    holds_each_file_once_and_says_who_wrote_it(&JAVACALLS);
+}
+
+#[test]
+fn every_java_definition_and_reference_is_where_the_readme_puts_it() {
+    each_definition_and_reference_is_where_the_readme_puts_it(&JAVACALLS);
 }
 
 #[test]

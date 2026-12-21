@@ -273,3 +273,21 @@ pub(crate) const GO: Grammar = Grammar {
     ],
     spaced: &[],
 };
+
+pub(crate) const JAVA: Grammar = Grammar {
+    items: &[],
+    comments: &["line_comment", "block_comment"],
+    attribute: "",
+    visibility: "",
+    separator: b",",
+    // A trailing comma means nothing before the `}` that closes an array's
+    // or an annotation's values, nor before the `;` or `}` that ends an
+    // enum's constants; Java allows one nowhere else.
+    quiet_before: &[b"}", b";"],
+    // Java ends every statement with a token and opens every block with
+    // one, so no bound needs hashing of its own.
+    marked: &[],
+    dropped: b"",
+    dropped_kept_in: &[],
+    spaced: &[],
+};

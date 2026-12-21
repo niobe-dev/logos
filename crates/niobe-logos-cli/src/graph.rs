@@ -275,6 +275,7 @@ pub fn build(
     let (nodes, parts) = nodes(files, &mut counts)?;
     let tree = Tree::new(nodes).map_err(GraphError::Tree)?;
     let parts = Parts::of(files, parts);
+    let defined = defined(compiled);
     let mut uses = Vec::new();
     let mut guessed: BTreeSet<&RepoPath> = BTreeSet::new();
     for file in files {
@@ -285,6 +286,7 @@ pub fn build(
                     parts: &parts,
                     tree: &tree,
                     language: languages.of(file.path),
+                    defined: &defined,
                 };
                 exact(file, read.document, &joining, &mut uses, &mut counts);
             }
@@ -472,6 +474,21 @@ fn namespaces<'a>(descriptors: impl Iterator<Item = &'a Descriptor>) -> Option<V
         .collect()
 }
 
+/// Every symbol a document the compiler wrote defines, as of whatever
+/// content it read.
+fn defined<'a>(compiled: &'a HashMap<RepoPath, Compiled<'_>>) -> HashSet<&'a Symbol> {
+    compiled
+        .values()
+        .flat_map(|read| {
+            read.document
+                .occurrences()
+                .iter()
+                .filter(|occurrence| occurrence.role() == Role::Definition)
+                .map(|occurrence| read.document.symbol(occurrence))
+        })
+        .collect()
+}
+
 /// The compiler's uses in `file`, from `document`, each exact: one for each
 /// place a name is written, however many declarations the compiler names
 /// there.
@@ -499,12 +516,15 @@ fn exact(
             .filter(|written| !matches!(written.descriptors().last(), Descriptor::Namespace(_)))
             .map(|written| {
                 let symbol = renamed(written);
+                let guessed = joining.language.is_some_and(|language| {
+                    language.guessed(written, &|one| joining.defined.contains(one))
+                });
                 Declared {
                     adds: joining
                         .language
                         .is_some_and(|language| language.adds_to_another(written)),
-                    to: joining.parts.reached(&symbol),
-                    ours: joining.parts.packages.contains(symbol.package()),
+                    to: (!guessed).then(|| joining.parts.reached(&symbol)).flatten(),
+                    ours: !guessed && joining.parts.packages.contains(symbol.package()),
                     symbol,
                 }
             })
@@ -517,12 +537,13 @@ fn exact(
     }
 }
 
-/// What a use is joined among: the parts, the tree, and the language of the
-/// file it is written in.
+/// What a use is joined among: the parts, the tree, the language of the
+/// file it is written in, and every symbol the compiler defined.
 struct Joining<'a> {
     parts: &'a Parts,
     tree: &'a Tree,
     language: Option<&'a dyn Language>,
+    defined: &'a HashSet<&'a Symbol>,
 }
 
 /// One declaration the compiler names where a name is written.

@@ -22,6 +22,7 @@
 
 mod go;
 mod grammar;
+mod java;
 mod language;
 mod layout;
 mod python;
@@ -40,6 +41,7 @@ use niobe_logos_core::symbol::SymbolError;
 use niobe_logos_core::{NodeKind, Sha256, Symbol};
 
 pub use go::{GO_PARSER, Go};
+pub use java::{JAVA_PARSER, Java};
 pub use language::{Indexer, Invocation, Language, Languages, LanguagesError, Reading};
 pub use layout::{Place, place};
 pub use python::{PYTHON_PARSER, Python, module_name};

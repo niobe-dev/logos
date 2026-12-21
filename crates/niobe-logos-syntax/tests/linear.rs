@@ -2,7 +2,8 @@
 // Copyright (c) Viacheslav Shynkarenko
 
 //! Reading a file four times as long, and resolving its uses, takes about
-//! four times as long, in Rust, Python, TypeScript, JavaScript and Go, for
+//! four times as long, in Rust, Python, TypeScript, JavaScript, Go and
+//! Java, for
 //! each shape of file that a reader going back over what it read would
 //! take sixteen times as long on.
 //!
@@ -20,7 +21,7 @@ use std::time::{Duration, Instant};
 
 use niobe_logos_core::RepoPath;
 use niobe_logos_syntax::{
-    Go, JavaScript, Language, Python, ReadFile, Reading, Surroundings, TypeScript, read_rust,
+    Go, Java, JavaScript, Language, Python, ReadFile, Reading, Surroundings, TypeScript, read_rust,
     resolve,
 };
 
@@ -645,6 +646,93 @@ fn a_go_body_of_deep_brackets_and_a_receiver_of_many_pointers_read_in_linear_tim
             "(".repeat(count),
             ")".repeat(count),
             "*".repeat(count)
+        )
+    });
+}
+
+fn read_java_file(source: &str) {
+    read_script_file(&Java, "M.java", source);
+}
+
+fn assert_linear_java(shape: &str, write: impl Fn(usize) -> String) {
+    assert_linear_in(shape, read_java_file, write);
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn many_java_classes_methods_and_overloads_read_in_linear_time() {
+    assert_linear_java("java declarations", |count| {
+        let classes: String = (0..count)
+            .map(|at| {
+                format!(
+                    "/** Doc {at}. */\npublic class C{at}<T> extends B implements I {{\n\
+                     \tpublic static final int F{at} = {at};\n\
+                     \tC{at}() {{}}\n\tC{at}(int x) {{ this(); }}\n\
+                     \t@Override\n\tpublic int m(int x) {{ return x + {at}; }}\n\
+                     \tenum E {{ A, B {{ void f() {{}} }}; void f() {{}} }}\n\
+                     \trecord R(int a) {{ R {{ }} }}\n}}\n"
+                )
+            })
+            .collect();
+        format!("package m;\n\n{classes}")
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn a_java_class_of_many_overloads_fields_and_constants_reads_in_linear_time() {
+    assert_linear_java("java members", |count| {
+        let members: String = (0..count)
+            .map(|at| {
+                format!(
+                    "\t// Said.\n\tpublic void f(int a{at}) {{}}\n\
+                     \tpublic int x{at}, y{at} = {at};\n\tprotected A() {{}}\n"
+                )
+            })
+            .collect();
+        let constants: String = (0..count).map(|at| format!("K{at}, ")).collect();
+        format!("package m;\n\npublic class A {{\n{members}}}\npublic enum E {{ {constants} }}\n")
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn many_java_local_classes_and_comments_above_one_method_read_in_linear_time() {
+    assert_linear_java("java locals and comments", |count| {
+        format!(
+            "package m;\n\nclass A {{\n{}\tvoid m() {{\n{}\t}}\n}}\n",
+            "\t// Said.\n".repeat(count),
+            "\t\t{ class D { void f() { Runnable r = () -> { class L {} }; } } }\n\
+             \t\tObject o = new Object() { class H {} };\n"
+                .repeat(count)
+        )
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn a_java_body_of_deep_brackets_and_local_classes_nested_deep_read_in_linear_time() {
+    assert_linear_java("java deep nesting", |count| {
+        format!(
+            "package m;\n\nclass A {{\n\tint deep() {{ return {}0{}; }}\n\
+             \tvoid m() {{ {}{} }}\n}}\n",
+            "(".repeat(count),
+            ")".repeat(count),
+            "class L { void m() { ".repeat(count / 10),
+            "} } ".repeat(count / 10)
+        )
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn a_java_package_of_many_names_over_many_classes_reads_in_linear_time() {
+    assert_linear_java("java long package", |count| {
+        let names: Vec<String> = (0..count).map(|at| format!("p{at}")).collect();
+        format!(
+            "package {};\n\n{}",
+            names.join("."),
+            "class A { void f() {} }\n".repeat(count)
         )
     });
 }

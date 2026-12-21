@@ -75,9 +75,9 @@ pub fn rule_for(path: &str) -> Option<Rule> {
 
     let is_agent_definition = path.starts_with(".claude/");
     match Path::new(name).extension().and_then(|e| e.to_str()) {
-        Some("rs" | "ts" | "tsx" | "mts" | "cts" | "js" | "jsx" | "mjs" | "cjs" | "go") => {
-            Some(Rule::LineComment("// "))
-        }
+        Some(
+            "rs" | "ts" | "tsx" | "mts" | "cts" | "js" | "jsx" | "mjs" | "cjs" | "go" | "java",
+        ) => Some(Rule::LineComment("// ")),
         Some("toml" | "yml" | "yaml" | "py") => Some(Rule::LineComment("# ")),
         Some("md") if is_agent_definition => Some(Rule::Frontmatter),
         Some("md") => Some(Rule::HtmlComment),
@@ -162,6 +162,10 @@ mod tests {
         );
         assert_eq!(
             rule_for("crates/niobe-logos-syntax/tests/fixtures/goshapes/go.mod"),
+            Some(Rule::LineComment("// "))
+        );
+        assert_eq!(
+            rule_for("crates/niobe-logos-scip/tests/fixtures/javacalls/src/main/java/App.java"),
             Some(Rule::LineComment("// "))
         );
         assert_eq!(
