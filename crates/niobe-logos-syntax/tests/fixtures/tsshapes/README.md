@@ -10,10 +10,11 @@ whole, for `tests/script.rs`. Everything below was written by hand from the sour
 parser's output, and `tests/script.rs` reads these tables and compares the syntax tier against them.
 After changing a source file, work the tables out again by reading it.
 
-The repository's root is read as the package `tsshapes`. A file is in the package the nearest
-`package.json` above it names; where that names none, the package is named after the folder holding
-it. Its module is each folder from that `package.json` down, then the file's own name with its
-extension. A symbol is written in Logos's form, with scip-typescript's shape: a class, interface,
+A file is placed as scip-typescript 0.6.2 places it when handed every folder holding a
+`tsconfig.json` as a project: walking up from the file's folder, it is in the package the first
+`package.json` that names one names — one naming none is passed over — and in none, written `.`,
+where a folder holding a `tsconfig.json` comes first, or the root does. Its module is each folder
+from there down, then the file's own name with its extension. A symbol is written in Logos's form, with scip-typescript's shape: a class, interface,
 type alias or enum is a type; a function, method, interface method, constructor (`<constructor>`)
 and accessor (`<get>area`, `<set>area`) a method; a `namespace`, `declare module` and `declare
 global` a namespace, `namespace Deeper.Deepest` two; a `const` or a class field holding a function a
@@ -36,8 +37,8 @@ overload the span takes in — besides the files, the parameters, and the non-no
 `legacy.cjs` an `old0:` for the object `module.exports` is set to. It defines `scale()` three times,
 on the lines of its two overloads and of the function, one node here; `Twice#` twice, the second
 counted here as a duplicate, so `Twice#b()`, which it defines inside the second, is no node here.
-Where the two differ is the nameless package: scip-typescript names `packages/nameless/index.ts`'s
-package `.`, where the syntax tier names it after its folder, `nameless`.
+It names `packages/nameless/index.ts`'s package `.`, its `package.json` naming none and its folder
+holding a `tsconfig.json`.
 
 ## Files
 
@@ -52,7 +53,7 @@ package `.`, where the syntax tier names it after its folder, `nameless`.
 | `packages/report/lib/legacy.cjs` | JavaScript | `report` | `lib/legacy.cjs` |
 | `packages/report/lib/mod.mjs` | JavaScript | `report` | `lib/mod.mjs` |
 | `packages/report/lib/card.jsx` | JavaScript | `report` | `lib/card.jsx` |
-| `packages/nameless/index.ts` | TypeScript | `nameless` | `index.ts` |
+| `packages/nameless/index.ts` | TypeScript | `.` | `index.ts` |
 | `tools/build.js` | JavaScript | `tsshapes` | `tools/build.js` |
 
 ## Manifests
@@ -61,8 +62,12 @@ package `.`, where the syntax tier names it after its folder, `nameless`.
 | --- | --- |
 | `package.json` | `tsshapes` |
 | `packages/geometry/package.json` | `@shapes/geometry` |
-| `packages/report/package.json` | `report` |
+| `packages/geometry/tsconfig.json` | none |
 | `packages/nameless/package.json` | none |
+| `packages/nameless/tsconfig.json` | none |
+| `packages/report/package.json` | `report` |
+| `packages/report/tsconfig.json` | none |
+| `tsconfig.json` | none |
 
 ## Nodes of `packages/geometry/src/shapes/square.ts`
 
@@ -162,7 +167,7 @@ package `.`, where the syntax tier names it after its folder, `nameless`.
 
 | Symbol | Kind | Parent | Lines |
 | --- | --- | --- | --- |
-| ``npm nameless . `index.ts`/anon().`` | function | file | 4-4 |
+| ``npm . . `index.ts`/anon().`` | function | file | 4-4 |
 
 ## Nodes of `tools/build.js`
 

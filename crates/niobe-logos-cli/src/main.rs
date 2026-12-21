@@ -60,8 +60,9 @@ commands:
              and keep what it resolved: calls through traits, generics and
              re-exports. rust-analyzer, for Rust, builds the code, running its
              build scripts and macros, and takes a minute or more and gigabytes
-             of memory on a large workspace; scip-python, for Python, reads the
-             code and runs none of it. Each runs only when asked for here
+             of memory on a large workspace; scip-python, for Python, and
+             scip-typescript, for TypeScript and JavaScript, read the code and
+             run none of it. Each runs only when asked for here
   status     say what the index covers: the commit, the files read, the files
              lying over the commit and the files not read
   links [<path>]
@@ -110,11 +111,12 @@ the repository; removing it loses nothing, and rust-analyzer's build is kept
 there too. Private records are kept in the user's data directory (LOGOS_DATA_DIR,
 else XDG_DATA_HOME, else ~/Library/Application Support on macOS and
 ~/.local/share elsewhere). Rust, Python, TypeScript and JavaScript files are
-read, a TypeScript or JavaScript file's parts without the links between them;
-`index --precise` runs rust-analyzer for Rust, which builds the code, and
-scip-python for Python, which reads it and runs none of it. A link from a file changed since its
+read; `index --precise` runs rust-analyzer for Rust, which builds the code, and
+scip-python for Python and scip-typescript for TypeScript and JavaScript, which
+read it and run none of it. A link from a Rust or Python file changed since its
 compiler last ran, or never compiled, is read from the text alone, and says
-best effort.
+best effort; a TypeScript or JavaScript file's links come from its compiler
+alone.
 ";
 
 /// What a run was asked for, read off its arguments.
@@ -419,8 +421,8 @@ fn run_precise(place: &mut Place, done: String) -> Result<String, Failure> {
         .snapshot(&place.root)
         .map_err(|error| stopped(&done, &error.to_string()))?
         .ok_or_else(|| stopped(&done, "the repository is not indexed"))?;
-    let languages = indexed_languages(&place.languages, &before);
-    if languages.is_empty() {
+    let indexers = indexers(&place.languages, &before);
+    if indexers.is_empty() {
         return Err(stopped(
             &done,
             "no language of the files indexed has a compiler-grade indexer",
@@ -428,10 +430,10 @@ fn run_precise(place: &mut Place, done: String) -> Result<String, Failure> {
     }
     let taken = now();
     let work = precise::work_directory(&place.cache, &place.root);
-    let package = history::root_package(&place.root).to_owned();
+    let around = indexing::surroundings(&place.root, &before.manifests);
     let mut ran = Vec::new();
     let mut failed = Vec::new();
-    for (language, indexer) in languages {
+    for (indexer, languages) in indexers {
         let program = Program::find(indexer.program, std::env::var_os("PATH").as_deref())
             .ok_or_else(|| {
                 format!(
@@ -440,10 +442,10 @@ fn run_precise(place: &mut Place, done: String) -> Result<String, Failure> {
                 )
             });
         match program.and_then(|program| {
-            precise::run(&indexer, &program, &place.root, &work, &package)
+            precise::run(&indexer, &program, &place.root, &work, &around)
                 .map_err(|error| error.to_string())
         }) {
-            Ok(scip) => ran.push((language, indexer, scip)),
+            Ok(scip) => ran.push((languages, indexer, scip)),
             Err(why) => failed.push(why),
         }
     }
@@ -466,7 +468,7 @@ fn run_precise(place: &mut Place, done: String) -> Result<String, Failure> {
         .map_err(|error| stopped(&done, &error.to_string()))?
         .ok_or_else(|| stopped(&done, "the repository is not indexed"))?;
     let mut said = done;
-    for (language, indexer, scip) in &ran {
+    for (languages, indexer, scip) in &ran {
         let kept = precise::kept(scip, indexer.program, &before, &after, taken);
         place
             .index
@@ -480,9 +482,11 @@ fn run_precise(place: &mut Place, done: String) -> Result<String, Failure> {
             after
                 .files
                 .iter()
-                .filter(|file| file.parser == language.parser())
+                .filter(|file| languages
+                    .iter()
+                    .any(|language| file.parser == language.parser()))
                 .count(),
-            language.name(),
+            named(languages),
             precise::commit(kept.head.as_ref()),
             skipped.documents,
             skipped.symbols,
@@ -496,24 +500,45 @@ fn run_precise(place: &mut Place, done: String) -> Result<String, Failure> {
     Ok(said)
 }
 
-/// The languages whose compiler-grade indexers `--precise` runs, in the
-/// order of the set: each that has one and claimed a file indexed, with its
-/// indexer. Each keeps an answer of its own, so a repository of two such
-/// languages is read by both.
-fn indexed_languages<'a>(
+/// The compiler-grade indexers `--precise` runs, in the order of the set:
+/// each that a language claiming a file indexed has, once however many of
+/// them share it, with those languages. Each keeps an answer of its own, so
+/// a repository of two languages with indexers of their own is read by both.
+fn indexers<'a>(
     languages: &'a Languages,
     snapshot: &Snapshot,
-) -> Vec<(&'a dyn Language, Indexer)> {
-    languages
-        .iter()
-        .filter_map(|language| Some((language, language.indexer()?)))
-        .filter(|(language, _)| {
-            snapshot
-                .files
-                .iter()
-                .any(|file| file.parser == language.parser())
-        })
-        .collect()
+) -> Vec<(Indexer, Vec<&'a dyn Language>)> {
+    let mut found: Vec<(Indexer, Vec<&'a dyn Language>)> = Vec::new();
+    for language in languages.iter() {
+        let Some(indexer) = language.indexer() else {
+            continue;
+        };
+        if !snapshot
+            .files
+            .iter()
+            .any(|file| file.parser == language.parser())
+        {
+            continue;
+        }
+        match found
+            .iter_mut()
+            .find(|(kept, _)| kept.program == indexer.program)
+        {
+            Some((_, sharing)) => sharing.push(language),
+            None => found.push((indexer, vec![language])),
+        }
+    }
+    found
+}
+
+/// The names of `languages`, in words: `TypeScript and JavaScript`.
+fn named(languages: &[&dyn Language]) -> String {
+    let names: Vec<&str> = languages.iter().map(|language| language.name()).collect();
+    match names.split_last() {
+        Some((last, [])) => (*last).to_owned(),
+        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+        None => String::new(),
+    }
 }
 
 fn run_links(path: Option<&std::ffi::OsStr>) -> Result<String, Failure> {
@@ -549,9 +574,9 @@ fn run_links(path: Option<&std::ffi::OsStr>) -> Result<String, Failure> {
         .tree()
         .links_at(&level, graph.uses())
         .map_err(failed)?;
-    let indexers: Vec<&str> = indexed_languages(&place.languages, loaded.snapshot())
+    let indexers: Vec<&str> = indexers(&place.languages, loaded.snapshot())
         .into_iter()
-        .map(|(_, indexer)| indexer.program)
+        .map(|(indexer, _)| indexer.program)
         .collect();
     Ok(shown_links(&loaded, &graph, &level, &links, &indexers))
 }

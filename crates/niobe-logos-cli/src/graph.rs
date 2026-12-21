@@ -502,12 +502,17 @@ fn exact(
                 |symbol| NodeId::Symbol(Box::new(symbol.clone())),
             );
         let written_as = written_path(file, occurrence, symbol.name().as_str());
+        let function = matches!(&to, NodeId::Symbol(reached) if **reached == symbol)
+            && tree
+                .get(&to)
+                .is_some_and(|node| node.kind() == NodeKind::Function);
         let kind = kind(
             written_as
                 .as_ref()
                 .map(|written| written.kind)
                 .or_else(|| imported_on(file, occurrence.line())),
             &symbol,
+            function,
         );
         let route = written_as.map_or(Route::Unwritten, |written| {
             route(
@@ -591,12 +596,15 @@ fn imported_on(file: &File<'_>, line: usize) -> Option<LinkKind> {
 }
 
 /// What a use does: what the line's path does where it imports or
-/// implements, else a call where the part is a function, else a naming.
-fn kind(written: Option<LinkKind>, symbol: &Symbol) -> LinkKind {
+/// implements, else a call where the part is a function — named as a
+/// method, or reached by its own name where the syntax tier reads it as a
+/// function, as a `const` holding an arrow function is — else a naming.
+fn kind(written: Option<LinkKind>, symbol: &Symbol, function: bool) -> LinkKind {
     match written {
         Some(kind @ (LinkKind::Imports | LinkKind::Implements)) => kind,
         Some(LinkKind::Calls | LinkKind::References) | None => match symbol.descriptors().last() {
             Descriptor::Method { .. } => LinkKind::Calls,
+            _ if function => LinkKind::Calls,
             _ => LinkKind::References,
         },
     }

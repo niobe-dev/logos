@@ -24,7 +24,7 @@ use niobe_logos_core::{CommitId, RepoPath, Sha256, Symbol};
 use niobe_logos_index::{Precise, PreciseFile, Snapshot};
 use niobe_logos_repo::{Limits, Program, RunError};
 use niobe_logos_scip::{LARGEST, Role, Scip, ScipError};
-use niobe_logos_syntax::{Indexer, Invocation};
+use niobe_logos_syntax::{Indexer, Invocation, Surroundings};
 
 /// How long the indexer is waited for. It took 60 s on a workspace of 1,600
 /// Rust files and 90 s on one of 230 with heavier dependencies.
@@ -52,15 +52,15 @@ pub fn work_directory(cache: &Path, root: &Path) -> PathBuf {
 }
 
 /// Runs `indexer`, found as `program`, over the repository at `root`, whose
-/// files directly under it are read as part of `root_package`, working in
-/// `work`, and reads what it wrote. The file it wrote is removed once read,
+/// files are placed among `around`, working in `work`, and reads what it
+/// wrote. The file it wrote is removed once read,
 /// what it held being kept in the index.
 pub fn run(
     indexer: &Indexer,
     program: &Program,
     root: &Path,
     work: &Path,
-    root_package: &str,
+    around: &Surroundings,
 ) -> Result<Scip, PreciseError> {
     DirBuilder::new()
         .recursive(true)
@@ -79,7 +79,7 @@ pub fn run(
     let invocation = Invocation {
         written: &written,
         work,
-        root_package,
+        around,
     };
     let arguments = (indexer.arguments)(&invocation);
     let arguments: Vec<&std::ffi::OsStr> = arguments.iter().map(AsRef::as_ref).collect();

@@ -87,6 +87,23 @@ impl Surroundings {
         self.lookup(file, "")
     }
 
+    /// The manifest `file` in `folder`, the root being the empty one, where
+    /// one is listed there: the package it names, where it names one that
+    /// can be read.
+    #[must_use]
+    pub fn at(&self, folder: &str, file: &str) -> Option<Option<&str>> {
+        self.lookup(file, folder).map(|(_, package)| package)
+    }
+
+    /// The folders holding a manifest `file`, in order, the root being the
+    /// empty one.
+    pub fn holding(&self, file: &str) -> impl Iterator<Item = &str> {
+        self.manifests
+            .keys()
+            .filter(move |(name, _)| name == file)
+            .map(|(_, folder)| folder.as_str())
+    }
+
     fn lookup(&self, file: &str, folder: &str) -> Option<(&str, Option<&str>)> {
         self.manifests
             .get_key_value(&(file.to_owned(), folder.to_owned()))

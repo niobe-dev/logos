@@ -142,11 +142,12 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   constructors (`Span::new`, `Item::new`, `FileItems::new`) build parts for a language read
   without tree-sitter, refusing two parts of one name and a part whose parent is none.
   `language.rs` is the seam every language is read through: a `Language` names itself, claims a
-  file by its path, names the parser its stores are kept under, may name the file its packages
+  file by its path, names the parser its stores are kept under, may name the files its packages
   are named in (`Manifest`), places a file in a package and module among its `Surroundings` —
   `surroundings.rs`: the root package's name and the manifests the repository lists with the
   package each names, a file's nearest above it found by its folders — reads it whole or as its parts alone (`Reading`), and may name the compiler-grade
-  indexer `index --precise` runs (`Indexer`), and resolves the uses of the files it read by its
+  indexer `index --precise` runs (`Indexer`), handed where to write and the surroundings
+  (`Invocation`), and resolves the uses of the files it read by its
   own rules (`Language::resolve`); `Languages` is the set a run reads in — Rust, Python,
   TypeScript and JavaScript built in, no two naming one parser, a file read in the first that claims it, and its uses resolved by
   that language alone (`Languages::resolve`), so no Rust rule joins a Python use — and nothing
@@ -190,10 +191,12 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   and it runs none of the project's code. `script.rs` is `TypeScript` (`.ts`, `.tsx`, `.mts`,
   `.cts`) and `JavaScript` (`.js`, `.jsx`, `.mjs`, `.cjs`), each read with tree-sitter's grammar
   of the file's dialect — TSX's for `.tsx` and JavaScript's, which reads JSX, for the rest of
-  JavaScript's — and named as scip-typescript 0.6.2 names a part: the package the nearest
-  `package.json` above the file names (`PACKAGE_JSON`, its manifest), or that folder's name where
-  it names none, the root package's where there is none, the module each folder from there down
-  and the file's name with its extension; a class, interface, type alias or enum a type, a
+  JavaScript's — and named as scip-typescript 0.6.2 names a part when handed every folder holding
+  a `tsconfig.json` as a project: from the file's folder up, the first folder whose `package.json`
+  (`PACKAGE_JSON`) names a package is that package, and a folder with a `tsconfig.json`
+  (`TSCONFIG`) and no named package the package `.`, a `package.json` naming none passed over, the
+  module each folder from there down and the file's name with its extension, and `.` with the
+  whole path where neither is found; a class, interface, type alias or enum a type, a
   function, method, constructor (`` `<constructor>` ``), accessor (`` `<get>x` ``, `` `<set>x` ``)
   or a `const` or class field holding a function a method or term under what holds it, a
   `namespace` — `A.B` two — `declare module "x"` and `declare global` a namespace; overload
@@ -207,7 +210,15 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   public members' — neither `#private` nor `private` or `protected` — a binding's names and
   types and a function's parameters without its value, a namespace's own exports, and anything
   else exported as written; CommonJS's `module.exports` is not read. Its uses are not read from
-  the text, so its links come from the compiler tier alone. `grammar.rs` is the node
+  the text, so its links come from the compiler tier alone; read whole, each line of an import or
+  a re-export at the top of a file is kept as an import naming no path, so a use the compiler
+  reads there is an import, since scip-typescript marks none. Its indexer, for both languages,
+  is scip-typescript, run once as `index --output <file> --no-progress-bar` and every folder
+  holding a listed `tsconfig.json`, the deepest first, since it indexes a file under the first
+  project holding it, each written `./<folder>` or `.` so none reads as an option; it is not
+  handed `--yarn-workspaces` or `--pnpm-workspaces`, which run yarn or pnpm in the repository,
+  nor `--infer-tsconfig`, which writes one there, so a JavaScript project with no
+  `tsconfig.json` is left to the syntax tier. `grammar.rs` is the node
   kinds the reader acts on, per grammar, and the kinds a hash marks where they start and end
   (`marked`): Python's blocks and statements, since indentation is no token, so a statement
   moved out of its block changes the hash, and none of Rust's; TypeScript's and JavaScript's
@@ -375,7 +386,11 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   byte and reads random bytes, none of which may panic; and the index scip-python 0.6.8 wrote of
   the `pycalls` fixture — a package whose `__init__.py` re-exports a class and holds a function,
   relative imports, a method called through a subclass — against its README's tables the same
-  way, the README saying which three references name a module the project does not define.
+  way, the README saying which three references name a module the project does not define; and
+  the index scip-typescript 0.6.2 wrote of the `tscalls` fixture — two packages under a root
+  naming none, one importing the other by name through `paths`, a script in no package, a method
+  called through an interface, a function held in a `const` and called from JavaScript, a class
+  re-exported — the same way.
 - **`crates/niobe-logos-records/`** — records, in the format `docs/records.md` lays out, as bytes:
   it touches no file. Depends on `niobe-logos-core` and on `toml`'s parser alone, without serde.
   `write.rs` is `write`, the one form a decision is written in — its keys in a fixed order, one
@@ -418,10 +433,11 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   that parser and that place is kept, the reading and the parsing spread over the machine's processors. Nothing
   is answered from git hooks or a process left running: the index is as new as the last `logos
   index`. `index --precise` runs `precise.rs` after it: the indexer of each language that has one and
-  claimed a file indexed, in the set's order — `rust-analyzer scip` for Rust, `scip-python index`
-  for Python — each found on the
-  absolute entries of `PATH`, handed the root package and a work directory under the cache that
-  holds any file it names (`Invocation`), run in the repository with its build there
+  claimed a file indexed, in the set's order, run once for all the languages sharing it
+  (`indexers`) — `rust-analyzer scip` for Rust, `scip-python index` for Python, `scip-typescript
+  index` for TypeScript and JavaScript — each found on the
+  absolute entries of `PATH`, handed the surroundings the files were placed among and a work
+  directory under the cache that holds any file it names (`Invocation`), run in the repository with its build there
   (`CARGO_TARGET_DIR`), nothing on its standard input, a mebibyte of its output read and fifteen
   minutes waited — and only when the operator types it, since rust-analyzer builds the code and
   runs its build scripts and macros: nothing a repository holds asks for it, and nothing on the
@@ -439,7 +455,9 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   each file's syntax names, a part named twice kept once and counted, and the uses between them —
   the compiler's, exact, for each file whose content is what its SCIP document was read from, and
   the syntax tier's, best effort, for every other — each compiler use's kind and way read from the
-  path the file writes on its line, an import where the syntax tier read an import on the line:
+  path the file writes on its line, an import where the syntax tier read an import on the line,
+  a call where it reaches a function named as written and nothing writes the way, a `const`
+  holding an arrow function among them:
   through the longest module that path names before the part's
   own name, direct where that module holds the part, unsaid where no path is written or where it
   runs through the module the use is in or one around it other than the crate's root — `super::`
@@ -546,7 +564,12 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   stand-in `scip-python` writing the `pycalls` index: a Python repository compiled, run in the
   repository with its arguments and an environment file naming no package, writing nothing
   there; Rust and Python in one repository, both answers kept and listed; and one of the two
-  failing, the other's kept and the failure said.
+  failing, the other's kept and the failure said; and against a stand-in `scip-typescript`
+  writing the `tscalls` index: TypeScript and JavaScript compiled by one run, handed every
+  project the deepest first, writing nothing in the repository, its links the README's.
+  `tests/script_graph.rs` builds the graph for the `tscalls` fixture and holds its callers and
+  links to that README, a file edited since the compiler read it left with no use, since no use of
+  TypeScript or JavaScript is read from the text.
   `tests/language.rs` hands the indexer a toy language beside Rust, read through the `Language`
   interface alone — claimed, parsed, in the tree, decided on and read through its history — and
   indexes a Python file with the built-in set, its parts in the tree, each language handed the

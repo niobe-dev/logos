@@ -115,7 +115,7 @@ impl Language for Python {
                     OsString::from("index"),
                     OsString::from("."),
                     OsString::from("--project-name"),
-                    OsString::from(invocation.root_package),
+                    OsString::from(invocation.around.root_package()),
                     OsString::from("--project-version"),
                     OsString::from("."),
                     OsString::from("--environment"),

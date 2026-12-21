@@ -18,7 +18,7 @@ use std::fs;
 use std::path::Path;
 
 use niobe_logos_core::sha256::Hasher;
-use niobe_logos_core::{NodeKind, RepoPath, Symbol};
+use niobe_logos_core::{LinkKind, NodeKind, RepoPath, Symbol};
 use niobe_logos_syntax::{
     FileItems, Item, JAVASCRIPT_PARSER, JavaScript, Language, Languages, Reading, Surroundings,
     TYPESCRIPT_PARSER, TypeScript,
@@ -100,7 +100,7 @@ fn symbol(cell: &str) -> Symbol {
 }
 
 fn item<'a>(items: &'a FileItems, descriptors: &str) -> &'a Item {
-    let wanted = symbol(&format!("npm probe . `probe.ts`/{descriptors}"));
+    let wanted = symbol(&format!("npm . . `probe.ts`/{descriptors}"));
     items
         .items()
         .iter()
@@ -248,11 +248,11 @@ fn each_line_range_maps_to_the_node_written_by_hand() {
 /// that stores them so.
 const STORED: [(&str, &str); 2] = [
     (
-        "typescript/1",
-        "sha256:d54c7542934e135b6a8aea0e08b9ea8fff934cea286861b9249d03998cda0c6b",
+        "typescript/2",
+        "sha256:b924e8ab44b58a4637951c85738cab32a7b3f44485c1aa55deda61d5fd236bf8",
     ),
     (
-        "javascript/1",
+        "javascript/2",
         "sha256:68101ddfffc41fdb154eef8aeacea77d8ce8fdb4a86c6c6416d4db77b7590516",
     ),
 ];
@@ -439,14 +439,14 @@ fn an_overload_added_changes_the_signature_and_not_the_body() {
 fn overloads_with_no_body_after_them_are_one_part_and_no_duplicate() {
     let ambient =
         read("declare function f(a: string): void;\ndeclare function f(a: number): void;\n");
-    assert_eq!(names(&ambient), ["npm probe . `probe.ts`/f()."]);
+    assert_eq!(names(&ambient), ["npm . . `probe.ts`/f()."]);
     assert!(ambient.duplicates().is_empty());
     let f = item(&ambient, "f().");
     assert_eq!((f.span().first_line(), f.span().last_line()), (1, 2));
     let interface = read("interface I {\n  m(a: string): void;\n  m(a: number): void;\n}\n");
     assert_eq!(
         names(&interface),
-        ["npm probe . `probe.ts`/I#", "npm probe . `probe.ts`/I#m()."]
+        ["npm . . `probe.ts`/I#", "npm . . `probe.ts`/I#m()."]
     );
     assert!(interface.duplicates().is_empty());
 }
@@ -547,12 +547,29 @@ fn line_breaks_inside_jsx_text_change_no_hash() {
     );
     let changed = read_as("export const A = () => <p>hello there</p>;\n", "probe.tsx");
     let at = |items: &FileItems| {
-        let wanted = symbol("npm probe . `probe.tsx`/A.");
+        let wanted = symbol("npm . . `probe.tsx`/A.");
         let found = items.items().iter().find(|item| item.symbol() == &wanted);
         found.expect("A is read").body_hash().cloned()
     };
     assert_eq!(at(&one), at(&broken));
     assert_ne!(at(&one), at(&changed));
+}
+
+#[test]
+fn each_line_of_an_import_or_a_re_export_at_the_top_is_read_as_an_import_naming_no_path() {
+    let read = read(
+        "import a from \"./a\";\nimport {\n  b,\n  c,\n} from \"./b\";\nexport { d } from \"./d\";\nexport * from \"./e\";\nexport const f = 1;\nnamespace N {\n  export import g = h.g;\n}\nconst i = require(\"./i\");\n",
+    );
+    let lines: Vec<usize> = read
+        .references()
+        .iter()
+        .map(|reference| {
+            assert_eq!(reference.kind(), LinkKind::Imports);
+            assert!(reference.candidates().is_empty());
+            reference.line()
+        })
+        .collect();
+    assert_eq!(lines, [1, 2, 3, 4, 5, 6, 7]);
 }
 
 #[test]
@@ -582,7 +599,12 @@ fn a_reading_for_parts_alone_reads_what_a_whole_reading_does() {
         .read(source, &place, Reading::Parts)
         .expect("a small source reads");
     assert_eq!(parts, read_as(source, "probe.js"));
+    let imported = format!("import {{ c }} from \"./c\";\n{source}");
+    let parts = JavaScript
+        .read(&imported, &place, Reading::Parts)
+        .expect("a small source reads");
     assert!(parts.references().is_empty());
+    assert_eq!(read_as(&imported, "probe.js").references().len(), 1);
 }
 
 /// What the random sources are written from: the keywords, brackets,
@@ -761,10 +783,23 @@ fn assert_well_formed(source: &str, items: &FileItems, origin: &str) {
             );
         }
     }
-    assert!(
-        items.references().is_empty(),
-        "{origin}: no use is read from TypeScript's or JavaScript's text"
-    );
+    let lines = source.lines().count().max(1);
+    for reference in items.references() {
+        assert_eq!(
+            (
+                reference.kind(),
+                reference.from(),
+                reference.candidates().len()
+            ),
+            (LinkKind::Imports, None, 0),
+            "{origin}: only an import line is read, naming no path"
+        );
+        assert!(
+            (1..=lines).contains(&reference.line()),
+            "{origin}: an import on line {} of {lines}",
+            reference.line()
+        );
+    }
 }
 
 #[test]

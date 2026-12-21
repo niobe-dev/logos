@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) Viacheslav Shynkarenko
 
-//! The index `rust-analyzer scip` wrote of the `calls` fixture and the one
-//! scip-python wrote of `pycalls`, read and compared with the tables each
+//! The index `rust-analyzer scip` wrote of the `calls` fixture, the one
+//! scip-python wrote of `pycalls` and the one scip-typescript wrote of
+//! `tscalls`, read and compared with the tables each
 //! README holds, which were written by hand from the source; then the first
 //! cut short, its bytes changed one at a time and random bytes, none of
 //! which may panic.
@@ -18,27 +19,34 @@ use std::path::Path;
 use niobe_logos_core::symbol::Descriptor;
 use niobe_logos_scip::{Document, Role, read};
 
-/// A fixture: its directory, the package its symbols are in, and the
+/// A fixture: its directory, the packages its symbols are in, and the
 /// indexer that wrote its index, by name and the start of its version.
 struct Fixture {
     dir: &'static str,
-    package: &'static str,
+    packages: &'static [&'static str],
     tool: &'static str,
     version: &'static str,
 }
 
 const CALLS: Fixture = Fixture {
     dir: "tests/fixtures/calls",
-    package: "calls",
+    packages: &["calls"],
     tool: "rust-analyzer",
     version: "1.91.0",
 };
 
 const PYCALLS: Fixture = Fixture {
     dir: "tests/fixtures/pycalls",
-    package: "pycalls",
+    packages: &["pycalls"],
     tool: "scip-python",
     version: "0.6.8",
+};
+
+const TSCALLS: Fixture = Fixture {
+    dir: "tests/fixtures/tscalls",
+    packages: &["@calls/shapes", "report", "."],
+    tool: "scip-typescript",
+    version: "0.6.2",
 };
 
 fn index() -> Vec<u8> {
@@ -85,7 +93,7 @@ fn unquote(cell: &str) -> &str {
 /// Each occurrence of the package's own symbols with `role`, as a row: its
 /// file, line and symbol. A module named on the way to something in it is
 /// no reference.
-fn rows(documents: &[Document], package: &str, role: Role) -> Vec<Vec<String>> {
+fn rows(documents: &[Document], packages: &[&str], role: Role) -> Vec<Vec<String>> {
     let mut rows: Vec<Vec<String>> = documents
         .iter()
         .flat_map(|document| {
@@ -96,15 +104,14 @@ fn rows(documents: &[Document], package: &str, role: Role) -> Vec<Vec<String>> {
                 .filter_map(move |occurrence| {
                     let symbol = document.symbol(occurrence);
                     let module = matches!(symbol.descriptors().last(), Descriptor::Namespace(_));
-                    (symbol.package() == package && (role == Role::Definition || !module)).then(
-                        || {
+                    (packages.contains(&symbol.package()) && (role == Role::Definition || !module))
+                        .then(|| {
                             vec![
                                 document.path().as_str().to_owned(),
                                 occurrence.line().to_string(),
                                 symbol.to_string(),
                             ]
-                        },
-                    )
+                        })
                 })
         })
         .collect();
@@ -150,14 +157,14 @@ fn the_python_fixtures_index_holds_each_file_once_and_said_who_wrote_it() {
 fn each_definition_and_reference_is_where_the_readme_puts_it(fixture: &Fixture) {
     let scip = read(&index_of(fixture)).expect("the fixture's index reads");
     assert_eq!(
-        rows(scip.documents(), fixture.package, Role::Definition),
+        rows(scip.documents(), fixture.packages, Role::Definition),
         sorted(table(fixture, "Definitions"))
     );
     assert_eq!(
-        rows(scip.documents(), fixture.package, Role::Reference),
+        rows(scip.documents(), fixture.packages, Role::Reference),
         sorted(table(fixture, "References"))
     );
-    assert!(rows(scip.documents(), fixture.package, Role::Import).is_empty());
+    assert!(rows(scip.documents(), fixture.packages, Role::Import).is_empty());
 }
 
 #[test]
@@ -171,11 +178,21 @@ fn every_python_definition_and_reference_is_where_the_readme_puts_it() {
 }
 
 #[test]
+fn the_typescript_fixtures_index_holds_each_file_once_and_said_who_wrote_it() {
+    holds_each_file_once_and_says_who_wrote_it(&TSCALLS);
+}
+
+#[test]
+fn every_typescript_definition_and_reference_is_where_the_readme_puts_it() {
+    each_definition_and_reference_is_where_the_readme_puts_it(&TSCALLS);
+}
+
+#[test]
 fn a_document_reads_back_as_it_was_stored() {
     let scip = read(&index()).expect("the fixture's index reads");
     let (mut all, mut kept_in_all) = (0, 0);
     for document in scip.documents() {
-        let own = document.only(|symbol| symbol.package() == CALLS.package);
+        let own = document.only(|symbol| CALLS.packages.contains(&symbol.package()));
         for kept in [document, &own] {
             let stored = kept.encode();
             assert_eq!(&Document::decode(&stored).expect("reads back"), kept);

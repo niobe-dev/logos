@@ -1,0 +1,11 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "target": "es2020",
+    "module": "commonjs",
+    "noEmit": true,
+    "allowJs": true,
+    "paths": { "@calls/shapes": ["../shapes/src/index.ts"] }
+  },
+  "include": ["src"]
+}

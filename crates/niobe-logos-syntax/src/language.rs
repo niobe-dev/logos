@@ -50,10 +50,10 @@ pub struct Invocation<'a> {
     /// [`Indexer::files`], where it may build, so that it writes nothing in
     /// the repository.
     pub work: &'a Path,
-    /// The package a file directly under the repository's root is read as
-    /// part of, as [`Surroundings::root_package`] names it, so the indexer names
-    /// parts as the syntax tier does.
-    pub root_package: &'a str,
+    /// Where the repository's files are placed: the package a file
+    /// directly under its root is read as part of, and the manifests it
+    /// lists, so the indexer names parts as the syntax tier does.
+    pub around: &'a Surroundings,
 }
 
 /// A language Logos reads: which files are written in it, where each lies
@@ -71,10 +71,10 @@ pub trait Language: Send + Sync {
     /// languages share one.
     fn parser(&self) -> &str;
 
-    /// The file its packages are named in, where a package is wherever
+    /// The files a file of it is placed by, where a package is wherever
     /// such a file lies rather than where its path says.
-    fn manifest(&self) -> Option<Manifest> {
-        None
+    fn manifests(&self) -> &'static [Manifest] {
+        &[]
     }
 
     /// The package and module the file at `path` is read as, among
@@ -156,9 +156,9 @@ impl Languages {
     #[must_use]
     pub fn manifests(&self) -> Vec<Manifest> {
         let mut all: Vec<Manifest> = Vec::new();
-        for manifest in self.all.iter().filter_map(|language| language.manifest()) {
+        for manifest in self.all.iter().flat_map(|language| language.manifests()) {
             if !all.iter().any(|kept| kept.file == manifest.file) {
-                all.push(manifest);
+                all.push(*manifest);
             }
         }
         all

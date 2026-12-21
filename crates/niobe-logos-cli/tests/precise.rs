@@ -5,7 +5,8 @@
 //! mark each time it is started and writes what each test hands it: the
 //! `calls` fixture's index, an index cut short, one too large to read, or
 //! the index while a file is edited under it; and against a stand-in
-//! `scip-python` writing the `pycalls` fixture's, alone and beside Rust.
+//! `scip-python` writing the `pycalls` fixture's, alone and beside Rust;
+//! and against a stand-in `scip-typescript` writing the `tscalls` fixture's.
 
 #![allow(
     clippy::expect_used,
@@ -36,6 +37,22 @@ const PYTHON_SOURCES: [&str; 5] = [
     "geometry/square.py",
     "report.py",
     "stats.py",
+];
+
+const SCRIPT_SOURCES: [&str; 13] = [
+    "package.json",
+    "tsconfig.json",
+    "scripts/run.ts",
+    "packages/report/package.json",
+    "packages/report/tsconfig.json",
+    "packages/report/src/legacy.js",
+    "packages/report/src/report.ts",
+    "packages/shapes/package.json",
+    "packages/shapes/tsconfig.json",
+    "packages/shapes/src/index.ts",
+    "packages/shapes/src/shape.ts",
+    "packages/shapes/src/square.ts",
+    "README.md",
 ];
 
 fn fixture() -> PathBuf {
@@ -478,4 +495,99 @@ fn one_compiler_failing_keeps_the_others_answer_and_says_why() {
     let links = text(&logos(&scratch, &bin, &["links"]).stdout);
     assert!(links.contains("compiler  rust-analyzer"), "{links}");
     assert!(links.contains("compiler  scip-python never run"), "{links}");
+}
+
+/// A repository holding the `tscalls` fixture's files, committed.
+fn tscalls() -> Scratch {
+    let scratch = Scratch::new();
+    for path in SCRIPT_SOURCES {
+        scratch.write(
+            path,
+            &fs::read(fixture_of("tscalls").join(path)).expect("the fixture is there"),
+        );
+    }
+    scratch.git(&["init", "-q"]);
+    scratch.commit_all();
+    scratch
+}
+
+/// A stand-in `scip-typescript` in the stand-ins' directory, which appends
+/// where it ran and its arguments to `mark` and copies the `tscalls`
+/// fixture's index to the file it was asked to write, `$3`.
+fn script_stand_in(scratch: &Scratch) -> PathBuf {
+    let bin = scratch.cache("bin");
+    fs::create_dir_all(&bin).expect("a directory is made");
+    write_executable(
+        &bin.join("scip-typescript"),
+        &format!(
+            "#!/bin/sh\necho \"$PWD|scip-typescript|$*\" >> '{}'\ncp '{}' \"$3\"\n",
+            scratch.cache("mark").display(),
+            fixture_of("tscalls").join("index.scip").display()
+        ),
+    );
+    bin
+}
+
+#[test]
+fn typescript_and_javascript_are_compiled_by_one_scip_typescript_run_over_every_project() {
+    let scratch = tscalls();
+    let bin = script_stand_in(&scratch);
+
+    let output = logos(&scratch, &bin, &["index", "--precise"]);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let said = text(&output.stdout);
+    assert!(said.contains("compiled by scip-typescript 0.6.2"), "{said}");
+    assert!(
+        said.contains("6 of 6 TypeScript and JavaScript files kept"),
+        "{said}"
+    );
+
+    let marks = marks(&scratch);
+    let [mark] = marks.as_slice() else {
+        panic!("one run: {marks:?}");
+    };
+    let fields: Vec<&str> = mark.split('|').collect();
+    assert_eq!(fields.first().copied(), scratch.repo().to_str());
+    let arguments: Vec<&str> = fields.get(2).expect("its arguments").split(' ').collect();
+    let cache = fs::canonicalize(scratch.cache("cache")).expect("the cache is there");
+    assert_eq!(
+        arguments.get(..2),
+        Some(&["index", "--output"][..]),
+        "{mark}"
+    );
+    assert!(
+        arguments
+            .get(2)
+            .is_some_and(|file| Path::new(file).starts_with(&cache)),
+        "{mark}"
+    );
+    assert_eq!(
+        arguments.get(3..),
+        Some(
+            &[
+                "--no-progress-bar",
+                "./packages/report",
+                "./packages/shapes",
+                "."
+            ][..]
+        ),
+        "{mark}"
+    );
+    let mut written: Vec<PathBuf> = common::files_under(&scratch.repo());
+    written.sort();
+    let mut expected: Vec<PathBuf> = SCRIPT_SOURCES
+        .iter()
+        .map(|source| scratch.repo().join(source))
+        .collect();
+    expected.sort();
+    assert_eq!(written, expected);
+
+    let links = text(&logos(&scratch, &bin, &["links"]).stdout);
+    assert!(
+        links.contains("compiler  scip-typescript 0.6.2, 6 files at"),
+        "{links}"
+    );
+    assert!(links.contains("scripts -> packages  4 uses\n"), "{links}");
+    let links = text(&logos(&scratch, &bin, &["links", "packages"]).stdout);
+    assert!(links.contains("report -> shapes  8 uses\n"), "{links}");
 }

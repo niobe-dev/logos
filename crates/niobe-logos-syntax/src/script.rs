@@ -4,11 +4,13 @@
 //! TypeScript and JavaScript files, read with tree-sitter's TypeScript,
 //! TSX and JavaScript grammars.
 //!
-//! A part is named as scip-typescript names it: the package is the one the
-//! nearest `package.json` above the file names — the folder holding it
-//! where it names none that can be read, and the repository's root package
-//! where there is none — and the module each folder from that `package.json`
-//! down, the file's own name last with its extension (`` src/`index.ts`/ ``).
+//! A part is named as scip-typescript 0.6.2 names it when handed the folder
+//! of every `tsconfig.json` the repository lists as a project of its own:
+//! walking up from the file, the package is the one the first `package.json`
+//! that names one names, a `package.json` naming none passed over, and none
+//! — written `.` — where a folder holding a `tsconfig.json` comes first, or
+//! the root does; the module is each folder from there down, the file's own
+//! name last with its extension (`` src/`index.ts`/ ``).
 //! A class, interface, type alias or enum is a type; a function, a method,
 //! an interface's method and a constructor (`` `<constructor>` ``), a getter
 //! (`` `<get>size` ``) and a setter a method; a `namespace`, a
@@ -21,8 +23,8 @@
 //! those locally. A method named by a number or a computed key is no part
 //! either, and counted. Overload signatures directly above the function or
 //! method they declare are read as part of it, as decorators are, so the
-//! part spans them all and its signature hash takes them in; a signature
-//! with no body after it is a part of its own.
+//! part spans them all and its signature hash takes them in; signatures of
+//! one name with no body after them are one part, the last of them.
 //!
 //! A part's span runs from the comments directly above it, or its
 //! decorators, to its last line. A `;` is left out of every hash — a line
@@ -32,10 +34,17 @@
 //! semicolons changes nothing, nor does a trailing comma before `)`, `]`,
 //! `}` or `>`, or how JSX text is spaced.
 //!
-//! What a file uses is not read: the compiler tier answers a TypeScript or
-//! JavaScript file's uses.
+//! What a file uses is not read, but for the lines its imports and
+//! re-exports are written on, each kept as an import naming no path, so a
+//! compiler's use found on one is read as the import it is, scip-typescript
+//! marking none: the compiler tier answers a TypeScript or JavaScript
+//! file's uses, scip-typescript run by `index --precise` over
+//! every project the repository lists, deepest first, so a file is compiled
+//! under the nearest `tsconfig.json` above it.
 
+use std::cmp::Reverse;
 use std::collections::BTreeSet;
+use std::ffi::OsString;
 
 use niobe_logos_core::sha256::Hasher;
 use niobe_logos_core::symbol::{Descriptor, Name};
@@ -43,17 +52,19 @@ use niobe_logos_core::{NodeKind, NonEmpty, RepoPath, Sha256, Symbol};
 use tree_sitter::{Node, Parser};
 
 use crate::grammar::{Grammar, SCRIPT};
-use crate::language::{Language, Reading};
+use crate::language::{Indexer, Invocation, Language, Reading};
+use crate::reference::Reference;
 use crate::tokens::{feed, last_row};
 use crate::{FileItems, Item, LARGEST, Manifest, Place, Span, Surroundings, SyntaxError};
+use niobe_logos_core::link::LinkKind;
 
 /// The version of what [`TypeScript`] reads a file into: an index keys
 /// every TypeScript store by it, so raising it has every TypeScript file
 /// read again.
-pub const TYPESCRIPT_PARSER: &str = "typescript/1";
+pub const TYPESCRIPT_PARSER: &str = "typescript/2";
 
 /// The version of what [`JavaScript`] reads a file into.
-pub const JAVASCRIPT_PARSER: &str = "javascript/1";
+pub const JAVASCRIPT_PARSER: &str = "javascript/2";
 
 /// The package manager a TypeScript or JavaScript symbol names.
 const MANAGER: &str = "npm";
@@ -62,6 +73,33 @@ const MANAGER: &str = "npm";
 const PACKAGE_JSON: Manifest = Manifest {
     file: "package.json",
     package: package_name,
+};
+
+/// The file a TypeScript project is configured in, whose folder
+/// scip-typescript is handed as a project: a file it holds that no
+/// `package.json` names a package for on the way up is of none, from there.
+const TSCONFIG: Manifest = Manifest {
+    file: "tsconfig.json",
+    package: no_package,
+};
+
+/// The files a TypeScript or JavaScript file is placed by.
+const MANIFESTS: &[Manifest] = &[PACKAGE_JSON, TSCONFIG];
+
+/// The package scip-typescript writes where no `package.json` names one:
+/// SCIP's spelling of an empty field.
+const NO_PACKAGE: &str = ".";
+
+/// scip-typescript, run over every project the repository lists, deepest
+/// first: the TypeScript compiler reads each and runs none of the
+/// repository's code. A workspace's own listing (`--yarn-workspaces`,
+/// `--pnpm-workspaces`) is never asked for, since it runs yarn or pnpm,
+/// which load plugins and hooks the repository holds.
+const SCIP_TYPESCRIPT: Indexer = Indexer {
+    program: "scip-typescript",
+    arguments: scip_typescript_arguments,
+    environment: |_| Vec::new(),
+    files: &[],
 };
 
 /// TypeScript, `.ts`, `.tsx`, `.mts` and `.cts`, named as scip-typescript
@@ -87,8 +125,12 @@ impl Language for TypeScript {
         TYPESCRIPT_PARSER
     }
 
-    fn manifest(&self) -> Option<Manifest> {
-        Some(PACKAGE_JSON)
+    fn manifests(&self) -> &'static [Manifest] {
+        MANIFESTS
+    }
+
+    fn indexer(&self) -> Option<Indexer> {
+        Some(SCIP_TYPESCRIPT)
     }
 
     fn place(&self, path: &RepoPath, around: &Surroundings) -> Place {
@@ -118,8 +160,12 @@ impl Language for JavaScript {
         JAVASCRIPT_PARSER
     }
 
-    fn manifest(&self) -> Option<Manifest> {
-        Some(PACKAGE_JSON)
+    fn manifests(&self) -> &'static [Manifest] {
+        MANIFESTS
+    }
+
+    fn indexer(&self) -> Option<Indexer> {
+        Some(SCIP_TYPESCRIPT)
     }
 
     fn place(&self, path: &RepoPath, around: &Surroundings) -> Place {
@@ -178,28 +224,55 @@ fn is_field(text: &str) -> bool {
     !text.is_empty() && !text.chars().any(|c| c == ' ' || c.is_control())
 }
 
-/// Where the file at `path` is read as lying: in the package of the nearest
-/// `package.json` above it, as each folder from there down and its own
+/// A `tsconfig.json` names no package.
+fn no_package(_: &str) -> Option<String> {
+    None
+}
+
+/// Where the file at `path` is read as lying, as scip-typescript finds it
+/// from the file's folder up: in the package the first `package.json` that
+/// names one names, or in none from the first folder holding a
+/// `tsconfig.json`, or the root; as each folder from there down and its own
 /// name.
 fn place(path: &RepoPath, around: &Surroundings) -> Place {
     let parts: Vec<&str> = path.parts().collect();
-    let Some((folder, named)) = around.nearest(path, PACKAGE_JSON.file) else {
-        return Place::new(around.root_package(), &parts);
-    };
-    let depth = match folder {
-        "" => 0,
-        folder => folder.split('/').count(),
-    };
-    let package = named
-        .or_else(|| folder.rsplit('/').next().filter(|name| !name.is_empty()))
-        .filter(|name| is_field(name))
-        .unwrap_or_else(|| around.root_package());
-    Place::new(package, parts.get(depth..).unwrap_or_default())
+    for depth in (0..parts.len()).rev() {
+        let folder = parts.get(..depth).unwrap_or_default().join("/");
+        let below = parts.get(depth..).unwrap_or_default();
+        if let Some(Some(package)) = around.at(&folder, PACKAGE_JSON.file) {
+            return Place::new(package, below);
+        }
+        if around.at(&folder, TSCONFIG.file).is_some() {
+            return Place::new(NO_PACKAGE, below);
+        }
+    }
+    Place::new(NO_PACKAGE, &parts)
+}
+
+/// scip-typescript's arguments: its index written where `invocation` says,
+/// and the folder of every `tsconfig.json` listed, the deepest first, so a
+/// file is compiled under the nearest project above it before any project
+/// above that takes it in. A project is written from `./`, so a folder whose
+/// name opens with `-` is never read as an option.
+fn scip_typescript_arguments(invocation: &Invocation<'_>) -> Vec<OsString> {
+    let mut projects: Vec<&str> = invocation.around.holding(TSCONFIG.file).collect();
+    projects.sort_by_key(|folder| {
+        Reverse(folder.matches('/').count() + usize::from(!folder.is_empty()))
+    });
+    let mut arguments = vec![
+        OsString::from("index"),
+        OsString::from("--output"),
+        invocation.written.as_os_str().to_owned(),
+        OsString::from("--no-progress-bar"),
+    ];
+    arguments.extend(projects.into_iter().map(|folder| match folder {
+        "" => OsString::from("."),
+        folder => OsString::from(format!("./{folder}")),
+    }));
+    arguments
 }
 
 fn read(source: &str, place: &Place, reading: Reading) -> Result<FileItems, SyntaxError> {
-    // A file's uses are not read in either reading, so the two read alike.
-    let _ = reading;
     if source.len() > LARGEST {
         return Err(SyntaxError::TooLarge);
     }
@@ -248,7 +321,30 @@ fn read(source: &str, place: &Place, reading: Reading) -> Result<FileItems, Synt
     let mut file = FileItems::new(place, items, surface)?;
     file.duplicates = duplicates;
     file.unnamed = unnamed;
+    if reading == Reading::Whole {
+        file.references = import_lines(root);
+    }
     Ok(file)
+}
+
+/// Each line an `import` or a re-export at the module's top is written on,
+/// as an import naming no path: what it imports is the compiler's to say.
+fn import_lines(root: Node<'_>) -> Vec<Reference> {
+    children(root)
+        .into_iter()
+        .filter(|node| {
+            node.kind() == "import_statement"
+                || (node.kind() == "export_statement"
+                    && node.child_by_field_name("source").is_some())
+        })
+        .flat_map(|node| node.start_position().row..=last_row(node))
+        .map(|row| Reference {
+            from: None,
+            kind: LinkKind::Imports,
+            line: row.saturating_add(1),
+            candidates: Vec::new(),
+        })
+        .collect()
 }
 
 /// What a declaration is to the reader.
@@ -935,8 +1031,9 @@ fn decorators(definition: Definition<'_>) -> Vec<Node<'_>> {
 mod tests {
     use niobe_logos_core::RepoPath;
 
-    use super::{package_name, place};
+    use super::{package_name, place, scip_typescript_arguments};
     use crate::Surroundings;
+    use crate::language::Invocation;
 
     fn path(text: &str) -> RepoPath {
         RepoPath::new(text).expect("a test path")
@@ -955,25 +1052,77 @@ mod tests {
     }
 
     #[test]
-    fn a_file_is_placed_below_its_nearest_package_json_by_each_folder_and_its_name() {
+    fn a_file_is_placed_as_scip_typescript_places_it_from_its_folder_up() {
         let mut around = Surroundings::new("repo");
+        around.add(&path("package.json"), None);
+        around.add(&path("tsconfig.json"), None);
         around.add(
             &path("packages/a/package.json"),
             Some("@scope/a".to_owned()),
         );
+        around.add(&path("packages/a/tsconfig.json"), None);
         around.add(&path("packages/b/package.json"), None);
+        around.add(&path("packages/b/esm/package.json"), None);
+        around.add(&path("packages/c/package.json"), None);
+        around.add(&path("packages/c/tsconfig.json"), None);
         let at = |text: &str| {
             let place = place(&path(text), &around);
             (place.package().to_owned(), place.module().join("/"))
         };
+        let pair = |package: &str, module: &str| (package.to_owned(), module.to_owned());
+        assert_eq!(at("packages/a/src/x.ts"), pair("@scope/a", "src/x.ts"));
         assert_eq!(
-            at("packages/a/src/x.ts"),
-            ("@scope/a".to_owned(), "src/x.ts".to_owned())
+            at("packages/b/esm/y.js"),
+            pair(".", "packages/b/esm/y.js"),
+            "a package.json naming nothing is passed over, up to the root's project"
         );
-        assert_eq!(at("packages/b/y.js"), ("b".to_owned(), "y.js".to_owned()));
         assert_eq!(
-            at("tools/z.mjs"),
-            ("repo".to_owned(), "tools/z.mjs".to_owned())
+            at("packages/c/lib/z.ts"),
+            pair(".", "lib/z.ts"),
+            "a project naming no package is of none, from its own folder"
+        );
+        assert_eq!(at("tools/w.mjs"), pair(".", "tools/w.mjs"));
+        let bare = Surroundings::new("repo");
+        let place = place(&path("src/v.ts"), &bare);
+        assert_eq!(
+            (place.package(), place.module().join("/")),
+            (".", "src/v.ts".to_owned())
+        );
+    }
+
+    #[test]
+    fn scip_typescript_is_handed_every_project_the_deepest_first() {
+        let mut around = Surroundings::new("repo");
+        for file in [
+            "tsconfig.json",
+            "packages/a/tsconfig.json",
+            "packages/a/package.json",
+            "-odd/tsconfig.json",
+            "packages/a/test/tsconfig.json",
+        ] {
+            around.add(&path(file), None);
+        }
+        let invocation = Invocation {
+            written: std::path::Path::new("/work/index.scip"),
+            work: std::path::Path::new("/work"),
+            around: &around,
+        };
+        let arguments: Vec<String> = scip_typescript_arguments(&invocation)
+            .into_iter()
+            .map(|argument| argument.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            arguments,
+            [
+                "index",
+                "--output",
+                "/work/index.scip",
+                "--no-progress-bar",
+                "./packages/a/test",
+                "./packages/a",
+                "./-odd",
+                "."
+            ]
         );
     }
 }

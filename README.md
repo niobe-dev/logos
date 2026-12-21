@@ -22,10 +22,10 @@ meant for any coding agent.
 ## Status
 
 **Early.** This build indexes a repository's Rust, Python, TypeScript and JavaScript files
-(`logos index`, with `--precise` for the compiler's view through `rust-analyzer` for Rust and
-`scip-python` for Python; without it, the links are read from the text by each language's own
-rules, best effort — for Rust and Python; a TypeScript or JavaScript file's parts are read, each in
-the package its nearest `package.json` names, and its links are not read yet), says what the index covers (`logos status`) and the
+(`logos index`, with `--precise` for the compiler's view through `rust-analyzer` for Rust,
+`scip-python` for Python and `scip-typescript` for TypeScript and JavaScript; without it, the
+links are read from the text by each language's own rules, best effort — for Rust and Python; a
+TypeScript or JavaScript file's links come from the compiler alone), says what the index covers (`logos status`) and the
 links between the parts under a path (`logos links`), and keeps decisions as records on the part
 they are about (`logos decide`, `logos decisions`, `logos init`; the format is in
 [`docs/records.md`](docs/records.md)). It reads from git what kind of work changed each part, and
