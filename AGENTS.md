@@ -147,7 +147,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   `surroundings.rs`: the root package's name and the manifests the repository lists with the
   package each names, a file's nearest above it found by its folders — reads it whole or as its parts alone (`Reading`), and may name the compiler-grade
   indexer `index --precise` runs (`Indexer`), handed where to write and the surroundings
-  (`Invocation`), and resolves the uses of the files it read by its
+  (`Invocation`), may say which of that indexer's symbols names a declaration adding to one made
+  elsewhere (`adds_to_another`), and resolves the uses of the files it read by its
   own rules (`Language::resolve`); `Languages` is the set a run reads in — Rust, Python,
   TypeScript and JavaScript built in, no two naming one parser, a file read in the first that claims it, and its uses resolved by
   that language alone (`Languages::resolve`), so no Rust rule joins a Python use — and nothing
@@ -218,7 +219,9 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   project holding it, each written `./<folder>` or `.` so none reads as an option; it is not
   handed `--yarn-workspaces` or `--pnpm-workspaces`, which run yarn or pnpm in the repository,
   nor `--infer-tsconfig`, which writes one there, so a JavaScript project with no
-  `tsconfig.json` is left to the syntax tier. `grammar.rs` is the node
+  `tsconfig.json` is left to the syntax tier. A symbol under a `declare module "…"` or a
+  `declare global` adds to another (`adds_to_another`): scip-typescript names every declaration of
+  a merged name wherever it is written. `grammar.rs` is the node
   kinds the reader acts on, per grammar, and the kinds a hash marks where they start and end
   (`marked`): Python's blocks and statements, since indentation is no token, so a statement
   moved out of its block changes the hash, and none of Rust's; TypeScript's and JavaScript's
@@ -390,7 +393,9 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   the index scip-typescript 0.6.2 wrote of the `tscalls` fixture — two packages under a root
   naming none, one importing the other by name through `paths`, a script in no package, a method
   called through an interface, a function held in a `const` and called from JavaScript, a class
-  re-exported — the same way.
+  re-exported — the same way. The `tsmerge` fixture is a name declared twice, overloads and a
+  `declare module` and `declare global` adding to another's, which scip-typescript names once for
+  each declaration wherever the name is written.
 - **`crates/niobe-logos-records/`** — records, in the format `docs/records.md` lays out, as bytes:
   it touches no file. Depends on `niobe-logos-core` and on `toml`'s parser alone, without serde.
   `write.rs` is `write`, the one form a decision is written in — its keys in a fixed order, one
@@ -457,7 +462,11 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   the syntax tier's, best effort, for every other — each compiler use's kind and way read from the
   path the file writes on its line, an import where the syntax tier read an import on the line,
   a call where it reaches a function named as written and nothing writes the way, a `const`
-  holding an arrow function among them:
+  holding an arrow function among them; a name written once is one use, however many
+  declarations the compiler names there — the first of them that adds to none
+  (`Language::adds_to_another`), or else the first, and of those the one that is a part itself
+  before one reached through what holds it, a name whose own declaration is outside the
+  repository no use of what adds to it:
   through the longest module that path names before the part's
   own name, direct where that module holds the part, unsaid where no path is written or where it
   runs through the module the use is in or one around it other than the crate's root — `super::`
@@ -569,7 +578,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   project the deepest first, writing nothing in the repository, its links the README's.
   `tests/script_graph.rs` builds the graph for the `tscalls` fixture and holds its callers and
   links to that README, a file edited since the compiler read it left with no use, since no use of
-  TypeScript or JavaScript is read from the text.
+  TypeScript or JavaScript is read from the text, and for the `tsmerge` fixture, one use for each
+  name written, of the declaration that is not an addition, to that README.
   `tests/language.rs` hands the indexer a toy language beside Rust, read through the `Language`
   interface alone — claimed, parsed, in the tree, decided on and read through its history — and
   indexes a Python file with the built-in set, its parts in the tree, each language handed the

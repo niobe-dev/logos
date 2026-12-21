@@ -27,7 +27,7 @@ use niobe_logos_core::symbol::Descriptor;
 use niobe_logos_core::{NonEmpty, RepoPath, Sha256, Symbol};
 use niobe_logos_index::{Index, IndexError, Precise, Snapshot};
 use niobe_logos_scip::{Document, Occurrence, Role};
-use niobe_logos_syntax::{Candidate, FileItems, Languages, ReadFile, Root};
+use niobe_logos_syntax::{Candidate, FileItems, Language, Languages, ReadFile, Root};
 
 /// What the index holds of a repository, read back to build its graph from.
 #[derive(Debug, Clone)]
@@ -281,7 +281,12 @@ pub fn build(
         match compiled.get(file.path) {
             Some(read) if read.content == file.content => {
                 counts.compiled = counts.compiled.saturating_add(1);
-                exact(file, read.document, &parts, &tree, &mut uses, &mut counts);
+                let joining = Joining {
+                    parts: &parts,
+                    tree: &tree,
+                    language: languages.of(file.path),
+                };
+                exact(file, read.document, &joining, &mut uses, &mut counts);
             }
             Some(_) | None => {
                 counts.best_effort = counts.best_effort.saturating_add(1);
@@ -467,70 +472,159 @@ fn namespaces<'a>(descriptors: impl Iterator<Item = &'a Descriptor>) -> Option<V
         .collect()
 }
 
-/// The compiler's uses in `file`, from `document`, each exact.
+/// The compiler's uses in `file`, from `document`, each exact: one for each
+/// place a name is written, however many declarations the compiler names
+/// there.
 fn exact(
     file: &File<'_>,
     document: &Document,
-    parts: &Parts,
-    tree: &Tree,
+    joining: &Joining<'_>,
     uses: &mut Vec<Use>,
     counts: &mut Counts,
 ) {
     let renamed = packages(file, document);
-    for occurrence in document.occurrences() {
-        if occurrence.role() == Role::Definition {
-            continue;
-        }
-        let written = document.symbol(occurrence);
-        if matches!(written.descriptors().last(), Descriptor::Namespace(_)) {
-            continue;
-        }
-        let symbol = renamed(written);
-        let Some(to) = parts.reached(&symbol) else {
-            if parts.packages.contains(symbol.package()) {
-                counts.unjoined = counts.unjoined.saturating_add(1);
-            }
+    let named = document.occurrences().chunk_by(|one, next| {
+        (one.line(), one.column(), one.role()) == (next.line(), next.column(), next.role())
+    });
+    for place in named {
+        let Some(first) = place.first() else {
             continue;
         };
-        let from = file
-            .items
-            .narrowest(occurrence.line(), occurrence.line())
-            .map(|item| item.symbol())
-            .filter(|symbol| parts.symbols.contains(*symbol))
-            .map_or_else(
-                || NodeId::Path(file.path.clone()),
-                |symbol| NodeId::Symbol(Box::new(symbol.clone())),
-            );
-        let written_as = written_path(file, occurrence, symbol.name().as_str());
-        let function = matches!(&to, NodeId::Symbol(reached) if **reached == symbol)
-            && tree
-                .get(&to)
-                .is_some_and(|node| node.kind() == NodeKind::Function);
-        let kind = kind(
-            written_as
-                .as_ref()
-                .map(|written| written.kind)
-                .or_else(|| imported_on(file, occurrence.line())),
-            &symbol,
-            function,
+        if first.role() == Role::Definition {
+            continue;
+        }
+        let declared: Vec<Declared> = place
+            .iter()
+            .map(|occurrence| document.symbol(occurrence))
+            .filter(|written| !matches!(written.descriptors().last(), Descriptor::Namespace(_)))
+            .map(|written| {
+                let symbol = renamed(written);
+                Declared {
+                    adds: joining
+                        .language
+                        .is_some_and(|language| language.adds_to_another(written)),
+                    to: joining.parts.reached(&symbol),
+                    ours: joining.parts.packages.contains(symbol.package()),
+                    symbol,
+                }
+            })
+            .collect();
+        match chosen(declared) {
+            Chosen::Reached { symbol, to } => uses.push(joined(file, first, joining, &symbol, to)),
+            Chosen::Unjoined => counts.unjoined = counts.unjoined.saturating_add(1),
+            Chosen::Outside => {}
+        }
+    }
+}
+
+/// What a use is joined among: the parts, the tree, and the language of the
+/// file it is written in.
+struct Joining<'a> {
+    parts: &'a Parts,
+    tree: &'a Tree,
+    language: Option<&'a dyn Language>,
+}
+
+/// One declaration the compiler names where a name is written.
+struct Declared {
+    /// Whether it adds to a declaration made elsewhere.
+    adds: bool,
+    /// The part it reaches.
+    to: Option<NodeId>,
+    /// Whether it is in one of the packages the files are read as.
+    ours: bool,
+    /// What it names, by the package the syntax tier names it by.
+    symbol: Symbol,
+}
+
+/// What a name written once is a use of.
+enum Chosen {
+    /// The declaration named, by the package the syntax tier names it by,
+    /// and the part it reaches.
+    Reached { symbol: Symbol, to: NodeId },
+    /// One of the repository's own, which no part answers to.
+    Unjoined,
+    /// None of the repository's own.
+    Outside,
+}
+
+/// The declaration a name written once is a use of: among those that add
+/// to none where one is named, reached or not — a use of a library's
+/// `Window` is not one of the file that adds to it — or else among those
+/// that add to another, as a field only the addition declares is; the
+/// first that is a part itself, or else the first held in one.
+fn chosen(declared: Vec<Declared>) -> Chosen {
+    let (own, adding): (Vec<_>, Vec<_>) = declared.into_iter().partition(|one| !one.adds);
+    let pool = match own.is_empty() {
+        true => adding,
+        false => own,
+    };
+    let unjoined = pool.iter().any(|one| one.to.is_none() && one.ours);
+    let itself = |one: &Declared| matches!(&one.to, Some(NodeId::Symbol(to)) if **to == one.symbol);
+    let at = pool
+        .iter()
+        .position(itself)
+        .or_else(|| pool.iter().position(|one| one.to.is_some()));
+    match at.and_then(|at| pool.into_iter().nth(at)) {
+        Some(Declared {
+            symbol,
+            to: Some(to),
+            ..
+        }) => Chosen::Reached { symbol, to },
+        Some(_) | None if unjoined => Chosen::Unjoined,
+        Some(_) | None => Chosen::Outside,
+    }
+}
+
+/// The use of `symbol`, reaching `to`, written at `at` in `file`: from the
+/// narrowest part holding it, of the kind the text and the part reached say.
+fn joined(
+    file: &File<'_>,
+    at: &Occurrence,
+    joining: &Joining<'_>,
+    symbol: &Symbol,
+    to: NodeId,
+) -> Use {
+    let parts = joining.parts;
+    let from = file
+        .items
+        .narrowest(at.line(), at.line())
+        .map(|item| item.symbol())
+        .filter(|symbol| parts.symbols.contains(*symbol))
+        .map_or_else(
+            || NodeId::Path(file.path.clone()),
+            |symbol| NodeId::Symbol(Box::new(symbol.clone())),
         );
-        let route = written_as.map_or(Route::Unwritten, |written| {
-            route(
-                file,
-                parts,
-                tree,
-                (&from, &to),
-                written.candidate,
-                written.at,
-            )
-        });
-        uses.push(Use {
-            from,
-            to,
-            kind,
-            known: Known::Exact,
-            route,
-        });
+    let written_as = written_path(file, at, symbol.name().as_str());
+    let function = matches!(&to, NodeId::Symbol(reached) if **reached == *symbol)
+        && joining
+            .tree
+            .get(&to)
+            .is_some_and(|node| node.kind() == NodeKind::Function);
+    let kind = kind(
+        written_as
+            .as_ref()
+            .map(|written| written.kind)
+            .or_else(|| imported_on(file, at.line())),
+        symbol,
+        function,
+    );
+    let route = written_as.map_or(Route::Unwritten, |written| {
+        route(
+            file,
+            parts,
+            joining.tree,
+            (&from, &to),
+            written.candidate,
+            written.at,
+        )
+    });
+    Use {
+        from,
+        to,
+        kind,
+        known: Known::Exact,
+        route,
     }
 }
 

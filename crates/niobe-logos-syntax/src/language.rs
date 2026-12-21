@@ -12,7 +12,7 @@ use std::ffi::OsString;
 use std::fmt;
 use std::path::Path;
 
-use niobe_logos_core::RepoPath;
+use niobe_logos_core::{RepoPath, Symbol};
 
 use crate::{FileItems, Manifest, Place, ReadFile, Resolution, Surroundings, SyntaxError};
 
@@ -93,6 +93,15 @@ pub trait Language: Send + Sync {
     /// The compiler-grade indexer of the language, where it has one.
     fn indexer(&self) -> Option<Indexer> {
         None
+    }
+
+    /// Whether a compiler's `symbol` names a declaration that adds to one
+    /// declared elsewhere, which the compiler names beside the other
+    /// wherever the merged name is written. A name written once is one use,
+    /// of a declaration that adds to none where one is named there.
+    fn adds_to_another(&self, symbol: &Symbol) -> bool {
+        let _ = symbol;
+        false
     }
 
     /// The parts the uses of `files`, each read in this language, reach

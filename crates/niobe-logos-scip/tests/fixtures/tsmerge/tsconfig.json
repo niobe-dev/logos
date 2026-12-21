@@ -1,0 +1,9 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "paths": { "merge/core": ["./src/core.ts"] }
+  },
+  "include": ["src"]
+}

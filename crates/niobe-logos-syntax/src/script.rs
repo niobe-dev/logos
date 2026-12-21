@@ -133,6 +133,10 @@ impl Language for TypeScript {
         Some(SCIP_TYPESCRIPT)
     }
 
+    fn adds_to_another(&self, symbol: &Symbol) -> bool {
+        augments(symbol)
+    }
+
     fn place(&self, path: &RepoPath, around: &Surroundings) -> Place {
         place(path, around)
     }
@@ -166,6 +170,10 @@ impl Language for JavaScript {
 
     fn indexer(&self) -> Option<Indexer> {
         Some(SCIP_TYPESCRIPT)
+    }
+
+    fn adds_to_another(&self, symbol: &Symbol) -> bool {
+        augments(symbol)
     }
 
     fn place(&self, path: &RepoPath, around: &Surroundings) -> Place {
@@ -253,6 +261,30 @@ fn place(path: &RepoPath, around: &Surroundings) -> Place {
 /// and the folder of every `tsconfig.json` listed, the deepest first, so a
 /// file is compiled under the nearest project above it before any project
 /// above that takes it in. A project is written from `./`, so a folder whose
+/// Whether scip-typescript's `symbol` is declared inside a
+/// `declare module "…"` or a `declare global`, which it names as a
+/// namespace by the module's quoted name or `global`, and which adds to the
+/// module or global scope it names: TypeScript merges the declarations, and
+/// scip-typescript names each of them wherever the merged name is written.
+fn augments(symbol: &Symbol) -> bool {
+    symbol
+        .descriptors()
+        .iter()
+        .any(|descriptor| match descriptor {
+            Descriptor::Namespace(name) => {
+                let name = name.as_str();
+                name == "global" || name.starts_with('"') || name.starts_with('\'')
+            }
+            Descriptor::Type(_)
+            | Descriptor::Term(_)
+            | Descriptor::Method { .. }
+            | Descriptor::TypeParameter(_)
+            | Descriptor::Parameter(_)
+            | Descriptor::Meta(_)
+            | Descriptor::Macro(_) => false,
+        })
+}
+
 /// name opens with `-` is never read as an option.
 fn scip_typescript_arguments(invocation: &Invocation<'_>) -> Vec<OsString> {
     let mut projects: Vec<&str> = invocation.around.holding(TSCONFIG.file).collect();

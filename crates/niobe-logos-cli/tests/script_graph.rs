@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) Viacheslav Shynkarenko
 
-//! The code graph of the `tscalls` fixture, scip-typescript's index of it
-//! joined to the parts the syntax tier reads, each file placed among the
-//! `package.json` and `tsconfig.json` files the fixture lists. The expected
-//! callers and links are the tables in the fixture's README, worked out by
-//! hand from the source and the index.
+//! The code graph of the `tscalls` and `tsmerge` fixtures, scip-typescript's
+//! index of each joined to the parts the syntax tier reads, each file placed
+//! among the `package.json` and `tsconfig.json` files the fixture lists. The
+//! expected callers and links are the tables in the fixtures' READMEs,
+//! worked out by hand from the source and the index.
 
 #![allow(
     clippy::expect_used,
@@ -23,6 +23,7 @@ use niobe_logos_scip::Scip;
 use niobe_logos_syntax::{FileItems, Languages, Reading, Surroundings};
 
 const CALLS: &str = "tscalls";
+const MERGE: &str = "tsmerge";
 
 fn fixture(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -261,6 +262,30 @@ fn a_typescript_file_changed_since_the_compiler_read_it_has_no_uses_until_it_is_
         text.uses().is_empty(),
         "no use of a TypeScript or JavaScript file is read from the text"
     );
+}
+
+#[test]
+fn a_name_written_once_is_one_use_of_the_declaration_it_names_not_of_what_merges_into_it() {
+    let read = read(MERGE);
+    let scip = index(MERGE);
+    let graph = graph_of(&read, &scip, &[]);
+
+    assert_eq!(
+        graph.uses().len(),
+        14,
+        "one use for each of the README's fourteen references"
+    );
+    assert!(
+        !graph.uses().iter().any(|one| one.to == node("src/core.ts")),
+        "`Both` is a use of the interface, a part, not of the file the `const` is in"
+    );
+    let mut at_src = links(&graph, "src");
+    at_src.sort();
+    let mut written = links_written(MERGE, "Links under `src`");
+    written.sort();
+    assert_eq!(at_src, written);
+    assert_eq!(graph.counts().compiled, 3);
+    assert_eq!(graph.counts().unjoined, 0);
 }
 
 /// The rows of the README's table under `heading`, each cell's outer
