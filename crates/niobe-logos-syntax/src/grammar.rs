@@ -210,3 +210,66 @@ pub(crate) const SCRIPT: Grammar = Grammar {
     dropped_kept_in: &["for_statement"],
     spaced: &["jsx_text"],
 };
+
+/// tree-sitter-go's kinds. The reader names the parts itself (`go.rs`), so
+/// no kind is an item here.
+pub(crate) const GO: Grammar = Grammar {
+    items: &[],
+    comments: &["comment"],
+    attribute: "",
+    visibility: "",
+    separator: b",",
+    // A trailing comma means nothing before any of these: `f(a,)` is
+    // `f(a)`, and gofmt adds one where a list's closer goes on a line of
+    // its own.
+    quiet_before: &[b"}", b"]", b")"],
+    // Each statement, declaration and member, so that a `;` written where
+    // a line break would end it hashes as the line break does. Not an
+    // empty statement, a `;` with nothing before it, which gofmt takes out.
+    marked: &[
+        "assignment_statement",
+        "break_statement",
+        "const_declaration",
+        "const_spec",
+        "continue_statement",
+        "dec_statement",
+        "defer_statement",
+        "expression_statement",
+        "fallthrough_statement",
+        "field_declaration",
+        "for_statement",
+        "function_declaration",
+        "go_statement",
+        "goto_statement",
+        "if_statement",
+        "import_declaration",
+        "import_spec",
+        "inc_statement",
+        "labeled_statement",
+        "method_declaration",
+        "method_elem",
+        "package_clause",
+        "return_statement",
+        "select_statement",
+        "send_statement",
+        "short_var_declaration",
+        "expression_switch_statement",
+        "type_switch_statement",
+        "type_alias",
+        "type_declaration",
+        "type_elem",
+        "type_spec",
+        "var_declaration",
+        "var_spec",
+    ],
+    dropped: b";",
+    // The clauses of a `for`, and the statement an `if` or a `switch`
+    // runs before its condition, which a `;` alone separates.
+    dropped_kept_in: &[
+        "for_clause",
+        "if_statement",
+        "expression_switch_statement",
+        "type_switch_statement",
+    ],
+    spaced: &[],
+};

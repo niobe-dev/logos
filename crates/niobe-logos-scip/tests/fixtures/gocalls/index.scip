@@ -1,0 +1,39 @@
+
+‰b
+scip-go0.2.10index--module-version=.--repository-remote=.--output
+index.scip--quiet!file:///tmp/logos-scratch/gocalls î
+cmd/run/main.goNBscip-go gomod example.com/gocalls . `example.com/gocalls/cmd/run`/B>2scip-go gomod github.com/golang/go/src go1.25 fmt/BMAscip-go gomod example.com/gocalls . `example.com/gocalls/report`/B	]Iscip-go gomod example.com/gocalls . `example.com/gocalls/cmd/run`/main().B	Z >2scip-go gomod github.com/golang/go/src go1.25 fmt/BH<scip-go gomod github.com/golang/go/src go1.25 fmt/Println().BMAscip-go gomod example.com/gocalls . `example.com/gocalls/report`/BUIscip-go gomod example.com/gocalls . `example.com/gocalls/report`/Named().Bf
+Iscip-go gomod example.com/gocalls . `example.com/gocalls/cmd/run`/main().(2main:"go*func main()
+Bscip-go gomod example.com/gocalls . `example.com/gocalls/cmd/run`/Command run prints a report.
+(#2main:"go*package main"go0Š
+report/report.goMAscip-go gomod example.com/gocalls . `example.com/gocalls/report`/B>2scip-go gomod github.com/golang/go/src go1.25 fmt/BMAscip-go gomod example.com/gocalls . `example.com/gocalls/shapes`/B	`Lscip-go gomod example.com/gocalls . `example.com/gocalls/report`/Describe().BZ local 0BMAscip-go gomod example.com/gocalls . `example.com/gocalls/shapes`/BTHscip-go gomod example.com/gocalls . `example.com/gocalls/shapes`/Square#B">2scip-go gomod github.com/golang/go/src go1.25 fmt/BG;scip-go gomod github.com/golang/go/src go1.25 fmt/Sprint().Blocal 0B[Oscip-go gomod example.com/gocalls . `example.com/gocalls/shapes`/Square#Area().B]Iscip-go gomod example.com/gocalls . `example.com/gocalls/report`/Named().B
+Z local 1BMAscip-go gomod example.com/gocalls . `example.com/gocalls/shapes`/BSGscip-go gomod example.com/gocalls . `example.com/gocalls/shapes`/New().Blocal 2BMAscip-go gomod example.com/gocalls . `example.com/gocalls/shapes`/B
+SGscip-go gomod example.com/gocalls . `example.com/gocalls/shapes`/Shape#Blocal 1BMAscip-go gomod example.com/gocalls . `example.com/gocalls/shapes`/B"THscip-go gomod example.com/gocalls . `example.com/gocalls/shapes`/Square#B#)YMscip-go gomod example.com/gocalls . `example.com/gocalls/shapes`/Square#Side.B*.XLscip-go gomod example.com/gocalls . `example.com/gocalls/report`/Describe().Blocal 1B>2scip-go gomod github.com/golang/go/src go1.25 fmt/BG;scip-go gomod github.com/golang/go/src go1.25 fmt/Sprint().B#MAscip-go gomod example.com/gocalls . `example.com/gocalls/shapes`/B$*UIscip-go gomod example.com/gocalls . `example.com/gocalls/shapes`/Total().B+0local 2B14²
+Lscip-go gomod example.com/gocalls . `example.com/gocalls/report`/Describe().$Describe says how large a square is.(2Describe:0"go**func Describe(square shapes.Square) string£
+Iscip-go gomod example.com/gocalls . `example.com/gocalls/report`/Named().2Named describes a square and sums it with another.(2Named:"go*func Named() string†
+Ascip-go gomod example.com/gocalls . `example.com/gocalls/report`/!Package report describes shapes.
+(#2report:"go*package report,
+local 0(=2square:"go*var square Square'
+local 1(=2one:"go*var one *Square'
+local 2(=2all:"go*var all []Shape"go0ý
+shapes/shape.goMAscip-go gomod example.com/gocalls . `example.com/gocalls/shapes`/B[Gscip-go gomod example.com/gocalls . `example.com/gocalls/shapes`/Shape#B
+Z	 `Lscip-go gomod example.com/gocalls . `example.com/gocalls/shapes`/Shape#Area.BR\Hscip-go gomod example.com/gocalls . `example.com/gocalls/shapes`/Square#BZ aMscip-go gomod example.com/gocalls . `example.com/gocalls/shapes`/Square#Side.BRlocal 0BTHscip-go gomod example.com/gocalls . `example.com/gocalls/shapes`/Square#BcOscip-go gomod example.com/gocalls . `example.com/gocalls/shapes`/Square#Area().BZ local 0B	YMscip-go gomod example.com/gocalls . `example.com/gocalls/shapes`/Square#Side.B
+local 0BYMscip-go gomod example.com/gocalls . `example.com/gocalls/shapes`/Square#Side.B[Gscip-go gomod example.com/gocalls . `example.com/gocalls/shapes`/New().BZ local 1B	THscip-go gomod example.com/gocalls . `example.com/gocalls/shapes`/Square#BTHscip-go gomod example.com/gocalls . `example.com/gocalls/shapes`/Square#B	YMscip-go gomod example.com/gocalls . `example.com/gocalls/shapes`/Square#Side.Blocal 1Bó
+Hscip-go gomod example.com/gocalls . `example.com/gocalls/shapes`/Square#&Square is a shape of four equal sides."K
+Gscip-go gomod example.com/gocalls . `example.com/gocalls/shapes`/Shape#(12Square:("go*"type Square struct{ Side float64 }x
+Mscip-go gomod example.com/gocalls . `example.com/gocalls/shapes`/Square#Side.(2Side:"go*struct field Side float64â
+Oscip-go gomod example.com/gocalls . `example.com/gocalls/shapes`/Square#Area().Area of a square."P
+Lscip-go gomod example.com/gocalls . `example.com/gocalls/shapes`/Shape#Area.(2Area:""go*func (Square).Area() float64‹
+Gscip-go gomod example.com/gocalls . `example.com/gocalls/shapes`/New().New makes a square.(2New:$"go*func New(side float64) *Square…
+Ascip-go gomod example.com/gocalls . `example.com/gocalls/shapes`/ Package shapes measures shapes.
+(#2shapes:"go*package shapes¡
+Gscip-go gomod example.com/gocalls . `example.com/gocalls/shapes`/Shape#Shape is anything with an area.(2Shape:,"go*&type Shape interface{ Area() float64 }y
+Lscip-go gomod example.com/gocalls . `example.com/gocalls/shapes`/Shape#Area.(C2Area:!"go*func (Shape).Area() float64"
+local 0(=2s:"go*var s Square)
+local 1(=2side:"go*var side float64"go0Ÿ
+shapes/total.goMAscip-go gomod example.com/gocalls . `example.com/gocalls/shapes`/B]Iscip-go gomod example.com/gocalls . `example.com/gocalls/shapes`/Total().B
+Z local 0BSGscip-go gomod example.com/gocalls . `example.com/gocalls/shapes`/Shape#Blocal 1Blocal 2Blocal 0Blocal 1B	local 2B		XLscip-go gomod example.com/gocalls . `example.com/gocalls/shapes`/Shape#Area.B	local 1Bœ
+Iscip-go gomod example.com/gocalls . `example.com/gocalls/shapes`/Total().Total sums the areas of shapes.(2Total:%"go*func Total(all []Shape) float64'
+local 0(=2all:"go*var all []Shape'
+local 1(=2sum:"go*var sum float64%
+local 2(=2one:"go*var one Shape"go0

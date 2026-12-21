@@ -54,6 +54,7 @@ use tree_sitter::{Node, Parser};
 use crate::grammar::{Grammar, SCRIPT};
 use crate::language::{Indexer, Invocation, Language, Reading};
 use crate::reference::Reference;
+use crate::surroundings::is_field;
 use crate::tokens::{feed, last_row};
 use crate::{FileItems, Item, LARGEST, Manifest, Place, Span, Surroundings, SyntaxError};
 use niobe_logos_core::link::LinkKind;
@@ -224,12 +225,6 @@ fn package_name(text: &str) -> Option<String> {
     let manifest: serde_json::Value = serde_json::from_str(text).ok()?;
     let name = manifest.get("name")?.as_str()?;
     is_field(name).then(|| name.to_owned())
-}
-
-/// Whether `text` can be a symbol's package: not empty, and no space or
-/// control character in it.
-fn is_field(text: &str) -> bool {
-    !text.is_empty() && !text.chars().any(|c| c == ' ' || c.is_control())
 }
 
 /// A `tsconfig.json` names no package.

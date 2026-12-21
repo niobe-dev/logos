@@ -150,7 +150,7 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   (`Invocation`), may say which of that indexer's symbols names a declaration adding to one made
   elsewhere (`adds_to_another`), and resolves the uses of the files it read by its
   own rules (`Language::resolve`); `Languages` is the set a run reads in — Rust, Python,
-  TypeScript and JavaScript built in, no two naming one parser, a file read in the first that claims it, and its uses resolved by
+  TypeScript, JavaScript and Go built in, no two naming one parser, a file read in the first that claims it, and its uses resolved by
   that language alone (`Languages::resolve`), so no Rust rule joins a Python use — and nothing
   outside a language's own module names its extension, its reader or its indexer.
   `rust.rs` is `Rust`, that language, and reads it — `read_rust` with the uses of names a file makes, `read_rust_parts`
@@ -221,12 +221,33 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   nor `--infer-tsconfig`, which writes one there, so a JavaScript project with no
   `tsconfig.json` is left to the syntax tier. A symbol under a `declare module "…"` or a
   `declare global` adds to another (`adds_to_another`): scip-typescript names every declaration of
-  a merged name wherever it is written. `grammar.rs` is the node
+  a merged name wherever it is written. `go.rs` is `Go` (`.go`), read with tree-sitter's Go
+  grammar and named as scip-go 0.2.10 names a part: the package the module its nearest `go.mod`
+  (`GO_MOD`) names, the one namespace the import path of the file's folder — the module's path
+  and each folder below the `go.mod`'s — with `_test` after it for a file of an external test
+  package, and, where no `go.mod` is found, the root package and the folder's path; a type a
+  type, a function a method, a method a method under its receiver's type, its pointer and type
+  arguments taken off, whichever file the type is in, with the file as its parent, and an
+  interface's method a term under the interface; only what a file's top declares, a declaration
+  named `_` counted unnamed. A part's span starts at the comments directly above it, above the
+  `type` for a declaration of one type and above the type's line in a grouped `type ( … )`; its
+  surface is what it exports — exported functions' and methods' signatures, exported types
+  without their unexported fields, and exported constants and variables by their names and types
+  without their values. Its uses are not read from the text, so its links come from the compiler
+  tier alone. Its indexer is scip-go, run at the root as `index --module-version=.
+  --repository-remote=. --output <file> --quiet`, so it asks git for nothing, with `GOTOOLCHAIN`
+  `local`, so a `go.mod` asking for a newer Go fails it rather than have a toolchain fetched and
+  run; it loads the packages `./...` finds with `go list`, which may download the modules the
+  `go.mod` requires and runs none of the code, and indexes the module at the root alone — a
+  module nested below it, and a repository with no `go.mod` at its root, are left to the syntax
+  tier, as is a file a build constraint leaves out on the machine it runs on. `grammar.rs` is the node
   kinds the reader acts on, per grammar, and the kinds a hash marks where they start and end
   (`marked`): Python's blocks and statements, since indentation is no token, so a statement
   moved out of its block changes the hash, and none of Rust's; TypeScript's and JavaScript's
   statements and members, so that a `;` left out, which a line break stands for, hashes as one
-  written, every `;` being dropped (`dropped`) but those a `for` holds (`dropped_kept_in`); and
+  written, every `;` being dropped (`dropped`) but those a `for` holds (`dropped_kept_in`); Go's
+  statements, declarations and members, its `;` dropped but in a `for` clause and before an `if`'s
+  or a `switch`'s condition, and an empty statement no mark, since gofmt takes it out; and
   JSX text read word by word (`spaced`), so a line broken in it changes nothing. `tokens.rs` feeds a node's tokens
   to a hash, a mark where a marked node starts and ends, comments
   and spacing left out and a comma before `}` or `]` too, since a formatter adds one and it
@@ -281,7 +302,15 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   surface rules on small sources — a reformat, a `;` left out, a trailing comma, a line broken in
   JSX text, a statement moved into or out of a block, an overload or decorator added — thousands
   of seeded random sources in three dialects to reading into well-formed parts, and hundreds of
-  seeded respacings, a `;` left out among them, to hashing as the source did; `tests/readme/` reads a fixture README's tables for it and `tests/fixture.rs`.
+  seeded respacings, a `;` left out among them, to hashing as the source did; `tests/go.rs` holds
+  the `tests/fixtures/goshapes/` repository — a module at the root and one nested in it, a method
+  written in another file than its type, a test file of the package and one of an external test
+  package, a grouped `type ( … )`, generics and `func _()` — to its README's tables, worked out by
+  hand and checked against scip-go's index, Go's `go.mod` reading and placement, its hashing and
+  surface rules on small sources — a reformat, a `;` joining statements, a statement moved out of
+  its block, an exported or unexported signature, field, constant or variable changed — thousands
+  of seeded random sources to reading into well-formed parts, and hundreds of seeded respacings to
+  hashing as the source did; `tests/readme/` reads a fixture README's tables for it and `tests/fixture.rs`.
   `tests/trees.rs` reads thousands of seeded random sources and every Rust file of this
   repository, each placed by `place` and read back from its store as it was, a use in one crate
   reaching a part of another among them, and, ignored, the tree `LOGOS_READ_DIR` names,
@@ -393,7 +422,10 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   the index scip-typescript 0.6.2 wrote of the `tscalls` fixture — two packages under a root
   naming none, one importing the other by name through `paths`, a script in no package, a method
   called through an interface, a function held in a `const` and called from JavaScript, a class
-  re-exported — the same way. The `tsmerge` fixture is a name declared twice, overloads and a
+  re-exported — the same way; and the index scip-go 0.2.10 wrote of the `gocalls` fixture — a
+  package in two files, another importing it by the module's path, a command, a method called
+  through an interface and one through a struct, a struct's field named — the same way, its README
+  saying how each field's reference joins its struct. The `tsmerge` fixture is a name declared twice, overloads and a
   `declare module` and `declare global` adding to another's, which scip-typescript names once for
   each declaration wherever the name is written.
 - **`crates/niobe-logos-records/`** — records, in the format `docs/records.md` lays out, as bytes:
@@ -440,7 +472,7 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   index`. `index --precise` runs `precise.rs` after it: the indexer of each language that has one and
   claimed a file indexed, in the set's order, run once for all the languages sharing it
   (`indexers`) — `rust-analyzer scip` for Rust, `scip-python index` for Python, `scip-typescript
-  index` for TypeScript and JavaScript — each found on the
+  index` for TypeScript and JavaScript, `scip-go index` for Go — each found on the
   absolute entries of `PATH`, handed the surroundings the files were placed among and a work
   directory under the cache that holds any file it names (`Invocation`), run in the repository with its build there
   (`CARGO_TARGET_DIR`), nothing on its standard input, a mebibyte of its output read and fifteen
@@ -575,7 +607,12 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   there; Rust and Python in one repository, both answers kept and listed; and one of the two
   failing, the other's kept and the failure said; and against a stand-in `scip-typescript`
   writing the `tscalls` index: TypeScript and JavaScript compiled by one run, handed every
-  project the deepest first, writing nothing in the repository, its links the README's.
+  project the deepest first, writing nothing in the repository, its links the README's; and
+  against a stand-in `scip-go` writing the `gocalls` index: Go compiled at the root with its
+  version and remote given and `GOTOOLCHAIN` `local`, writing nothing in the repository, its links
+  the README's. `tests/go_graph.rs` builds the graph for the `gocalls` fixture and holds its
+  callers and links to that README, each field's reference a use of its struct, and a file edited
+  since the compiler read it left with no use, since no use of Go is read from the text.
   `tests/script_graph.rs` builds the graph for the `tscalls` fixture and holds its callers and
   links to that README, a file edited since the compiler read it left with no use, since no use of
   TypeScript or JavaScript is read from the text, and for the `tsmerge` fixture, one use for each
@@ -742,8 +779,8 @@ Every file that can carry a comment starts with the SPDX header, followed by a b
 ```
 
 - Rust (`.rs`): `//` comments, before any `//!` doc comment or `#![…]` attribute.
-- TypeScript and JavaScript (`.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs`, `.cjs`): the
-  same two lines with `//`.
+- TypeScript, JavaScript and Go (`.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs`, `.cjs`,
+  `.go`) and a `go.mod`: the same two lines with `//`.
 - TOML, YAML, Python, `.gitignore`, `.gitattributes`: the same two lines with `#`.
 - Shell scripts (`.sh`): the same two lines with `#`, directly under the `#!` line.
 - Markdown: the two lines inside a leading `<!-- … -->` block.
@@ -791,7 +828,10 @@ Where tests live:
   comprehensions nested deep, and in TypeScript and JavaScript many overloaded functions, a class
   of many decorated members, decorators and comments piled above one member, namespaces nested
   past the deepest symbol and one long dotted namespace, one name declared many times, one
-  `const` of many functions, deep brackets and JSX, and many functions and class members — at one size and four times it, the fastest of eleven readings of each, the
+  `const` of many functions, deep brackets and JSX, and many functions and class members, and in
+  Go many functions, types and methods, a struct of many fields and an interface of many methods,
+  comments piled above one function and one name declared many times, and deep brackets and a
+  receiver of many pointers — at one size and four times it, the fastest of eleven readings of each, the
   tests taking turns on a lock, and holds the ratio under the 8 that a reader going back over
   what it read would pass. `niobe-logos-cli/tests/index_budget.rs` holds indexing to absolute
   budgets, the fastest of three cold runs and the median of eleven after a save; `cargo xtask ci`

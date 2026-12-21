@@ -2,7 +2,7 @@
 // Copyright (c) Viacheslav Shynkarenko
 
 //! Reading a file four times as long, and resolving its uses, takes about
-//! four times as long, in Rust, Python, TypeScript and JavaScript, for
+//! four times as long, in Rust, Python, TypeScript, JavaScript and Go, for
 //! each shape of file that a reader going back over what it read would
 //! take sixteen times as long on.
 //!
@@ -20,7 +20,8 @@ use std::time::{Duration, Instant};
 
 use niobe_logos_core::RepoPath;
 use niobe_logos_syntax::{
-    JavaScript, Language, Python, ReadFile, Reading, Surroundings, TypeScript, read_rust, resolve,
+    Go, JavaScript, Language, Python, ReadFile, Reading, Surroundings, TypeScript, read_rust,
+    resolve,
 };
 
 /// How many items the shorter file of each pair holds.
@@ -563,6 +564,72 @@ fn many_javascript_functions_and_class_members_read_in_linear_time() {
             })
             .collect();
         format!("{functions}export class Many {{\n{members}}}\n")
+    });
+}
+
+fn read_go_file(source: &str) {
+    read_script_file(&Go, "m.go", source);
+}
+
+fn assert_linear_go(shape: &str, write: impl Fn(usize) -> String) {
+    assert_linear_in(shape, read_go_file, write);
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn many_go_functions_types_and_methods_read_in_linear_time() {
+    assert_linear_go("go declarations", |count| {
+        let declarations: String = (0..count)
+            .map(|at| {
+                format!(
+                    "// Doc {at}.\nfunc F{at}(x int) int {{\n\treturn x + {at}\n}}\n\
+                     type T{at}[V any] struct{{ A, b V }}\n\
+                     func (t *T{at}[V]) M() V {{ return t.A }}\n\
+                     type (\n\tK{at} int\n\tL{at} = K{at}\n)\n\
+                     const C{at}, d{at} = {at}, {at}\n"
+                )
+            })
+            .collect();
+        format!("package m\n\n{declarations}")
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn a_go_struct_of_many_fields_and_an_interface_of_many_methods_read_in_linear_time() {
+    assert_linear_go("go members", |count| {
+        let fields: String = (0..count)
+            .map(|at| format!("\tF{at}, g{at} int\n\t*E{at}\n"))
+            .collect();
+        let methods: String = (0..count)
+            .map(|at| format!("\t// Said.\n\tM{at}(x int) error\n\tfmt.Stringer\n"))
+            .collect();
+        format!("package m\n\ntype S struct {{\n{fields}}}\n\ntype I interface {{\n{methods}}}\n")
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn many_comments_above_one_go_function_and_one_name_declared_many_times_read_in_linear_time() {
+    assert_linear_go("go comments and duplicates", |count| {
+        format!(
+            "package m\n\n{}func f() {{}}\n{}",
+            "// Said.\n".repeat(count),
+            "func init() {}\nfunc (T) init() {}\n".repeat(count)
+        )
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn a_go_body_of_deep_brackets_and_a_receiver_of_many_pointers_read_in_linear_time() {
+    assert_linear_go("go deep brackets", |count| {
+        format!(
+            "package m\n\nfunc deep() int {{\n\treturn {}0{}\n}}\n\nfunc (p {}T) M() {{}}\n",
+            "(".repeat(count),
+            ")".repeat(count),
+            "*".repeat(count)
+        )
     });
 }
 

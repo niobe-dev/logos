@@ -69,10 +69,13 @@ pub fn rule_for(path: &str) -> Option<Rule> {
     if name == ".gitignore" || name == ".gitattributes" {
         return Some(Rule::LineComment("# "));
     }
+    if name == "go.mod" {
+        return Some(Rule::LineComment("// "));
+    }
 
     let is_agent_definition = path.starts_with(".claude/");
     match Path::new(name).extension().and_then(|e| e.to_str()) {
-        Some("rs" | "ts" | "tsx" | "mts" | "cts" | "js" | "jsx" | "mjs" | "cjs") => {
+        Some("rs" | "ts" | "tsx" | "mts" | "cts" | "js" | "jsx" | "mjs" | "cjs" | "go") => {
             Some(Rule::LineComment("// "))
         }
         Some("toml" | "yml" | "yaml" | "py") => Some(Rule::LineComment("# ")),
@@ -153,6 +156,14 @@ mod tests {
             Some(Rule::LineComment("// "))
         );
         assert_eq!(rule_for(".gitattributes"), Some(Rule::LineComment("# ")));
+        assert_eq!(
+            rule_for("crates/niobe-logos-syntax/tests/fixtures/goshapes/shapes/shape.go"),
+            Some(Rule::LineComment("// "))
+        );
+        assert_eq!(
+            rule_for("crates/niobe-logos-syntax/tests/fixtures/goshapes/go.mod"),
+            Some(Rule::LineComment("// "))
+        );
         assert_eq!(
             rule_for("bench/01-last-n/files/items.py"),
             Some(Rule::LineComment("# "))

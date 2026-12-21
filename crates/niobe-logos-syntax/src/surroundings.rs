@@ -137,6 +137,12 @@ impl Surroundings {
     }
 }
 
+/// Whether `text` can be a symbol's package: not empty, and no space or
+/// control character in it.
+pub(crate) fn is_field(text: &str) -> bool {
+    !text.is_empty() && !text.chars().any(|c| c == ' ' || c.is_control())
+}
+
 /// The last name of `path`.
 fn file_name(path: &RepoPath) -> &str {
     let text = path.as_str();

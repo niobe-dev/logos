@@ -2,8 +2,9 @@
 // Copyright (c) Viacheslav Shynkarenko
 
 //! The index `rust-analyzer scip` wrote of the `calls` fixture, the one
-//! scip-python wrote of `pycalls` and the one scip-typescript wrote of
-//! `tscalls`, read and compared with the tables each
+//! scip-python wrote of `pycalls`, the one scip-typescript wrote of
+//! `tscalls` and the one scip-go wrote of `gocalls`, read and compared with
+//! the tables each
 //! README holds, which were written by hand from the source; then the first
 //! cut short, its bytes changed one at a time and random bytes, none of
 //! which may panic.
@@ -47,6 +48,13 @@ const TSCALLS: Fixture = Fixture {
     packages: &["@calls/shapes", "report", "."],
     tool: "scip-typescript",
     version: "0.6.2",
+};
+
+const GOCALLS: Fixture = Fixture {
+    dir: "tests/fixtures/gocalls",
+    packages: &["example.com/gocalls"],
+    tool: "scip-go",
+    version: "0.2.10",
 };
 
 fn index() -> Vec<u8> {
@@ -185,6 +193,16 @@ fn the_typescript_fixtures_index_holds_each_file_once_and_said_who_wrote_it() {
 #[test]
 fn every_typescript_definition_and_reference_is_where_the_readme_puts_it() {
     each_definition_and_reference_is_where_the_readme_puts_it(&TSCALLS);
+}
+
+#[test]
+fn the_go_fixtures_index_holds_each_file_once_and_said_who_wrote_it() {
+    holds_each_file_once_and_says_who_wrote_it(&GOCALLS);
+}
+
+#[test]
+fn every_go_definition_and_reference_is_where_the_readme_puts_it() {
+    each_definition_and_reference_is_where_the_readme_puts_it(&GOCALLS);
 }
 
 #[test]

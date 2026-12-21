@@ -129,6 +129,7 @@ impl Languages {
                 Box::new(crate::python::Python),
                 Box::new(crate::script::TypeScript),
                 Box::new(crate::script::JavaScript),
+                Box::new(crate::go::Go),
             ],
         }
     }
@@ -259,13 +260,15 @@ mod tests {
     }
 
     #[test]
-    fn the_built_in_set_reads_rust_and_python_files_and_no_others() {
+    fn the_built_in_set_reads_the_files_of_its_languages_and_no_others() {
         let languages = Languages::built_in();
         let parser = |written: &str| languages.of(&path(written)).map(Language::parser);
         assert_eq!(parser("src/lib.rs"), Some(crate::PARSER));
         assert_eq!(parser("src/shapes/read.py"), Some(crate::PYTHON_PARSER));
         assert_eq!(parser("typings/shapes.pyi"), Some(crate::PYTHON_PARSER));
+        assert_eq!(parser("shapes/shape.go"), Some(crate::GO_PARSER));
         assert_eq!(parser("src/lib.rs.orig"), None);
+        assert_eq!(parser("go.mod"), None);
         assert_eq!(parser("setup.pyc"), None);
         assert_eq!(parser("README.md"), None);
     }

@@ -6,7 +6,8 @@
 //! `calls` fixture's index, an index cut short, one too large to read, or
 //! the index while a file is edited under it; and against a stand-in
 //! `scip-python` writing the `pycalls` fixture's, alone and beside Rust;
-//! and against a stand-in `scip-typescript` writing the `tscalls` fixture's.
+//! against a stand-in `scip-typescript` writing the `tscalls` fixture's;
+//! and against a stand-in `scip-go` writing the `gocalls` fixture's.
 
 #![allow(
     clippy::expect_used,
@@ -52,6 +53,15 @@ const SCRIPT_SOURCES: [&str; 13] = [
     "packages/shapes/src/index.ts",
     "packages/shapes/src/shape.ts",
     "packages/shapes/src/square.ts",
+    "README.md",
+];
+
+const GO_SOURCES: [&str; 6] = [
+    "go.mod",
+    "cmd/run/main.go",
+    "report/report.go",
+    "shapes/shape.go",
+    "shapes/total.go",
     "README.md",
 ];
 
@@ -590,4 +600,92 @@ fn typescript_and_javascript_are_compiled_by_one_scip_typescript_run_over_every_
     assert!(links.contains("scripts -> packages  4 uses\n"), "{links}");
     let links = text(&logos(&scratch, &bin, &["links", "packages"]).stdout);
     assert!(links.contains("report -> shapes  8 uses\n"), "{links}");
+}
+
+/// A repository holding the `gocalls` fixture's files, committed.
+fn gocalls() -> Scratch {
+    let scratch = Scratch::new();
+    for path in GO_SOURCES {
+        scratch.write(
+            path,
+            &fs::read(fixture_of("gocalls").join(path)).expect("the fixture is there"),
+        );
+    }
+    scratch.git(&["init", "-q"]);
+    scratch.commit_all();
+    scratch
+}
+
+/// A stand-in `scip-go` in the stand-ins' directory, which appends where
+/// it ran, the toolchain it may use and its arguments to `mark` and copies
+/// the `gocalls` fixture's index to the file it was asked to write, `$5`.
+fn go_stand_in(scratch: &Scratch) -> PathBuf {
+    let bin = scratch.cache("bin");
+    fs::create_dir_all(&bin).expect("a directory is made");
+    write_executable(
+        &bin.join("scip-go"),
+        &format!(
+            "#!/bin/sh\necho \"$PWD|$GOTOOLCHAIN|$*\" >> '{}'\ncp '{}' \"$5\"\n",
+            scratch.cache("mark").display(),
+            fixture_of("gocalls").join("index.scip").display()
+        ),
+    );
+    bin
+}
+
+#[test]
+fn go_is_compiled_by_scip_go_at_the_root_with_the_installed_toolchain_alone() {
+    let scratch = gocalls();
+    let bin = go_stand_in(&scratch);
+
+    let output = logos(&scratch, &bin, &["index", "--precise"]);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let said = text(&output.stdout);
+    assert!(said.contains("compiled by scip-go 0.2.10"), "{said}");
+    assert!(said.contains("4 of 4 Go files kept"), "{said}");
+
+    let marks = marks(&scratch);
+    let [mark] = marks.as_slice() else {
+        panic!("one run: {marks:?}");
+    };
+    let fields: Vec<&str> = mark.split('|').collect();
+    assert_eq!(fields.first().copied(), scratch.repo().to_str());
+    assert_eq!(fields.get(1).copied(), Some("local"), "{mark}");
+    let arguments: Vec<&str> = fields.get(2).expect("its arguments").split(' ').collect();
+    let cache = fs::canonicalize(scratch.cache("cache")).expect("the cache is there");
+    assert_eq!(
+        arguments.get(..4),
+        Some(
+            &[
+                "index",
+                "--module-version=.",
+                "--repository-remote=.",
+                "--output"
+            ][..]
+        ),
+        "{mark}"
+    );
+    assert!(
+        arguments
+            .get(4)
+            .is_some_and(|file| Path::new(file).starts_with(&cache)),
+        "{mark}"
+    );
+    assert_eq!(arguments.get(5..), Some(&["--quiet"][..]), "{mark}");
+    let mut written: Vec<PathBuf> = common::files_under(&scratch.repo());
+    written.sort();
+    let mut expected: Vec<PathBuf> = GO_SOURCES
+        .iter()
+        .map(|source| scratch.repo().join(source))
+        .collect();
+    expected.sort();
+    assert_eq!(written, expected);
+
+    let links = text(&logos(&scratch, &bin, &["links"]).stdout);
+    assert!(
+        links.contains("compiler  scip-go 0.2.10, 4 files at"),
+        "{links}"
+    );
+    assert!(links.contains("cmd -> report  1 uses\n"), "{links}");
+    assert!(links.contains("report -> shapes  7 uses\n"), "{links}");
 }

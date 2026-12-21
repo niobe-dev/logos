@@ -8,7 +8,8 @@
 //!
 //! Each language is a [`Language`], and a [`Languages`] says which one a file
 //! is read in; this build reads Rust ([`Rust`]), Python ([`Python`]),
-//! TypeScript ([`TypeScript`]) and JavaScript ([`JavaScript`]). A part is named as
+//! TypeScript ([`TypeScript`]), JavaScript ([`JavaScript`]) and Go
+//! ([`Go`]). A part is named as
 //! its language's compiler-grade indexer names it, so that the compiler
 //! tier's answer joins it by name, and is found again by its hashes where
 //! the two names differ.
@@ -19,6 +20,7 @@
 //! effort, labelled with the rule that joined it, until a compiler's answer
 //! replaces it.
 
+mod go;
 mod grammar;
 mod language;
 mod layout;
@@ -37,6 +39,7 @@ use std::ops::Range;
 use niobe_logos_core::symbol::SymbolError;
 use niobe_logos_core::{NodeKind, Sha256, Symbol};
 
+pub use go::{GO_PARSER, Go};
 pub use language::{Indexer, Invocation, Language, Languages, LanguagesError, Reading};
 pub use layout::{Place, place};
 pub use python::{PYTHON_PARSER, Python, module_name};
