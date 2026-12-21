@@ -50,7 +50,7 @@ use tree_sitter::{Node, Parser};
 use crate::grammar::{GO, Grammar};
 use crate::language::{Indexer, Invocation, Language, Reading};
 use crate::surroundings::is_field;
-use crate::tokens::{feed, last_row};
+use crate::tokens::{comments_above, feed, last_row};
 use crate::{FileItems, Item, LARGEST, Manifest, Place, Span, Surroundings, SyntaxError};
 
 /// The version of what [`Go`] reads a file into: an index keys every Go
@@ -296,7 +296,7 @@ impl Reader<'_> {
         }
         // Only for a declaration, or a file of comments walks back over all
         // of them from each.
-        let first = self.comments_above(declarations, at).unwrap_or(node);
+        let first = comments_above(self.grammar, declarations, at).unwrap_or(node);
         match kind {
             "function_declaration" => {
                 let name = self.name(node);
@@ -329,7 +329,10 @@ impl Reader<'_> {
                 continue;
             }
             let (outer, first) = match grouped {
-                true => (spec, self.comments_above(&members, at).unwrap_or(spec)),
+                true => (
+                    spec,
+                    comments_above(self.grammar, &members, at).unwrap_or(spec),
+                ),
                 false => (declaration, first),
             };
             let Some((name, symbol)) = self
@@ -373,7 +376,7 @@ impl Reader<'_> {
                 Found {
                     node: element,
                     outer: element,
-                    first: self.comments_above(&members, at).unwrap_or(element),
+                    first: comments_above(self.grammar, &members, at).unwrap_or(element),
                     body: None,
                     kind: NodeKind::Function,
                     parent: Some(parent.clone()),
@@ -449,25 +452,6 @@ impl Reader<'_> {
             body_hash,
             surface_hash: None,
         }
-    }
-
-    /// The first of the comments directly above the sibling `at`, no blank
-    /// line between them and it, or that sibling where there is none; none
-    /// where there is no sibling `at`. The
-    /// siblings are walked back by their index: tree-sitter finds a node's
-    /// previous sibling from its parent's first child, which for each of
-    /// thousands of comments is a walk over all of them.
-    fn comments_above<'t>(&self, siblings: &[Node<'t>], at: usize) -> Option<Node<'t>> {
-        let mut first = *siblings.get(at)?;
-        for &comment in siblings.get(..at)?.iter().rev() {
-            if !self.grammar.is_comment(comment.kind())
-                || last_row(comment).saturating_add(1) < first.start_position().row
-            {
-                break;
-            }
-            first = comment;
-        }
-        Some(first)
     }
 
     /// A declaration's name, where it names something: `_` names nothing.

@@ -45,7 +45,7 @@ use tree_sitter::{Node, Parser};
 
 use crate::grammar::{Grammar, PYTHON, Shape};
 use crate::language::{Indexer, Language, Reading};
-use crate::tokens::{feed, last_row};
+use crate::tokens::{comments_above, feed, last_row};
 use crate::{
     FileItems, Item, LARGEST, Place, ReadFile, Resolution, Span, Surroundings, SyntaxError,
 };
@@ -238,17 +238,28 @@ struct Reader<'a> {
     unnamed: usize,
 }
 
+/// A node to read, the first of the comments directly above it where it is
+/// a definition, and the scope it is read in.
+type Pending<'t> = (Node<'t>, Node<'t>, Scope);
+
 /// Puts `node`'s children on `stack` in `scope`, the last first, so the
-/// first is read first.
-fn push_children<'t>(stack: &mut Vec<(Node<'t>, Scope)>, node: Node<'t>, scope: &Scope) {
+/// first is read first, each definition beside the first of the comments
+/// directly above it, found among the children held here.
+fn push_children<'t>(
+    stack: &mut Vec<Pending<'t>>,
+    grammar: &Grammar,
+    node: Node<'t>,
+    scope: &Scope,
+) {
     let mut cursor = node.walk();
     let children: Vec<Node<'t>> = node.children(&mut cursor).collect();
-    stack.extend(
-        children
-            .into_iter()
-            .rev()
-            .map(|child| (child, scope.clone())),
-    );
+    for (at, &child) in children.iter().enumerate().rev() {
+        let first = match Definition::of(grammar, child) {
+            Some(_) => comments_above(grammar, &children, at).unwrap_or(child),
+            None => child,
+        };
+        stack.push((child, first, scope.clone()));
+    }
 }
 
 /// A class or function, and the decorated definition wrapping it where it
@@ -307,23 +318,24 @@ impl Reader<'_> {
             parent: None,
         };
         let mut stack = Vec::new();
-        push_children(&mut stack, root, &file);
-        while let Some((node, scope)) = stack.pop() {
+        push_children(&mut stack, self.grammar, root, &file);
+        while let Some((node, first, scope)) = stack.pop() {
             if let Some(definition) = Definition::of(self.grammar, node) {
-                if let Some((body, inner)) = self.definition(definition, &scope) {
-                    push_children(&mut stack, body, &inner);
+                if let Some((body, inner)) = self.definition(definition, first, &scope) {
+                    push_children(&mut stack, self.grammar, body, &inner);
                 }
             } else if AROUND.contains(&node.kind()) {
-                push_children(&mut stack, node, &scope);
+                push_children(&mut stack, self.grammar, node, &scope);
             }
         }
     }
 
-    /// Makes a part of `definition` and hands back its body to be read in
-    /// its own scope.
+    /// Makes a part of `definition`, its span starting at `first`, and
+    /// hands back its body to be read in its own scope.
     fn definition<'t>(
         &mut self,
         definition: Definition<'t>,
+        first: Node<'t>,
         scope: &Scope,
     ) -> Option<(Node<'t>, Scope)> {
         let shape = definition.shape(self.grammar)?;
@@ -354,7 +366,13 @@ impl Reader<'_> {
             self.duplicates.push(symbol);
             return None;
         }
-        let item = self.part(definition, symbol.clone(), kind, scope.parent.clone());
+        let item = self.part(
+            definition,
+            first,
+            symbol.clone(),
+            kind,
+            scope.parent.clone(),
+        );
         self.items.push(item);
         let inner = Scope {
             prefix: descriptors,
@@ -363,18 +381,19 @@ impl Reader<'_> {
         definition.body().map(|body| (body, inner))
     }
 
-    /// A definition's part: its span from the comments directly above it
-    /// or its decorators, its signature as written, and its hashes.
+    /// A definition's part: its span from `first`, the first of the
+    /// comments directly above it or its decorators, its signature as
+    /// written, and its hashes.
     fn part(
         &self,
         definition: Definition<'_>,
+        first: Node<'_>,
         symbol: Symbol,
         kind: NodeKind,
         parent: Option<Symbol>,
     ) -> Item {
         let node = definition.node;
         let body = definition.body();
-        let first = self.comments_above(definition.outer);
         let signature_end = body.map_or(node.end_byte(), |body| body.start_byte());
         let signature = self
             .source
@@ -410,21 +429,6 @@ impl Reader<'_> {
             body_hash,
             surface_hash: None,
         }
-    }
-
-    /// The first of the comments directly above `node`, no blank line
-    /// between them and it, or `node` where there is none.
-    fn comments_above<'t>(&self, node: Node<'t>) -> Node<'t> {
-        let mut first = node;
-        while let Some(comment) = first.prev_sibling() {
-            if !self.grammar.is_comment(comment.kind())
-                || last_row(comment).saturating_add(1) < first.start_position().row
-            {
-                break;
-            }
-            first = comment;
-        }
-        first
     }
 
     /// A definition's name.

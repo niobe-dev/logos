@@ -217,17 +217,24 @@ impl Reader<'_> {
         while let Some((container, scope)) = stack.pop() {
             let mut cursor = container.walk();
             let children: Vec<Node<'_>> = container.children(&mut cursor).collect();
-            for child in children {
-                if let Some(next) = self.item(child, &scope) {
+            for at in 0..children.len() {
+                if let Some(next) = self.item(&children, at, &scope) {
                     stack.push(next);
                 }
             }
         }
     }
 
-    /// Reads one child of a container: an item becomes a part, and a
-    /// container's body is handed back to be read in its own scope.
-    fn item<'t>(&mut self, node: Node<'t>, scope: &Scope) -> Option<(Node<'t>, Scope)> {
+    /// Reads the child `at` of a container, among its `siblings`: an item
+    /// becomes a part, and a container's body is handed back to be read in
+    /// its own scope.
+    fn item<'t>(
+        &mut self,
+        siblings: &[Node<'t>],
+        at: usize,
+        scope: &Scope,
+    ) -> Option<(Node<'t>, Scope)> {
+        let node = *siblings.get(at)?;
         let shape = self.grammar.shape(node.kind())?;
         if scope.only_functions && shape != Shape::Function {
             return None;
@@ -276,7 +283,15 @@ impl Reader<'_> {
             self.duplicates.push(symbol);
             return None;
         }
-        let item = self.part(node, body, symbol.clone(), kind, scope.parent.clone());
+        let above = self.above(siblings, at);
+        let item = self.part(
+            node,
+            &above,
+            body,
+            symbol.clone(),
+            kind,
+            scope.parent.clone(),
+        );
         self.items.push(item);
         self.owners.insert(node.id(), symbol.clone());
         let inner = Scope {
@@ -290,17 +305,17 @@ impl Reader<'_> {
         }
     }
 
-    /// An item's part: its span from the doc comments and attributes above
-    /// it, its signature as written, and its hashes.
+    /// An item's part: its span from the doc comments and attributes
+    /// `above` it, its signature as written, and its hashes.
     fn part(
         &self,
         node: Node<'_>,
+        above: &[Node<'_>],
         body: Option<Node<'_>>,
         symbol: Symbol,
         kind: NodeKind,
         parent: Option<Symbol>,
     ) -> Item {
-        let above = self.above(node);
         let first = above.first().copied().unwrap_or(node);
         let signature_end = body.map_or(node.end_byte(), |body| body.start_byte());
         let signature = self
@@ -346,14 +361,18 @@ impl Reader<'_> {
         }
     }
 
-    /// The attributes and outer comments above `node`, first first: every
-    /// attribute up to the first thing that is neither, since an attribute
-    /// is the item's however far above it is written, and the comments
-    /// between and directly above them, with no blank line between.
-    fn above<'t>(&self, node: Node<'t>) -> Vec<Node<'t>> {
+    /// The attributes and outer comments above the sibling `at`, first
+    /// first: every attribute up to the first thing that is neither, since
+    /// an attribute is the item's however far above it is written, and the
+    /// comments between and directly above them, with no blank line
+    /// between. The siblings are walked back by their index, as
+    /// [`crate::tokens::comments_above`] says why.
+    fn above<'t>(&self, siblings: &[Node<'t>], at: usize) -> Vec<Node<'t>> {
+        let Some(&node) = siblings.get(at) else {
+            return Vec::new();
+        };
         let mut run = Vec::new();
-        let mut at = node.prev_sibling();
-        while let Some(sibling) = at {
+        for &sibling in siblings.get(..at).unwrap_or_default().iter().rev() {
             let kind = sibling.kind();
             let belongs = kind == self.grammar.attribute
                 || (self.grammar.is_comment(kind) && !self.inner_doc(sibling));
@@ -361,7 +380,6 @@ impl Reader<'_> {
                 break;
             }
             run.push(sibling);
-            at = sibling.prev_sibling();
         }
         let mut kept = run
             .iter()

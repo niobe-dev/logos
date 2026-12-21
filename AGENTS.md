@@ -819,10 +819,11 @@ Where tests live:
   or the fastest of several runs; the debug suite reports it ignored.
   `niobe-logos-syntax/tests/linear.rs` reads and resolves each shape of file a reader could go
   back over — many items, a trait of many default methods, modules nested deep, one long type,
-  attributes piled above one item, one name written many times, deep brackets, many glob imports,
+  attributes piled above one item and comments alone, one name written many times, deep brackets, many glob imports,
   many imports and imports naming each other, function bodies nested deep, one long path, many
   types of one name, and in Python many functions, a class of many methods, definitions and
-  blocks nested deep, decorators piled above one function, one name written many times, many
+  blocks nested deep, decorators piled above one function and comments alone, one name written
+  many times, many
   assignments, many imports and calls through them, one name imported from its own module over
   and over, functions nested deep each calling, one long attribute chain, many `self` calls and
   comprehensions nested deep, and in TypeScript and JavaScript many overloaded functions, a class

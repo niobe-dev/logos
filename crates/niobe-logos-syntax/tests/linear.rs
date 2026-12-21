@@ -190,6 +190,14 @@ fn many_attributes_above_one_item_read_in_linear_time() {
 
 #[test]
 #[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn many_comments_alone_above_one_item_read_in_linear_time() {
+    assert_linear("comments", |count| {
+        format!("{}fn said() {{}}\n", "// Said.\n".repeat(count))
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
 fn one_name_written_many_times_reads_in_linear_time() {
     assert_linear("duplicates", |count| "fn twice() {}\n".repeat(count));
 }
@@ -346,6 +354,14 @@ fn many_decorators_and_comments_above_one_python_function_read_in_linear_time() 
             "{}def marked():\n    pass\n",
             "# Said.\n@a.b(c=1)\n".repeat(count)
         )
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn many_comments_alone_above_one_python_function_read_in_linear_time() {
+    assert_linear_python("python comments", |count| {
+        format!("{}def said():\n    pass\n", "# Said.\n".repeat(count))
     });
 }
 

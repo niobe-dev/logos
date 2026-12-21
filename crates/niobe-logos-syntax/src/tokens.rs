@@ -205,3 +205,28 @@ pub(crate) fn last_row(node: Node<'_>) -> usize {
         end.row
     }
 }
+
+/// The first of the comments directly above the sibling `at`, no blank
+/// line between them and it, or that sibling where there is none; none
+/// where there is no sibling `at`.
+///
+/// The siblings are walked back by their index in a slice the caller holds:
+/// tree-sitter finds a node's previous sibling by walking its parent's
+/// children from the first, so walking back over thousands of comments
+/// with it goes over all of them for each.
+pub(crate) fn comments_above<'t>(
+    grammar: &Grammar,
+    siblings: &[Node<'t>],
+    at: usize,
+) -> Option<Node<'t>> {
+    let mut first = *siblings.get(at)?;
+    for &comment in siblings.get(..at)?.iter().rev() {
+        if !grammar.is_comment(comment.kind())
+            || last_row(comment).saturating_add(1) < first.start_position().row
+        {
+            break;
+        }
+        first = comment;
+    }
+    Some(first)
+}
