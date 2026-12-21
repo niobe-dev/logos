@@ -78,7 +78,7 @@ const SCIP_GO: Indexer = Indexer {
     program: "scip-go",
     arguments: scip_go_arguments,
     environment: |_| vec![("GOTOOLCHAIN", OsString::from("local"))],
-    files: &[],
+    files: |_| Vec::new(),
 };
 
 /// Go, named as scip-go names its parts.

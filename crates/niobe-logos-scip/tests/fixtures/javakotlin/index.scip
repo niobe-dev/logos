@@ -1,0 +1,22 @@
+
+C
+	scip-java0.14.2*file:///private/tmp/logos-scratch/java/jk/ ë
+(src/main/java/com/example/app/Units.java>*scip-java maven . . com/example/app/Units#BZ I5scip-java maven . . com/example/app/Units#`<init>`().BR2(scip-java maven jdk 27 java/lang/String#BH2scip-java maven . . com/example/app/Units#label().BZ
+ local 0B&+R+local 0B	W
+*scip-java maven . . com/example/app/Units#(2Units: "java*public final class UnitsZ
+5scip-java maven . . com/example/app/Units#`<init>`().(	2<init>:"java*private Units()o
+2scip-java maven . . com/example/app/Units#label().(P2label:0"java*(public static String label(double value)Z
+local 02value:"java*double valueB2scip-java maven . . com/example/app/Units#label()."javaï
+&src/main/java/com/example/app/App.java"scip-java maven . . com/B
+* scip-java maven . . com/example/B1'scip-java maven . . com/example/shapes/B7-scip-java maven . . com/example/shapes/Shape#B"scip-java maven . . com/B
+* scip-java maven . . com/example/B1'scip-java maven . . com/example/shapes/B9/scip-java maven . . com/example/shapes/ShapeKt#B!"scip-java maven . . com/B
+* scip-java maven . . com/example/B1'scip-java maven . . com/example/shapes/B8.scip-java maven . . com/example/shapes/Square#B #scip-java maven . . java/B(scip-java maven . . java/util/B0&scip-java maven jdk 27 java/util/List#B<(scip-java maven . . com/example/app/App#B
+Z
+ ?3scip-java maven . . com/example/app/App#`<init>`().B
+E/scip-java maven . . com/example/app/App#main().BZ 2(scip-java maven jdk 27 java/lang/String#B"local 0B%)R)8.scip-java maven . . com/example/shapes/Square#Blocal 1BR(A7scip-java maven . . com/example/shapes/Square#`<init>`#B"7-scip-java maven . . com/example/shapes/Shape#Blocal 2BR99/scip-java maven . . com/example/shapes/ShapeKt#BA7scip-java maven . . com/example/shapes/ShapeKt#largest#B '0&scip-java maven jdk 27 java/util/List#B(,8.scip-java maven jdk 27 java/util/List#of(+11).B-/local 1B062(scip-java maven jdk 27 java/lang/System#B6,scip-java maven jdk 27 java/lang/System#out.BA7scip-java maven jdk 27 java/io/PrintStream#println(+7).Blocal 1B!@6scip-java maven . . com/example/shapes/Square#inUnits#B")local 2B4;<2scip-java maven . . com/example/shapes/Shape#area#B<@4*scip-java maven . . com/example/app/Units#BKP<2scip-java maven . . com/example/app/Units#label().BQVQ
+(scip-java maven . . com/example/app/App#(2App:"java*public final class AppU
+3scip-java maven . . com/example/app/App#`<init>`().(	2<init>:"java*public App()i
+/scip-java maven . . com/example/app/App#main().(P2main:."java*&public static void main(String[] args)W
+local 02args:"java*String[] argsB/scip-java maven . . com/example/app/App#main().d
+local 1(=2square:"java*unresolved_type squareB/scip-java maven . . com/example/app/App#main().f
+local 2(=2biggest:"java*unresolved_type biggestB/scip-java maven . . com/example/app/App#main()."java

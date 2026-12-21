@@ -35,10 +35,10 @@ pub struct Indexer {
     pub arguments: fn(&Invocation<'_>) -> Vec<OsString>,
     /// The variables it is run with.
     pub environment: fn(&Invocation<'_>) -> Vec<(&'static str, OsString)>,
-    /// Files written into the work directory, each by its name there,
-    /// before it runs: what its arguments hand it that is not the
-    /// repository's.
-    pub files: &'static [(&'static str, &'static str)],
+    /// Files written into the work directory, each by its name there and
+    /// what it holds, before it runs: what its arguments hand it that is
+    /// not the repository's.
+    pub files: fn(&Invocation<'_>) -> Vec<(&'static str, String)>,
 }
 
 /// Where an indexer is run and what it is to write.
@@ -54,6 +54,10 @@ pub struct Invocation<'a> {
     /// directly under its root is read as part of, and the manifests it
     /// lists, so the indexer names parts as the syntax tier does.
     pub around: &'a Surroundings,
+    /// The files indexed that the languages it serves claim, in path order:
+    /// what it is to compile, for an indexer handed a list rather than
+    /// finding its sources itself.
+    pub sources: &'a [RepoPath],
 }
 
 /// A language Logos reads: which files are written in it, where each lies

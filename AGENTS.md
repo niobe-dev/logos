@@ -255,9 +255,10 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   that are not private, fields without their values and enum constants by name — and a package
   of more names than a symbol holds names no part. Its uses are not read from the text. Its
   indexer is scip-java, run at the root as `index --build-tool=scip --scip-config <work>/scip-java.json
-  --output <file> --targetroot <work>/target`, the configuration `{}` written into the work
-  directory (`Indexer::files`), so it compiles every `.java` file under the root but hidden ones
-  with the JDK's `javac` and its own plugin alone — no Maven, Gradle or sbt, no annotation
+  --output <file> --targetroot <work>/target`, the configuration naming the Java files indexed as
+  its `sourceFiles` written into the work directory (`Indexer::files`, from `Invocation::sources`),
+  so it compiles those with the JDK's `javac` and its own plugin alone — never a Kotlin file, which
+  left to itself it takes too and, without its Kotlin analysis, fails on with no index written — no Maven, Gradle or sbt, no annotation
   processor, no code of the repository's, its classes written to a temporary directory it removes
   — and indexes what javac can place without the project's dependencies, a name it cannot
   resolve guessed as one of the repository's own (`org/junit/Test#`, `SquareTest#assertEquals#`),
@@ -645,12 +646,15 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   against a stand-in `scip-go` writing the `gocalls` index: Go compiled at the root with its
   version and remote given and `GOTOOLCHAIN` `local`, writing nothing in the repository, its links
   the README's; and against a stand-in `scip-java` writing the `javacalls` index: Java compiled
-  at the root through a configuration holding `{}` in the work directory, writing nothing in the
-  repository, its links the README's. `tests/go_graph.rs` builds the graph for the `gocalls` fixture and holds its
+  at the root through a configuration in the work directory naming the Java files indexed and no
+  Kotlin file or file git ignores, writing nothing in the repository, its links the README's. `tests/go_graph.rs` builds the graph for the `gocalls` fixture and holds its
   callers and links to that README, each field's reference a use of its struct, and a file edited
   since the compiler read it left with no use, since no use of Go is read from the text;
   `tests/java_graph.rs` does the same for the `javacalls` fixture, a constructor called by `new`
-  a call and a type named on an import line a naming from the file.
+  a call and a type named on an import line a naming from the file, and for the `javakotlin`
+  fixture, Java beside Kotlin that each call the other, every name of the Kotlin's a guess that
+  joins nothing and the Java's own uses its README's; that README also says what scip-java writes
+  of such a tree each way it can be run.
   `tests/script_graph.rs` builds the graph for the `tscalls` fixture and holds its callers and
   links to that README, a file edited since the compiler read it left with no use, since no use of
   TypeScript or JavaScript is read from the text, and for the `tsmerge` fixture, one use for each

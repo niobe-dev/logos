@@ -20,13 +20,15 @@ A Java project small enough to read whole, written for the compiler tier. It has
 
 `index.scip` is what scip-java 0.14.2 wrote of it, run on a copy outside the repository with the
 arguments `logos index --precise` runs it with: the build tool that reads a configuration, handed a
-file holding `{}`, so that `javac` compiles every source with nothing on its classpath and no
-build of the project's runs:
+file naming the seven Java files, in path order, as its `sourceFiles`, so that `javac` compiles
+them with nothing on its classpath and no build of the project's runs:
 
 ```sh
 cp -R crates/niobe-logos-scip/tests/fixtures/javacalls /tmp/javacalls
-mkdir /tmp/javacalls-work && echo '{}' > /tmp/javacalls-work/scip-java.json
-cd /tmp/javacalls && scip-java index --build-tool=scip \
+mkdir /tmp/javacalls-work
+cd /tmp/javacalls && find . -name '*.java' | sed 's|^\./||' | sort \
+  | jq -R . | jq -cs '{sourceFiles: .}' > /tmp/javacalls-work/scip-java.json
+scip-java index --build-tool=scip \
   --scip-config /tmp/javacalls-work/scip-java.json --output index.scip \
   --targetroot /tmp/javacalls-work/target
 ```

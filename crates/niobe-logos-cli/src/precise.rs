@@ -51,17 +51,31 @@ pub fn work_directory(cache: &Path, root: &Path) -> PathBuf {
     cache.join(PRECISE).join(named.to_string())
 }
 
-/// Runs `indexer`, found as `program`, over the repository at `root`, whose
-/// files are placed among `around`, working in `work`, and reads what it
-/// wrote. The file it wrote is removed once read,
-/// what it held being kept in the index.
-pub fn run(
-    indexer: &Indexer,
-    program: &Program,
-    root: &Path,
-    work: &Path,
-    around: &Surroundings,
-) -> Result<Scip, PreciseError> {
+/// Where an indexer runs and what it is handed: the repository's root,
+/// the directory of its own it works in, where the files are placed, and
+/// the files indexed of the languages it serves, in path order.
+#[derive(Debug, Clone, Copy)]
+pub struct Run<'a> {
+    /// The repository's root, where the indexer is run.
+    pub root: &'a Path,
+    /// The directory of its own it works in, under the cache.
+    pub work: &'a Path,
+    /// Where the repository's files are placed.
+    pub around: &'a Surroundings,
+    /// The files indexed of the languages it serves, in path order.
+    pub sources: &'a [RepoPath],
+}
+
+/// Runs `indexer`, found as `program`, as `at` says, and reads what it
+/// wrote. The file it wrote is removed once read, what it held being kept
+/// in the index.
+pub fn run(indexer: &Indexer, program: &Program, at: Run<'_>) -> Result<Scip, PreciseError> {
+    let Run {
+        root,
+        work,
+        around,
+        sources,
+    } = at;
     DirBuilder::new()
         .recursive(true)
         .mode(0o700)
@@ -73,14 +87,15 @@ pub fn run(
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
         Err(error) => return Err(PreciseError::Work(error.kind())),
     }
-    for (name, text) in indexer.files {
-        fs::write(work.join(name), text).map_err(|error| PreciseError::Work(error.kind()))?;
-    }
     let invocation = Invocation {
         written: &written,
         work,
         around,
+        sources,
     };
+    for (name, text) in (indexer.files)(&invocation) {
+        fs::write(work.join(name), text).map_err(|error| PreciseError::Work(error.kind()))?;
+    }
     let arguments = (indexer.arguments)(&invocation);
     let arguments: Vec<&std::ffi::OsStr> = arguments.iter().map(AsRef::as_ref).collect();
     let environment = (indexer.environment)(&invocation);

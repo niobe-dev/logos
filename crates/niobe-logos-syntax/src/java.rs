@@ -33,10 +33,11 @@
 //! Its uses are not read from the text, so its links come from the compiler
 //! tier alone: scip-java, run at the repository's root as [`Java::indexer`]
 //! runs it, with the build tool that reads a configuration file and a file
-//! of Logos's own handed to it — `{}`, which names no classpath, no
-//! annotation processor and no option. It compiles every `.java` file under
-//! the root but hidden ones with the JDK's `javac` and its own plugin alone,
-//! so it runs no Maven, Gradle or sbt and no code of the repository's, and
+//! of Logos's own handed to it, naming as its sources the Java files
+//! indexed and no classpath, annotation processor or option. It compiles
+//! them with the JDK's `javac` and its own plugin alone — never a Kotlin
+//! file, which it would otherwise take too, nor a file git ignores — so it
+//! runs no Maven, Gradle or sbt and no code of the repository's, and
 //! writes the classes into a temporary directory it removes. What does not
 //! compile without the project's dependencies is still indexed where javac
 //! can place it; a name it cannot resolve it names as though it were the
@@ -75,16 +76,16 @@ const PACKAGE: &str = ".";
 /// What a constructor is called in a symbol.
 const CONSTRUCTOR: &str = "<init>";
 
-/// The configuration scip-java's own build tool is handed: no classpath,
-/// no annotation processor, no option.
+/// The configuration scip-java's own build tool is handed: the Java files
+/// indexed, and no classpath, annotation processor or option.
 const CONFIGURATION: &str = "scip-java.json";
 
-/// scip-java, compiling with `javac` alone what the root holds.
+/// scip-java, compiling with `javac` alone the Java files indexed.
 const SCIP_JAVA: Indexer = Indexer {
     program: "scip-java",
     arguments: scip_java_arguments,
     environment: |_| Vec::new(),
-    files: &[(CONFIGURATION, "{}\n")],
+    files: scip_java_configuration,
 };
 
 /// The declarations that are types.
@@ -187,6 +188,19 @@ fn scip_java_arguments(invocation: &Invocation<'_>) -> Vec<OsString> {
         OsString::from("--targetroot"),
         invocation.work.join("target").into_os_string(),
     ]
+}
+
+/// scip-java's configuration, naming the Java files indexed as its
+/// `sourceFiles`, each resolved against the root it runs in. Left to find
+/// its sources it takes every `.java` and `.kt` file under the root, those
+/// git ignores among them, and where its Kotlin analysis is not installed
+/// it fails on the first Kotlin file and writes no index, the Java lost
+/// with it. An empty list has it look for itself, so it is run only where
+/// a Java file was indexed.
+fn scip_java_configuration(invocation: &Invocation<'_>) -> Vec<(&'static str, String)> {
+    let sources: Vec<&str> = invocation.sources.iter().map(RepoPath::as_str).collect();
+    let configuration = serde_json::json!({ "sourceFiles": sources });
+    vec![(CONFIGURATION, format!("{configuration}\n"))]
 }
 
 fn read(source: &str) -> Result<FileItems, SyntaxError> {

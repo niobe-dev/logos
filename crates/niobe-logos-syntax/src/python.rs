@@ -126,7 +126,7 @@ impl Language for Python {
                 ]
             },
             environment: |_| Vec::new(),
-            files: &[(ENVIRONMENT, "[]\n")],
+            files: |_| vec![(ENVIRONMENT, "[]\n".to_owned())],
         })
     }
 

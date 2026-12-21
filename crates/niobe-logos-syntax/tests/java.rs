@@ -18,7 +18,9 @@ use std::path::Path;
 
 use niobe_logos_core::sha256::Hasher;
 use niobe_logos_core::{NodeKind, RepoPath, Symbol};
-use niobe_logos_syntax::{FileItems, Go, Item, JAVA_PARSER, Java, Language, Reading, Surroundings};
+use niobe_logos_syntax::{
+    FileItems, Go, Invocation, Item, JAVA_PARSER, Java, Language, Reading, Surroundings,
+};
 
 const FIXTURE: &str = "tests/fixtures/javashapes";
 
@@ -737,5 +739,42 @@ fn a_name_scip_java_defines_nowhere_is_a_guess_but_a_member_a_defined_type_has_u
     assert!(
         !Go.guessed(&symbol("gomod x . `x`/Nowhere#"), &is_defined),
         "no other language guesses"
+    );
+}
+
+#[test]
+fn scip_java_is_handed_the_java_files_indexed_as_its_sources_written_as_json() {
+    let indexer = Java.indexer().expect("Java has a compiler-grade indexer");
+    let around = Surroundings::new("probe");
+    let sources = [
+        path("src/A.java"),
+        path("odd/quote\"d.java"),
+        path("odd/back\\slash.java"),
+        path("odd/ünï.java"),
+    ];
+    let invocation = Invocation {
+        written: Path::new("/work/index.scip"),
+        work: Path::new("/work"),
+        around: &around,
+        sources: &sources,
+    };
+
+    let files = (indexer.files)(&invocation);
+
+    let [(name, text)] = files.as_slice() else {
+        panic!("one configuration: {files:?}");
+    };
+    assert_eq!(*name, "scip-java.json");
+    assert_eq!(
+        text,
+        "{\"sourceFiles\":[\"src/A.java\",\"odd/quote\\\"d.java\",\"odd/back\\\\slash.java\",\"odd/ünï.java\"]}\n"
+    );
+    let arguments: Vec<String> = (indexer.arguments)(&invocation)
+        .into_iter()
+        .map(|argument| argument.to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(
+        arguments.get(3).map(String::as_str),
+        Some("/work/scip-java.json")
     );
 }

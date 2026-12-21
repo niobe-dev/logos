@@ -110,7 +110,7 @@ impl Language for Rust {
                     invocation.work.join("target").into_os_string(),
                 )]
             },
-            files: &[],
+            files: |_| Vec::new(),
         })
     }
 

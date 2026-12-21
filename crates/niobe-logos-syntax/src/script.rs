@@ -100,7 +100,7 @@ const SCIP_TYPESCRIPT: Indexer = Indexer {
     program: "scip-typescript",
     arguments: scip_typescript_arguments,
     environment: |_| Vec::new(),
-    files: &[],
+    files: |_| Vec::new(),
 };
 
 /// TypeScript, `.ts`, `.tsx`, `.mts` and `.cts`, named as scip-typescript
@@ -1133,6 +1133,7 @@ mod tests {
             written: std::path::Path::new("/work/index.scip"),
             work: std::path::Path::new("/work"),
             around: &around,
+            sources: &[],
         };
         let arguments: Vec<String> = scip_typescript_arguments(&invocation)
             .into_iter()

@@ -23,6 +23,7 @@ use niobe_logos_scip::Scip;
 use niobe_logos_syntax::{FileItems, Languages, Reading, Surroundings};
 
 const CALLS: &str = "javacalls";
+const MIXED: &str = "javakotlin";
 
 fn fixture(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -292,6 +293,50 @@ fn a_java_file_changed_since_the_compiler_read_it_has_no_uses_until_it_is_read_a
     assert!(
         text.uses().is_empty(),
         "no use of a Java file is read from the text"
+    );
+}
+
+#[test]
+fn java_beside_kotlin_keeps_its_own_uses_and_drops_every_name_of_kotlins_as_a_guess() {
+    let read = read(MIXED);
+    let scip = index(MIXED);
+    let graph = graph_of(&read, &scip, &[]);
+
+    assert!(
+        read.iter()
+            .all(|file| file.path.as_str().ends_with(".java")),
+        "no Kotlin file is read"
+    );
+    let uses: BTreeSet<(NodeId, NodeId, LinkKind)> = graph
+        .uses()
+        .iter()
+        .map(|one| (one.from.clone(), one.to.clone(), one.kind))
+        .collect();
+    let expected: BTreeSet<(NodeId, NodeId, LinkKind)> = table(MIXED, "Joined")
+        .iter()
+        .map(|row| {
+            let kind = match row[2].as_str() {
+                "calls" => LinkKind::Calls,
+                "references" => LinkKind::References,
+                other => panic!("the README writes a kind of use: {other}"),
+            };
+            (node(&row[0]), node(&row[1]), kind)
+        })
+        .collect();
+    assert_eq!(uses, expected);
+    assert_eq!(graph.counts().compiled, 2);
+    assert_eq!(
+        graph.counts().unjoined,
+        0,
+        "a name of Kotlin's is a guess, none of the project's own"
+    );
+    assert_eq!(
+        links(&graph, "src/main/java/com/example/app"),
+        links_written(MIXED, "Links under `src/main/java/com/example/app`")
+    );
+    assert!(
+        links(&graph, "src/main").is_empty(),
+        "no link reaches the Kotlin"
     );
 }
 

@@ -439,6 +439,16 @@ fn run_precise(place: &mut Place, done: String) -> Result<String, Failure> {
     let mut ran = Vec::new();
     let mut failed = Vec::new();
     for (indexer, languages) in indexers {
+        let sources: Vec<RepoPath> = before
+            .files
+            .iter()
+            .filter(|file| {
+                languages
+                    .iter()
+                    .any(|language| file.parser == language.parser())
+            })
+            .map(|file| file.path.clone())
+            .collect();
         let program = Program::find(indexer.program, std::env::var_os("PATH").as_deref())
             .ok_or_else(|| {
                 format!(
@@ -447,8 +457,13 @@ fn run_precise(place: &mut Place, done: String) -> Result<String, Failure> {
                 )
             });
         match program.and_then(|program| {
-            precise::run(&indexer, &program, &place.root, &work, &around)
-                .map_err(|error| error.to_string())
+            let at = precise::Run {
+                root: &place.root,
+                work: &work,
+                around: &around,
+                sources: &sources,
+            };
+            precise::run(&indexer, &program, at).map_err(|error| error.to_string())
         }) {
             Ok(scip) => ran.push((languages, indexer, scip)),
             Err(why) => failed.push(why),

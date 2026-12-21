@@ -735,8 +735,18 @@ fn java_stand_in(scratch: &Scratch) -> PathBuf {
 }
 
 #[test]
-fn java_is_compiled_by_scip_java_at_the_root_with_a_configuration_naming_nothing() {
+fn java_is_compiled_by_scip_java_at_the_root_given_the_java_files_indexed_and_no_other() {
     let scratch = javacalls();
+    // scip-java left to find its own sources takes every `.kt` file too and
+    // fails, writing no index, where its Kotlin analysis is not installed;
+    // and it takes every `.java` file git ignores.
+    scratch.write(
+        "src/main/kotlin/com/example/shapes/Circle.kt",
+        b"package com.example.shapes\n\nclass Circle\n",
+    );
+    scratch.write(".gitignore", b"build/\n");
+    scratch.commit_all();
+    scratch.write("build/generated/Made.java", b"class Made {}\n");
     let bin = java_stand_in(&scratch);
 
     let output = logos(&scratch, &bin, &["index", "--precise"]);
@@ -776,11 +786,29 @@ fn java_is_compiled_by_scip_java_at_the_root_with_a_configuration_naming_nothing
     assert!(under_cache(7) && arguments.len() == 8, "{mark}");
     let configuration =
         fs::read_to_string(scratch.cache("configuration")).expect("the stand-in read it");
-    assert_eq!(configuration, "{}\n");
+    let mut sources: Vec<&str> = JAVA_SOURCES
+        .iter()
+        .copied()
+        .filter(|source| source.ends_with(".java"))
+        .collect();
+    sources.sort_unstable();
+    let listed: Vec<String> = sources
+        .iter()
+        .map(|source| format!("\"{source}\""))
+        .collect();
+    assert_eq!(
+        configuration,
+        format!("{{\"sourceFiles\":[{}]}}\n", listed.join(","))
+    );
     let mut written: Vec<PathBuf> = common::files_under(&scratch.repo());
     written.sort();
     let mut expected: Vec<PathBuf> = JAVA_SOURCES
         .iter()
+        .chain(&[
+            ".gitignore",
+            "build/generated/Made.java",
+            "src/main/kotlin/com/example/shapes/Circle.kt",
+        ])
         .map(|source| scratch.repo().join(source))
         .collect();
     expected.sort();
