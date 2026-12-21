@@ -7,7 +7,7 @@
 //!
 //! Only what Logos uses is kept: each document's path, its occurrences —
 //! the line and column, the symbol and whether it is defined, imported or
-//! used there — and which symbols implement which. A symbol local to a
+//! used there, from the packed range or the typed one newer indexers write — and which symbols implement which. A symbol local to a
 //! function is left out, and one that is no symbol in Logos's form, an
 //! occurrence with no proper range and a document whose path is not a path
 //! inside the repository are counted and left out, so the rest still
@@ -463,6 +463,12 @@ fn document(bytes: &[u8], base: usize) -> Result<(Option<Document>, Skipped), Sc
     ))
 }
 
+/// The occurrence's `single_line_range`, which newer indexers write in
+/// place of its packed `range`.
+const SINGLE_LINE_RANGE: u64 = 8;
+/// The occurrence's `multi_line_range`, the same over several lines.
+const MULTI_LINE_RANGE: u64 = 9;
+
 /// What reading one occurrence came to.
 enum Read {
     Kept(Occurrence),
@@ -478,15 +484,19 @@ fn occurrence<'a>(
 ) -> Result<Read, ScipError> {
     let mut fields = Fields::new(bytes, base);
     let mut range = Some(Vec::new());
+    let mut typed: Option<Option<(usize, usize)>> = None;
     let mut symbol: &[u8] = &[];
     let mut roles = 0;
-    while let Some((field, _, value)) = fields.next()? {
+    while let Some((field, end, value)) = fields.next()? {
         match (field, value) {
             (1, Value::Bytes(numbers)) => range = packed(numbers, 4),
             (1, Value::Varint(number)) => {
                 if let Some(numbers) = range.as_mut() {
                     numbers.push(number);
                 }
+            }
+            (SINGLE_LINE_RANGE | MULTI_LINE_RANGE, Value::Bytes(message)) => {
+                typed = Some(typed_start(message, end - message.len())?);
             }
             (2, Value::Bytes(text)) => symbol = text,
             (3, Value::Varint(bits)) => roles = bits,
@@ -498,7 +508,11 @@ fn occurrence<'a>(
         Named::Local => return Ok(Read::Local),
         Named::Unreadable => return Ok(Read::Unreadable),
     };
-    let Some((line, column)) = range.as_deref().and_then(start) else {
+    let start = match typed {
+        Some(typed) => typed,
+        None => range.as_deref().and_then(start),
+    };
+    let Some((line, column)) = start else {
         return Ok(Read::BadRange);
     };
     let role = match (roles & DEFINITION, roles & IMPORT) {
@@ -523,6 +537,23 @@ fn start(range: &[u64]) -> Option<(usize, usize)> {
     }
     let line = usize::try_from(range[0]).ok()?.checked_add(1)?;
     Some((line, usize::try_from(range[1]).ok()?))
+}
+
+/// Where a typed range starts, its line counted from 1: the first two
+/// fields of a `SingleLineRange` and of a `MultiLineRange` alike are the
+/// line and the character it starts at, each zero where it is not written;
+/// `None` where either is past what SCIP's `int32` holds.
+fn typed_start(bytes: &[u8], base: usize) -> Result<Option<(usize, usize)>, ScipError> {
+    let mut fields = Fields::new(bytes, base);
+    let (mut line, mut character) = (0, 0);
+    while let Some((field, _, value)) = fields.next()? {
+        match (field, value) {
+            (1, Value::Varint(number)) => line = number,
+            (2, Value::Varint(number)) => character = number,
+            _ => {}
+        }
+    }
+    Ok(start(&[line, character, 0]))
 }
 
 /// The symbols a symbol's information says it implements.
@@ -640,6 +671,45 @@ mod tests {
                 (1, 0, Role::Definition)
             ]
         );
+    }
+
+    /// An occurrence placed by the typed range newer indexers write in
+    /// place of the packed one: `single_line_range` (field 8) or
+    /// `multi_line_range` (field 9), each a message whose fields left at
+    /// zero are not written.
+    fn typed(field: u64, numbers: &[(u64, u64)], symbol: &str) -> Vec<u8> {
+        let mut range = Writer::default();
+        numbers
+            .iter()
+            .for_each(|&(number, value)| range.varint(number, value));
+        let mut one = Writer::default();
+        one.bytes(field, &range.bytes);
+        one.bytes(2, symbol.as_bytes());
+        one.bytes
+    }
+
+    #[test]
+    fn an_occurrence_placed_by_a_typed_range_is_read_where_it_starts() {
+        let written = document(
+            "src/a.go",
+            &[
+                typed(8, &[(1, 4), (2, 2), (3, 6)], AREA),
+                typed(8, &[(3, 9)], AREA),
+                typed(9, &[(1, 7), (2, 1), (3, 9), (4, 2)], AREA),
+                typed(9, &[(1, 1 << 40), (3, 2)], AREA),
+            ],
+        );
+        let scip = read(&index(&[written])).expect("a whole index");
+        assert_eq!(scip.skipped().ranges, 1, "a line past an int32");
+        let [only] = scip.documents() else {
+            panic!("one document kept");
+        };
+        let read: Vec<(usize, usize)> = only
+            .occurrences()
+            .iter()
+            .map(|one| (one.line(), one.column()))
+            .collect();
+        assert_eq!(read, [(5, 2), (1, 0), (8, 1)]);
     }
 
     #[test]
