@@ -81,7 +81,7 @@ expect_used = "warn"
 
 [profile.release]
 # Speed first: reading a repository and answering a question about it are the
-# whole of what the binary does, and an agent asks often. The 32 MB budget
+# whole of what the binary does, and an agent asks often. The 40 MiB budget
 # (`cargo xtask size`) is what keeps that from growing without a decision.
 opt-level = 3
 lto = "thin"
