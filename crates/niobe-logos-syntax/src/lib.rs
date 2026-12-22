@@ -33,6 +33,7 @@ mod script;
 mod stored;
 mod surroundings;
 mod tokens;
+pub mod unread;
 
 use std::fmt;
 use std::ops::Range;

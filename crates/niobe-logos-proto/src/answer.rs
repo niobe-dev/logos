@@ -239,6 +239,20 @@ pub struct Tier {
     pub compilers: Vec<Compiler>,
     /// The files whose uses are the syntax tier's best effort.
     pub best_effort_files: usize,
+    /// The code no language Logos reads, counted by kind, the most first:
+    /// no part of it is in the graph and no use reaches it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unread: Vec<Unread>,
+}
+
+/// How many files hold code of one kind Logos does not read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Unread {
+    /// The kind: `Kotlin`, `Vue`.
+    pub kind: String,
+    /// How many files hold it.
+    pub files: usize,
 }
 
 /// A compiler-grade indexer's run the graph's exact links come from.

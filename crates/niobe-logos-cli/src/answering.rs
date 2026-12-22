@@ -20,8 +20,8 @@ use niobe_logos_core::work::{CodeChanges, WorkType};
 use niobe_logos_core::{About, Anchor, Author, CommitId, HeldBy, NodeId, RepoPath};
 use niobe_logos_proto::answer::{
     ChangedSince, Code, CommitSeen, Compiler, Decided, Decision, Decisions, GraphRead, Held,
-    Introduced, Kept, Landed, LeftOut, Link, NodeRead, NotRead, Part, Place, Quoted, Tier, Work,
-    WorkRow,
+    Introduced, Kept, Landed, LeftOut, Link, NodeRead, NotRead, Part, Place, Quoted, Tier, Unread,
+    Work, WorkRow,
 };
 use niobe_logos_proto::ask::{self, By};
 use niobe_logos_proto::budget::Spend;
@@ -545,6 +545,16 @@ fn tier(loaded: &Loaded, graph: &Graph) -> Tier {
             })
             .collect(),
         best_effort_files: counts.best_effort,
+        unread: loaded
+            .snapshot()
+            .unread
+            .iter()
+            .flatten()
+            .map(|counted| Unread {
+                kind: counted.kind.clone(),
+                files: counted.files,
+            })
+            .collect(),
     }
 }
 

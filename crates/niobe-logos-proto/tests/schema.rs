@@ -15,8 +15,8 @@
 
 use niobe_logos_proto::answer::{
     ChangedSince, Code, CommitSeen, Compiler, Decided, Decision, Decisions, GraphRead, Held,
-    Introduced, Kept, Landed, LeftOut, Link, NodeRead, NotRead, Part, Place, Quoted, Tier, Work,
-    WorkRow,
+    Introduced, Kept, Landed, LeftOut, Link, NodeRead, NotRead, Part, Place, Quoted, Tier, Unread,
+    Work, WorkRow,
 };
 use niobe_logos_proto::ask::{By, Decide, Graph, Node, ServeDecide};
 use niobe_logos_proto::budget::Spend;
@@ -234,6 +234,14 @@ fn tier(compiled: bool) -> Tier {
             Vec::new()
         },
         best_effort_files: 1,
+        unread: if compiled {
+            vec![Unread {
+                kind: "Kotlin".to_owned(),
+                files: 2,
+            }]
+        } else {
+            Vec::new()
+        },
     }
 }
 

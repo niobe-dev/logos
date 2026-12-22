@@ -396,6 +396,31 @@ fn an_answer_past_its_budget_is_cut_and_says_what_it_left_out() {
 }
 
 #[test]
+fn a_graph_says_which_code_no_language_reads_and_leaves_it_out_when_there_is_none() {
+    let scratch = units();
+    let mut server = Server::start(&scratch, "serve");
+    let none = server.ask(&serve_request(1, "graph", &json!({})));
+    assert!(
+        none["result"]["tier"].get("unread").is_none(),
+        "{}",
+        none["result"]["tier"]
+    );
+    drop(server);
+    scratch.write("app/Main.kt", b"fun main() {}\n");
+    scratch.write("app/Util.kt", b"fun util() {}\n");
+    scratch.write("web/App.vue", b"<template></template>\n");
+    scratch.commit_all();
+
+    let mut server = Server::start(&scratch, "serve");
+    let read = server.ask(&serve_request(2, "graph", &json!({})));
+
+    assert_eq!(
+        read["result"]["tier"]["unread"],
+        json!([{ "kind": "Kotlin", "files": 2 }, { "kind": "Vue", "files": 1 }])
+    );
+}
+
+#[test]
 fn a_line_no_request_fits_in_is_refused_and_the_next_is_answered() {
     let scratch = units();
     let mut server = Server::start(&scratch, "mcp");

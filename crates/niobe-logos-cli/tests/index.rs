@@ -228,6 +228,46 @@ fn index_says_what_it_read_and_status_what_the_index_covers() {
 }
 
 #[test]
+fn index_and_status_name_the_code_no_language_reads_by_its_kind_the_most_first() {
+    let scratch = repository();
+    for (path, text) in [
+        ("app/src/Main.kt", "fun main() {}\n"),
+        ("app/src/Util.kt", "fun util() {}\n"),
+        ("web/App.vue", "<template></template>\n"),
+        ("native/shapes.h", "int area(int);\n"),
+        ("docs/notes.txt", "No code, and no kind named.\n"),
+    ] {
+        scratch.write(path, text.as_bytes());
+    }
+    scratch.commit_all();
+    let cache = scratch.cache("c");
+
+    let indexed = text(&logos(&scratch, &cache, &["index"]).stdout);
+    let status = text(&logos(&scratch, &cache, &["status"]).stdout);
+
+    assert!(
+        indexed.contains("\n  unread: 2 Kotlin files, 1 C or C++ files, 1 Vue files\n"),
+        "{indexed}"
+    );
+    assert!(
+        status.contains("\nunread     2 Kotlin files, 1 C or C++ files, 1 Vue files\n"),
+        "{status}"
+    );
+}
+
+#[test]
+fn a_repository_holding_only_code_a_language_reads_says_nothing_is_unread() {
+    let scratch = repository();
+    let cache = scratch.cache("c");
+
+    let indexed = text(&logos(&scratch, &cache, &["index"]).stdout);
+    let status = text(&logos(&scratch, &cache, &["status"]).stdout);
+
+    assert!(!indexed.contains("unread"), "{indexed}");
+    assert!(status.contains("\nunread     none\n"), "{status}");
+}
+
+#[test]
 fn outside_a_repository_index_fails_with_what_git_said() {
     let scratch = Scratch::new();
 

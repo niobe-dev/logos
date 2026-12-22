@@ -19,7 +19,7 @@ use std::time::Duration;
 use niobe_logos_core::{CommitId, RepoPath, Sha256};
 use niobe_logos_index::{
     HistoryCommit, HistoryPart, Index, IndexError, Indexed, PackageFile, Precise, PreciseFile,
-    Skipped, Snapshot, Stat, Store,
+    Skipped, Snapshot, Stat, Store, Unread,
 };
 
 /// A directory of its own under the system's temporary directory, taken
@@ -98,6 +98,16 @@ fn snapshot(files: &[(&str, &str)]) -> Snapshot {
             path: RepoPath::new("big.rs").expect("a path"),
             why: "past the size read".to_owned(),
         }],
+        unread: Some(vec![
+            Unread {
+                kind: "Kotlin".to_owned(),
+                files: 2,
+            },
+            Unread {
+                kind: "Vue".to_owned(),
+                files: 1,
+            },
+        ]),
         manifests: vec![
             PackageFile {
                 path: RepoPath::new("package.json").expect("a path"),
@@ -549,6 +559,36 @@ fn an_index_of_the_earlier_layout_keeps_its_stores_and_rust_analyzers_answer() {
         .query_row("SELECT count(*) FROM stores", [], |row| row.get(0))
         .expect("counts");
     assert_eq!(kept, 1, "the stores read before are kept");
+}
+
+#[test]
+fn an_index_laid_out_before_unread_code_was_counted_keeps_its_snapshot_and_says_it_was_not() {
+    let scratch = Scratch::new();
+    let mut index = scratch.open();
+    let files = [("a.rs", "fn a() {}")];
+    let saved = snapshot(&files);
+    index
+        .save(Path::new(ROOT), &saved, &stores(&files))
+        .expect("saves");
+    drop(index);
+    let file = scratch.cache().join("index.sqlite");
+    rusqlite::Connection::open(&file)
+        .expect("opens")
+        .execute_batch(
+            "DROP TABLE unread;
+             ALTER TABLE repositories DROP COLUMN counted;
+             PRAGMA user_version = 4;",
+        )
+        .expect("laid out as before unread code was counted");
+
+    let index = scratch.open();
+
+    let read = index
+        .snapshot(Path::new(ROOT))
+        .expect("reads")
+        .expect("the snapshot is kept");
+    assert_eq!(read.unread, None, "never counted, which is not none");
+    assert_eq!(read.files, saved.files);
 }
 
 fn turns() -> [Vec<(String, String)>; 2] {

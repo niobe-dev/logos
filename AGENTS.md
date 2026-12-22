@@ -265,7 +265,10 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   which `guessed` tells by its being defined nowhere and no member of a type defined — an enum's
   `values()` and a record's accessors are such members — so it joins nothing and is not counted
   unjoined. One `javac` compiles the whole root, so of two files declaring one class the one
-  javac refuses as a duplicate is left unindexed. `grammar.rs` is the node
+  javac refuses as a duplicate is left unindexed. `unread.rs` names the kind of code a file no
+  language reads holds by its extension, case ignored — Kotlin, C or C++, Vue, SQL and some forty
+  more — so the index can say what it left out: a file with no extension, a dotfile and one of a
+  kind the table does not name are counted as nothing. `grammar.rs` is the node
   kinds the reader acts on, per grammar, and the kinds a hash marks where they start and end
   (`marked`): Python's blocks and statements, since indentation is no token, so a statement
   moved out of its block changes the hash, and none of Rust's; TypeScript's and JavaScript's
@@ -411,7 +414,9 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   reads nothing again; and each repository's `Snapshot`, keyed by its root — the commit checked
   out, when its files were looked at, how many git listed, each file read with its content, what
   it looked like on disk and whether it lies over the commit, each file skipped and why, and each
-  manifest listed with the package it names (`PackageFile`, read back alone by `manifests_of`) —
+  manifest listed with the package it names (`PackageFile`, read back alone by `manifests_of`),
+  and how many files of each kind of code no language reads it holds (`Unread`, `None` for a
+  snapshot an index laid out before they were counted kept, which says so) —
   replaced in one transaction, which writes only the rows that differ, so a writer killed on the
   way or another saving at once leaves the old snapshot or the new, and refused where it names a file whose store is kept
   nowhere. Beside each snapshot, what each compiler-grade indexer last found (`Precise`), keyed by
@@ -493,7 +498,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   an unknown argument shown through `printable.rs`, since a terminal acts on what it is sent.
   `index` builds the index of the repository the working directory is in, and `status` says what
   it covers — the commit, when it was taken, the files lying over the commit and those not read
-  and why — both from the index in the cache directory `cache.rs` names: `LOGOS_CACHE_DIR`, else
+  and why, and the code no language reads by its kind, the most first (`unread`) — both
+  from the index in the cache directory `cache.rs` names: `LOGOS_CACHE_DIR`, else
   `$XDG_CACHE_HOME/logos`, else the platform's own, an absolute path only, refused where it lies
   inside the repository. `indexing.rs` asks git for the files, the commit and what lies over it at
   once, reads each manifest a language names that git lists, a mebibyte at most, for the package
@@ -591,7 +597,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   in (`Git::added`), and for one on code changed since, the commits that changed that code after
   that commit (`changed_since`); its work facet, the commits that changed it per type of work,
   its own and with the parts under it; and attention said as not read, never as nothing; and
-  `graph`, a level's parts and links; each cut to its budget. `history.rs` reads the newest 5,000
+  `graph`, a level's parts and links; `node` and `graph` each with the tier its uses were read
+  at and the code no language reads, by kind; each cut to its budget. `history.rs` reads the newest 5,000
   commits into the index where it does not keep them, a hundred at a time: each version of a
   file a language claims that a batch stands on parsed once by the syntax tier, a removed line put on the narrowest
   part holding it before the commit and an added one on the narrowest after, and the parts the

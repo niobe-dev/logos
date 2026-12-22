@@ -100,6 +100,19 @@ pub struct Snapshot {
     /// — with the package each named, in path order once read back, which
     /// place every file below them.
     pub manifests: Vec<PackageFile>,
+    /// The files listed that no reader reads and that hold code of a kind
+    /// Logos names, counted by kind, the most first; `None` where the
+    /// snapshot was saved before they were counted, which is not none.
+    pub unread: Option<Vec<Unread>>,
+}
+
+/// How many files listed hold code of one kind no reader reads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unread {
+    /// The kind, as said to the operator: `Kotlin`, `Vue`.
+    pub kind: String,
+    /// How many files hold it.
+    pub files: usize,
 }
 
 /// A manifest listed, and the package it names where it names one that
@@ -148,7 +161,7 @@ pub const FILE: &str = "index.sqlite";
 
 /// The version of the tables below. An index of another version is
 /// emptied and laid out again, since it is a cache.
-const SCHEMA: i64 = 4;
+const SCHEMA: i64 = 5;
 
 /// How long a writer waits for another to finish before giving up.
 const BUSY: Duration = Duration::from_secs(30);
@@ -166,7 +179,8 @@ const TABLES: &str = "
         root BLOB NOT NULL UNIQUE,
         head TEXT,
         taken INTEGER NOT NULL,
-        listed INTEGER NOT NULL
+        listed INTEGER NOT NULL,
+        counted INTEGER NOT NULL DEFAULT 0
     );
     CREATE TABLE IF NOT EXISTS files (
         repository INTEGER NOT NULL REFERENCES repositories (id) ON DELETE CASCADE,
@@ -186,6 +200,12 @@ const TABLES: &str = "
         path TEXT NOT NULL,
         package TEXT,
         PRIMARY KEY (repository, path)
+    ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS unread (
+        repository INTEGER NOT NULL REFERENCES repositories (id) ON DELETE CASCADE,
+        kind TEXT NOT NULL,
+        files INTEGER NOT NULL,
+        PRIMARY KEY (repository, kind)
     ) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS skipped (
         repository INTEGER NOT NULL REFERENCES repositories (id) ON DELETE CASCADE,
@@ -246,6 +266,14 @@ const TABLES: &str = "
 /// is.
 const BEFORE_INDEXERS: i64 = 3;
 
+/// The layout before the code no reader reads was counted: everything is
+/// kept, each snapshot marked as never having counted it.
+const BEFORE_UNREAD: i64 = 4;
+
+const FROM_BEFORE_UNREAD: &str = "
+    ALTER TABLE repositories ADD COLUMN counted INTEGER NOT NULL DEFAULT 0;
+";
+
 const FROM_BEFORE_INDEXERS: &str = "
     ALTER TABLE precise_files RENAME TO precise_files_before;
     ALTER TABLE precise RENAME TO precise_before;
@@ -266,6 +294,7 @@ const DROP: &str = "
     DROP TABLE IF EXISTS history_commits;
     DROP TABLE IF EXISTS precise_files;
     DROP TABLE IF EXISTS precise;
+    DROP TABLE IF EXISTS unread;
     DROP TABLE IF EXISTS skipped;
     DROP TABLE IF EXISTS manifests;
     DROP TABLE IF EXISTS files;
@@ -338,10 +367,14 @@ impl Index {
         let version: i64 =
             transaction.pragma_query_value(None, "user_version", |row| row.get(0))?;
         let carried = version == BEFORE_INDEXERS;
+        let uncounted = carried || version == BEFORE_UNREAD;
         if carried {
             transaction.execute_batch(FROM_BEFORE_INDEXERS)?;
-        } else if version != SCHEMA {
+        } else if version != SCHEMA && !uncounted {
             transaction.execute_batch(DROP)?;
+        }
+        if uncounted {
+            transaction.execute_batch(FROM_BEFORE_UNREAD)?;
         }
         transaction.pragma_update(None, "user_version", SCHEMA)?;
         transaction.execute_batch(TABLES)?;
@@ -379,16 +412,24 @@ impl Index {
     /// The repository at `root` as last indexed, its files in path order.
     pub fn snapshot(&self, root: &Path) -> Result<Option<Snapshot>, IndexError> {
         let key = root.as_os_str().as_encoded_bytes();
-        let found: Option<(i64, Option<String>, i64, i64)> = self
+        let found: Option<(i64, Option<String>, i64, i64, bool)> = self
             .connection
             .query_row(
-                "SELECT id, head, taken, listed FROM repositories WHERE root = ?1",
+                "SELECT id, head, taken, listed, counted FROM repositories WHERE root = ?1",
                 params![key],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                    ))
+                },
             )
             .optional()
             .map_err(|error| self.failed("read a repository", &error))?;
-        let Some((id, head, taken, listed)) = found else {
+        let Some((id, head, taken, listed, counted)) = found else {
             return Ok(None);
         };
         let head = head
@@ -401,7 +442,33 @@ impl Index {
             files: self.files(id)?,
             skipped: self.skipped(id)?,
             manifests: self.manifests(id)?,
+            unread: counted.then(|| self.unread(id)).transpose()?,
         }))
+    }
+
+    fn unread(&self, id: i64) -> Result<Vec<Unread>, IndexError> {
+        let read = |what: &dyn fmt::Display| self.failed("read the unread code", what);
+        let mut statement = self
+            .connection
+            .prepare(
+                "SELECT kind, files FROM unread WHERE repository = ?1
+                 ORDER BY files DESC, kind",
+            )
+            .map_err(|error| read(&error))?;
+        let rows = statement
+            .query_map(params![id], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+            })
+            .map_err(|error| read(&error))?;
+        let mut unread = Vec::new();
+        for row in rows {
+            let (kind, files) = row.map_err(|error| read(&error))?;
+            unread.push(Unread {
+                kind,
+                files: usize::try_from(files).map_err(|_| self.corrupt("a count"))?,
+            });
+        }
+        Ok(unread)
     }
 
     fn files(&self, id: i64) -> Result<Vec<Indexed>, IndexError> {
@@ -816,6 +883,13 @@ fn write(
     for listed in &snapshot.manifests {
         manifest.execute(params![id, listed.path.as_str(), listed.package])?;
     }
+    transaction.execute("DELETE FROM unread WHERE repository = ?1", params![id])?;
+    let mut unread = transaction
+        .prepare("INSERT OR REPLACE INTO unread (repository, kind, files) VALUES (?1, ?2, ?3)")?;
+    for counted in snapshot.unread.iter().flatten() {
+        let files = i64::try_from(counted.files).unwrap_or(i64::MAX);
+        unread.execute(params![id, counted.kind, files])?;
+    }
     Ok(())
 }
 
@@ -859,11 +933,12 @@ fn repository(transaction: &Connection, root: &Path, snapshot: &Snapshot) -> Res
     let listed = i64::try_from(snapshot.listed).unwrap_or(i64::MAX);
     let head = snapshot.head.as_ref().map(CommitId::as_str);
     let id = transaction.query_row(
-        "INSERT INTO repositories (root, head, taken, listed) VALUES (?1, ?2, ?3, ?4)
+        "INSERT INTO repositories (root, head, taken, listed, counted) VALUES (?1, ?2, ?3, ?4, ?5)
          ON CONFLICT (root) DO UPDATE SET
-             head = excluded.head, taken = excluded.taken, listed = excluded.listed
+             head = excluded.head, taken = excluded.taken, listed = excluded.listed,
+             counted = excluded.counted
          RETURNING id",
-        params![key, head, snapshot.taken, listed],
+        params![key, head, snapshot.taken, listed, snapshot.unread.is_some()],
         |row| row.get(0),
     )?;
     Ok(id)

@@ -24,7 +24,7 @@ use niobe_logos_cli::graph::{self, Graph, Loaded};
 use niobe_logos_cli::{cache, history, indexing, precise};
 use niobe_logos_core::printable::{Shape, defuse, defuse_bytes};
 use niobe_logos_core::{Link, NodeId, RepoPath};
-use niobe_logos_index::{Index, Snapshot};
+use niobe_logos_index::{Index, Snapshot, Unread};
 use niobe_logos_repo::{Git, Limits, Program};
 use niobe_logos_syntax::{Indexer, Language, Languages};
 
@@ -349,7 +349,7 @@ fn index_syntax(place: &mut Place, started: Instant) -> Result<String, Failure> 
         None => "no commit yet".to_owned(),
     };
     Ok(format!(
-        "indexed {}\n  {} of {} listed: {} parsed, {} found in the index, {} unchanged, {} not read\n  {commit}, {} of the files lying over it\n  index {}, {} ms\n",
+        "indexed {}\n  {} of {} listed: {} parsed, {} found in the index, {} unchanged, {} not read\n{}  {commit}, {} of the files lying over it\n  index {}, {} ms\n",
         shown(&place.root),
         claimed(
             report
@@ -362,10 +362,29 @@ fn index_syntax(place: &mut Place, started: Instant) -> Result<String, Failure> 
         report.reused,
         report.unchanged,
         report.skipped,
+        match report.unread.is_empty() {
+            true => String::new(),
+            false => format!("  unread: {}\n", unread_counted(&report.unread)),
+        },
         report.overlaid,
         shown(place.index.path()),
         started.elapsed().as_millis()
     ))
+}
+
+/// The code no language reads, in words: `2 Kotlin files, 1 Vue files`.
+fn unread_counted(unread: &[Unread]) -> String {
+    let counted: Vec<String> = unread
+        .iter()
+        .map(|kind| {
+            format!(
+                "{} {} files",
+                kind.files,
+                defuse(&kind.kind, Shape::Line, PATH_SHOWN)
+            )
+        })
+        .collect();
+    counted.join(", ")
 }
 
 /// The files each language claimed, in words: `12 Rust files, 3 Python
@@ -730,6 +749,12 @@ fn described(snapshot: &Snapshot, languages: &Languages, now: i64) -> String {
         snapshot.listed,
         ago(now.saturating_sub(snapshot.taken))
     ));
+    let unread = match snapshot.unread.as_deref() {
+        None => "not counted yet: `logos index` counts it".to_owned(),
+        Some([]) => "none".to_owned(),
+        Some(unread) => unread_counted(unread),
+    };
+    out.push_str(&format!("unread     {unread}\n"));
     let overlaid: Vec<&str> = snapshot
         .files
         .iter()

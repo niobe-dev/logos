@@ -16,7 +16,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
 use niobe_logos_core::{CommitId, RepoPath, Sha256};
-use niobe_logos_index::{Index, IndexError, Indexed, PackageFile, Skipped, Snapshot, Stat, Store};
+use niobe_logos_index::{
+    Index, IndexError, Indexed, PackageFile, Skipped, Snapshot, Stat, Store, Unread,
+};
 use niobe_logos_repo::{Git, GitError, Limits, Root};
 use niobe_logos_syntax::{FileItems, Language, Languages, Place, Reading, Surroundings};
 
@@ -96,6 +98,9 @@ pub struct Report {
     pub skipped: usize,
     /// The files lying over the commit among those indexed.
     pub overlaid: usize,
+    /// The files listed that no language claims and that hold code of a
+    /// kind Logos names, counted by kind, the most first.
+    pub unread: Vec<Unread>,
 }
 
 /// Indexes the repository at `root`, which git listed as `listed`, into
@@ -147,6 +152,7 @@ pub fn index(
                 (language.name().to_owned(), count)
             })
             .collect(),
+        unread: unread(&listed.paths, languages),
         ..Report::default()
     };
     let (unchanged, looked) = by_stat(root, &claimed, earlier.as_ref());
@@ -171,11 +177,37 @@ pub fn index(
         files,
         skipped,
         manifests,
+        unread: Some(report.unread.clone()),
     };
     index
         .save(root, &snapshot, &outcome.stores)
         .map_err(IndexingError::Index)?;
     Ok(report)
+}
+
+/// The files of `paths` no language of `languages` claims, counted by the
+/// kind of code each holds where it is one Logos names, the most first and
+/// kinds of as many files in the order of their names.
+fn unread(paths: &[RepoPath], languages: &Languages) -> Vec<Unread> {
+    let mut counted: BTreeMap<&'static str, usize> = BTreeMap::new();
+    for path in paths {
+        if languages.of(path).is_some() {
+            continue;
+        }
+        if let Some(kind) = niobe_logos_syntax::unread::kind(path) {
+            let files = counted.entry(kind).or_default();
+            *files = files.saturating_add(1);
+        }
+    }
+    let mut unread: Vec<Unread> = counted
+        .into_iter()
+        .map(|(kind, files)| Unread {
+            kind: kind.to_owned(),
+            files,
+        })
+        .collect();
+    unread.sort_by(|a, b| b.files.cmp(&a.files).then_with(|| a.kind.cmp(&b.kind)));
+    unread
 }
 
 /// What the files of the repository at `root` are placed by: the root's
