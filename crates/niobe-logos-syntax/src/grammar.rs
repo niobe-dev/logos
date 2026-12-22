@@ -350,6 +350,32 @@ pub(crate) const CSHARP: Grammar<'static> = Grammar {
 
 /// tree-sitter-kotlin-sg's kinds. The reader names the parts itself
 /// (`kotlin.rs`), so no kind is an item here.
+pub(crate) const SWIFT: Grammar<'static> = Grammar {
+    items: &[],
+    comments: &["comment", "multiline_comment"],
+    attribute: "",
+    visibility: "",
+    separator: b",",
+    // A trailing comma means nothing before any of these: an array's, a
+    // dictionary's, an argument list's or a generic list's.
+    quiet_before: &[b"}", b"]", b")", b">"],
+    marked: &[],
+    // Each statement and member, since a line break ends one and the
+    // grammar keeps no token for it.
+    marked_within: &[
+        "source_file",
+        "statements",
+        "class_body",
+        "enum_class_body",
+        "protocol_body",
+    ],
+    // A `;` between statements says no more than the line break it may
+    // stand for, whose bounds are marked.
+    dropped: b";",
+    dropped_kept_in: &[],
+    spaced: &[],
+};
+
 pub(crate) const KOTLIN: Grammar<'static> = Grammar {
     items: &[],
     comments: &["line_comment", "multiline_comment", "shebang_line"],

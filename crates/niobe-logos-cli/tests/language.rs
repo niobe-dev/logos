@@ -302,6 +302,7 @@ fn a_python_file_is_read_by_the_built_in_set_and_its_parts_are_in_the_tree() {
             ("Go".to_owned(), 0),
             ("Java".to_owned(), 0),
             ("Kotlin".to_owned(), 0),
+            ("Swift".to_owned(), 0),
             ("C and C++".to_owned(), 0),
             ("C#".to_owned(), 0)
         ]
@@ -376,6 +377,7 @@ fn each_package_of_a_typescript_monorepo_is_placed_by_its_package_json_in_the_tr
             ("Go".to_owned(), 0),
             ("Java".to_owned(), 0),
             ("Kotlin".to_owned(), 0),
+            ("Swift".to_owned(), 0),
             ("C and C++".to_owned(), 0),
             ("C#".to_owned(), 0)
         ]

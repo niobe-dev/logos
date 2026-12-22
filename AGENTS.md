@@ -159,7 +159,7 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   (`file_named`) and which it names where they are declared as it names a use
   (`declared_outside_functions`), and resolves the uses of the files it read by its
   own rules (`Language::resolve`); `Languages` is the set a run reads in — Rust, Python,
-  TypeScript, JavaScript, Vue, Svelte, Astro, Go, Java, Kotlin, C and C++, and C# built in, no two naming one parser, a file read in the first that claims it, and its uses resolved by
+  TypeScript, JavaScript, Vue, Svelte, Astro, Go, Java, Kotlin, Swift, C and C++, and C# built in, no two naming one parser, a file read in the first that claims it, and its uses resolved by
   that language alone (`Languages::resolve`), so no Rust rule joins a Python use — and nothing
   outside a language's own module names its extension, its reader or its indexer. A language
   the user adds joins the set after the built-in ones (`Languages::built_in_and`), refused
@@ -313,7 +313,22 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   Java indexed (`Before`): up to four rounds, each dropping the files a `<path>:<line>: error:`
   line of the round names, said into a file with `-Xstdout`, with nothing run (`-proc:none`,
   `-implicit:none`) and no other classpath or source path, so Kotlin's uses of the Java join; a
-  `.kts` script is not read. `cpp.rs` is `Cpp`, C and C++ read as one
+  `.kts` script is not read. `swift.rs` is `Swift`, `.swift` files read with the
+  `tree-sitter-swift` grammar on the syntax tier alone, since no SCIP indexer for Swift runs
+  without Xcode and the repository's build: every file in the package `.` under the manager
+  `swift`, so no Swift type is taken for another language's of its name, and under the Swift
+  Package Manager target its path names, the folder directly under `Sources` or `Tests`, none
+  elsewhere; a class, struct, enum, actor, protocol and type alias each a type under the one it is
+  written in, a function, initializer (`init`), deinitializer (`deinit`) and subscript
+  (`subscript`) a method told from another of its name by its argument labels joined by `-`
+  (`move(to:by:)` is `move(to-by).`, an unlabelled parameter `_`, a subscript's unlabelled unless
+  it says so), since a SCIP method's disambiguator holds no `:`; an extension no part, what it
+  declares named under the type it extends and held by the file; properties, enum cases and
+  locals no parts; two declarations of one name and labels a duplicate; declarations the grammar
+  wraps in an error, as it does after a broken line, read all the same. Its surface is what is
+  not `private` or `fileprivate` (`private(set)` hides a setter alone), bodies and values left
+  out. It reads no uses. The grammar reads an operator with no space on either side into the
+  name around it (`a*b` as one name), so that respacing changes a body's hash. `cpp.rs` is `Cpp`, C and C++ read as one
   language (`.c` with tree-sitter's C grammar; `.h`, `.cc`, `.cpp`, `.cxx`, `.hpp` and the other
   C++ extensions, in any case, with its C++ grammar, which reads a C header with fewer errors than
   C's own) and named in the form scip-clang 0.4.3 writes, in the package `.` of the manager `.`: a
@@ -374,7 +389,7 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   `Directory.Packages.props` MSBuild would import from above the work directory turned off by the
   environment, which MSBuild reads as properties before importing any. A type a package defines
   or a file a source generator writes is not there. `unread.rs` names the kind of code a file no
-  language reads holds by its extension, case ignored — a Kotlin script, Swift, MDX, SQL and some forty
+  language reads holds by its extension, case ignored — a Kotlin script, Objective-C, MDX, SQL and some forty
   more — so the index can say what it left out: a file with no extension, a dotfile and one of a
   kind the table does not name are counted as nothing; a Vue, Svelte or Astro file is read, and
   so counted by no kind. `grammar.rs` is the node
@@ -387,8 +402,9 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   statements, declarations and members, its `;` dropped but in a `for` clause and before an `if`'s
   or a `switch`'s condition, and an empty statement no mark, since gofmt takes it out; none of
   Java's, which ends every statement with a token; and every named child of Kotlin's statement
-  lists, file and class bodies (`marked_within`), since a line break ends its statements and no
-  token says so; and
+  lists, file and class bodies, and of Swift's statements, file, type and protocol bodies
+  (`marked_within`), since a line break ends their statements and no token says so, Swift's `;`
+  dropped; and
   JSX text read word by word (`spaced`), so a line broken in it changes nothing. `tokens.rs` feeds a node's tokens
   to a hash, a mark where a marked node starts and ends, comments
   and spacing left out and a comma before `}` or `]` too, since a formatter adds one and it
@@ -466,6 +482,12 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   scip-java's index, its hashing and surface rules, statements joined on a line or split by one,
   a one-line body the grammar reads as an error, seeded random sources and respacings as Go's
   are, and the indexer's configuration, `javac`'s arguments and the files it refuses;
+  `tests/swift.rs` holds the `tests/fixtures/swiftshapes/` package — two targets and a script of
+  none, a protocol, an enum, an actor, initializers, a deinitializer, a subscript, overloads told
+  apart by their labels, members parted by `;`, extensions of a type and of a nested one, locals
+  as no parts — to its README's tables, worked out by hand, its hashing and surface rules,
+  declarations the grammar wraps in an error, an unspaced operator read into a name, and seeded
+  random sources and respacings as Go's are;
   `tests/cpp.rs` holds the `tests/fixtures/cppshapes/` repository — a C
   file and header, a C++ header and source: definitions in and outside their classes, overloads,
   a template and its specialization, an anonymous namespace and `static` functions, a `typedef`'d
@@ -1028,8 +1050,8 @@ Every file that can carry a comment starts with the SPDX header, followed by a b
 ```
 
 - Rust (`.rs`): `//` comments, before any `//!` doc comment or `#![…]` attribute.
-- TypeScript, JavaScript, Go, Java, Kotlin, C, C++ and C# (`.ts`, `.tsx`, `.mts`, `.cts`, `.js`,
-  `.jsx`, `.mjs`, `.cjs`, `.go`, `.java`, `.kt`, `.c`, `.h`, `.cc`, `.cpp`, `.hpp`, `.cs`) and a
+- TypeScript, JavaScript, Go, Java, Kotlin, Swift, C, C++ and C# (`.ts`, `.tsx`, `.mts`, `.cts`,
+  `.js`, `.jsx`, `.mjs`, `.cjs`, `.go`, `.java`, `.kt`, `.swift`, `.c`, `.h`, `.cc`, `.cpp`, `.hpp`, `.cs`) and a
   `go.mod`:
   the same two lines with `//`.
 - TOML, YAML, Python, `.gitignore`, `.gitattributes`: the same two lines with `#`.
@@ -1091,7 +1113,9 @@ Where tests live:
   brackets and local classes nested deep, and a package of many names over many classes, and in
   Kotlin many declarations, a class of many members, locals, comments and duplicates, deep
   nesting and a long package — the comments and the one-line bodies apart, since the grammar's
-  recovery of a one-line body costs time with every comment before it — and in
+  recovery of a one-line body costs time with every comment before it — and in Swift many
+  declarations, a class of many overloads, properties and cases, locals, comments and
+  duplicates, deep nesting and many extensions of long dotted names, and in
   C and C++ many classes, methods, overloads and definitions outside their classes, many C
   functions and comments above one, and `#ifdef`s and namespaces nested deep, and in C# many
   types, members and overloads, a class of many overloads and comments above one member, and

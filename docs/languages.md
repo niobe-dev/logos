@@ -5,7 +5,7 @@ Copyright (c) Viacheslav Shynkarenko
 
 # Adding a language
 
-Logos is built with Rust, Python, TypeScript, JavaScript, Go, Java, Kotlin, C, C++ and C#, and reads the
+Logos is built with Rust, Python, TypeScript, JavaScript, Go, Java, Kotlin, Swift, C, C++ and C#, and reads the
 scripts of Vue, Svelte and Astro components as TypeScript or JavaScript. You can add
 another language without rebuilding Logos. You need two files in your config directory: a
 description of the language, and the WebAssembly build of its tree-sitter grammar.

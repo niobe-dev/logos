@@ -10,7 +10,7 @@
 //! is read in; this build reads Rust ([`Rust`]), Python ([`Python`]),
 //! TypeScript ([`TypeScript`]), JavaScript ([`JavaScript`]), the scripts of
 //! Vue, Svelte and Astro components, Go ([`Go`]), Java ([`Java`]), Kotlin
-//! ([`Kotlin`]), C and C++ ([`Cpp`]) and C# ([`CSharp`]), and each language a
+//! ([`Kotlin`]), Swift ([`Swift`]), C and C++ ([`Cpp`]) and C# ([`CSharp`]), and each language a
 //! description adds. A part is named as
 //! its language's compiler-grade indexer names it, so that the compiler
 //! tier's answer joins it by name, and is found again by its hashes where
@@ -39,6 +39,7 @@ mod rust;
 mod script;
 mod stored;
 mod surroundings;
+mod swift;
 mod tokens;
 pub mod unread;
 
@@ -67,6 +68,7 @@ pub use rust::{Rust, read_rust, read_rust_parts};
 pub use script::{JAVASCRIPT_PARSER, JavaScript, TYPESCRIPT_PARSER, TypeScript};
 pub use stored::{PARSER, Undecodable};
 pub use surroundings::{Manifest, Surroundings};
+pub use swift::{SWIFT_PARSER, Swift};
 
 /// The largest file read, in bytes. A source file past it is generated or
 /// data, and is refused rather than held whole.

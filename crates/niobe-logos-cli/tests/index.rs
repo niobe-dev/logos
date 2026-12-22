@@ -234,7 +234,7 @@ fn index_and_status_name_the_code_no_language_reads_by_its_kind_the_most_first()
         ("app/build.gradle.kts", "plugins {}\n"),
         ("settings.gradle.kts", "include(\"app\")\n"),
         ("jobs/Run.scala", "object Run\n"),
-        ("ios/Shapes.swift", "func area() -> Int { 1 }\n"),
+        ("build/tasks.groovy", "task hello {}\n"),
         ("docs/notes.txt", "No code, and no kind named.\n"),
     ] {
         scratch.write(path, text.as_bytes());
@@ -246,11 +246,11 @@ fn index_and_status_name_the_code_no_language_reads_by_its_kind_the_most_first()
     let status = text(&logos(&scratch, &cache, &["status"]).stdout);
 
     assert!(
-        indexed.contains("\n  unread: 2 Kotlin script files, 1 Scala files, 1 Swift files\n"),
+        indexed.contains("\n  unread: 2 Kotlin script files, 1 Groovy files, 1 Scala files\n"),
         "{indexed}"
     );
     assert!(
-        status.contains("\nunread     2 Kotlin script files, 1 Scala files, 1 Swift files\n"),
+        status.contains("\nunread     2 Kotlin script files, 1 Groovy files, 1 Scala files\n"),
         "{status}"
     );
 }

@@ -81,7 +81,7 @@ pub fn rule_for(path: &str) -> Option<Rule> {
     match Path::new(name).extension().and_then(|e| e.to_str()) {
         Some(
             "rs" | "ts" | "tsx" | "mts" | "cts" | "js" | "jsx" | "mjs" | "cjs" | "go" | "java"
-            | "kt" | "c" | "h" | "cc" | "cpp" | "hpp" | "cs",
+            | "kt" | "swift" | "c" | "h" | "cc" | "cpp" | "hpp" | "cs",
         ) => Some(Rule::LineComment("// ")),
         Some("toml" | "yml" | "yaml" | "py") => Some(Rule::LineComment("# ")),
         Some("lua") => Some(Rule::LineComment("-- ")),

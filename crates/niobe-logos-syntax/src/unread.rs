@@ -22,7 +22,6 @@ const KINDS: &[(&str, &[&str])] = &[
     ("Clojure", &["clj", "cljs", "cljc"]),
     ("Objective-C or MATLAB", &["m"]),
     ("Objective-C++", &["mm"]),
-    ("Swift", &["swift"]),
     ("CUDA", &["cu", "cuh"]),
     ("F#", &["fs", "fsi", "fsx"]),
     ("Visual Basic", &["vb"]),
@@ -105,7 +104,7 @@ mod tests {
         assert_eq!(of("docs/Intro.MDX"), Some("MDX"));
         assert_eq!(of("analysis/fit.R"), Some("R"));
         assert_eq!(of("boot/start.S"), Some("Assembly"));
-        assert_eq!(of("ios/Shapes.swift"), Some("Swift"));
+        assert_eq!(of("ios/Shapes.mm"), Some("Objective-C++"));
     }
 
     #[test]

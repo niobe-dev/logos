@@ -51,7 +51,8 @@ pub(crate) const ALLOWED_CRATES: &[&str] = &[
     // `cc` and run nothing else; Go's and C's have no scanner and include C's own
     // headers alone; the hand-written scanners include the tree-sitter
     // headers and C's own (`assert.h`, `stdint.h`, `stdio.h`, `string.h`,
-    // `wctype.h`) and call nothing that reads or writes a file.
+    // `wctype.h`, `stdlib.h`) and call nothing that reads or writes a file —
+    // Swift's writes one line to standard error where it runs out of memory.
     "tree-sitter",
     "tree-sitter-language",
     "tree-sitter-c",
@@ -63,6 +64,7 @@ pub(crate) const ALLOWED_CRATES: &[&str] = &[
     "tree-sitter-javascript",
     "tree-sitter-python",
     "tree-sitter-rust",
+    "tree-sitter-swift",
     "tree-sitter-typescript",
     "streaming-iterator",
     // tree-sitter's queries match predicates with `regex`.

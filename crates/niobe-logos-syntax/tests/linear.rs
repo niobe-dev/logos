@@ -3,7 +3,7 @@
 
 //! Reading a file four times as long, and resolving its uses, takes about
 //! four times as long, in Rust, Python, TypeScript, JavaScript, Go, Java,
-//! Kotlin, C, C++ and C#, for
+//! Kotlin, Swift, C, C++ and C#, for
 //! each shape of file that a reader going back over what it read would
 //! take sixteen times as long on.
 //!
@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 use niobe_logos_core::RepoPath;
 use niobe_logos_syntax::{
     CSharp, Cpp, Go, Java, JavaScript, Kotlin, Language, Python, ReadFile, Reading, Surroundings,
-    TypeScript, read_rust, resolve,
+    Swift, TypeScript, read_rust, resolve,
 };
 
 /// How many items the shorter file of each pair holds.
@@ -828,6 +828,92 @@ fn a_kotlin_package_of_many_names_over_many_functions_reads_in_linear_time() {
             names.join("."),
             "class A { fun f() {} }\nfun g() {}\n".repeat(count)
         )
+    });
+}
+
+fn read_swift_file(source: &str) {
+    read_script_file(&Swift, "Sources/M/M.swift", source);
+}
+
+fn assert_linear_swift(shape: &str, write: impl Fn(usize) -> String) {
+    assert_linear_in(shape, read_swift_file, write);
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn many_swift_types_functions_and_extensions_read_in_linear_time() {
+    assert_linear_swift("swift declarations", |count| {
+        let declarations: String = (0..count)
+            .map(|at| {
+                format!(
+                    "/// Doc {at}.\npublic final class C{at}<T>: B, I {{\n\
+                     \tpublic init(t: T) {{}}\n\tdeinit {{}}\n\
+                     \tvar p{at}: Int {{ get {{ {at} }} set {{}} }}\n\
+                     \toverride func m(_ x: Int, by y: Int) -> Int {{ x + {at} }}\n\
+                     \tsubscript(i: Int) -> Int {{ i }}\n\
+                     \tenum E: Int {{ case a = 1, b; func f() -> Int {{ 0 }} }}\n}}\n\
+                     extension String {{ func ext{at}() -> Int {{ count }} }}\n\
+                     typealias A{at} = C{at}<Int>\n\
+                     protocol J{at} {{ func k(); var v: Int {{ get }} }}\n\
+                     actor R{at} {{ func run() async {{}} }}\n"
+                )
+            })
+            .collect();
+        format!("import Foundation\n\n{declarations}")
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn a_swift_class_of_many_overloads_properties_and_cases_reads_in_linear_time() {
+    assert_linear_swift("swift members", |count| {
+        let members: String = (0..count)
+            .map(|at| {
+                format!(
+                    "\t// Said.\n\tfunc f(a{at}: Int) {{}}\n\tfunc f(_ x: Int) {{}}; \
+                     let x{at} = {at}\n\tinit(s: String, n{at}: Int) {{}}\n"
+                )
+            })
+            .collect();
+        let cases: String = (0..count).map(|at| format!("case k{at}\n")).collect();
+        format!("class A {{\n{members}}}\nenum E {{\n{cases}}}\n")
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn many_swift_comments_locals_and_one_name_written_many_times_read_in_linear_time() {
+    assert_linear_swift("swift locals, comments and duplicates", |count| {
+        format!(
+            "class A {{\n{}\tfunc m() {{}}\n}}\n\nclass B {{\n\tfunc m() {{\n{}\t}}\n}}\n{}",
+            "\t// Said.\n".repeat(count),
+            "\t\tfunc local() -> Int { 1 }\n\t\tclass L { func f() { let r = { struct M {} } } }\n"
+                .repeat(count),
+            "func x() {}\n".repeat(count)
+        )
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn a_swift_body_of_deep_brackets_and_types_nested_deep_read_in_linear_time() {
+    assert_linear_swift("swift deep nesting", |count| {
+        format!(
+            "class A {{\n\tfunc deep() -> Int {{ {}0{} }}\n}}\n{}{}\n",
+            "(".repeat(count),
+            ")".repeat(count),
+            "struct L { ".repeat(count / 10),
+            "} ".repeat(count / 10)
+        )
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn many_swift_extensions_of_long_dotted_names_read_in_linear_time() {
+    assert_linear_swift("swift long extensions", |count| {
+        let names: Vec<String> = (0..count / 100).map(|at| format!("T{at}")).collect();
+        format!("extension {} {{ func f() {{}} }}\n", names.join(".")).repeat(100)
     });
 }
 
