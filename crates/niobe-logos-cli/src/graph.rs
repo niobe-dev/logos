@@ -16,6 +16,16 @@
 //!
 //! A file whose content is not what the compiler read, or which it never
 //! read, has its uses from the syntax tier, each marked best effort.
+//!
+//! Where a language names its parts otherwise than its compiler, as C++'s
+//! syntax tier cannot write scip-clang's hash of a function's type, a
+//! compiler's symbol reaches the part of its name defined where the
+//! compiler defines it, in a file whose content is what the compiler read,
+//! or else the narrowest part holding that definition, or else that file.
+//!
+//! A use is from the narrowest part holding it that the tree holds in its
+//! file: a part left out as a duplicate is another file's, so a use in it
+//! is its own file's.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt;
@@ -27,7 +37,7 @@ use niobe_logos_core::symbol::Descriptor;
 use niobe_logos_core::{NonEmpty, RepoPath, Sha256, Symbol};
 use niobe_logos_index::{Index, IndexError, Precise, Snapshot};
 use niobe_logos_scip::{Document, Occurrence, Role};
-use niobe_logos_syntax::{Candidate, FileItems, Language, Languages, ReadFile, Root};
+use niobe_logos_syntax::{Candidate, FileItems, Item, Language, Languages, ReadFile, Root};
 
 /// What the index holds of a repository, read back to build its graph from.
 #[derive(Debug, Clone)]
@@ -276,6 +286,7 @@ pub fn build(
     let tree = Tree::new(nodes).map_err(GraphError::Tree)?;
     let parts = Parts::of(files, parts);
     let defined = defined(compiled);
+    let aliases = Aliases::of(files, compiled, languages, &tree);
     let mut uses = Vec::new();
     let mut guessed: BTreeSet<&RepoPath> = BTreeSet::new();
     for file in files {
@@ -284,6 +295,7 @@ pub fn build(
                 counts.compiled = counts.compiled.saturating_add(1);
                 let joining = Joining {
                     parts: &parts,
+                    aliases: &aliases,
                     tree: &tree,
                     language: languages.of(file.path),
                     defined: &defined,
@@ -489,9 +501,133 @@ fn defined<'a>(compiled: &'a HashMap<RepoPath, Compiled<'_>>) -> HashSet<&'a Sym
         .collect()
 }
 
+/// Where a compiler's symbols are defined, for the languages that join
+/// them by where the compiler defines them: each symbol with every node it
+/// was found defined as, the file it was, and whether the node is the part
+/// itself or the narrowest holding its definition — the file, where no part
+/// does, as for a variable or an enumerator written at the top of a file.
+/// A part left out of the tree as a duplicate holds nothing.
+struct Aliases(HashMap<Symbol, Vec<Alias>>);
+
+/// A node a compiler's symbol was found defined as.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Alias {
+    path: RepoPath,
+    node: NodeId,
+    itself: bool,
+}
+
+impl Aliases {
+    fn of(
+        files: &[File<'_>],
+        compiled: &HashMap<RepoPath, Compiled<'_>>,
+        languages: &Languages,
+        tree: &Tree,
+    ) -> Self {
+        let mut aliases: HashMap<Symbol, Vec<Alias>> = HashMap::new();
+        for file in files {
+            let Some(language) = languages.of(file.path).filter(|one| one.joins_by_place()) else {
+                continue;
+            };
+            let Some(read) = compiled
+                .get(file.path)
+                .filter(|read| read.content == file.content)
+            else {
+                continue;
+            };
+            let here: Vec<&Item> = file
+                .items
+                .items()
+                .iter()
+                .rev()
+                .filter(|item| placed(tree, file.path, item.symbol()).is_some())
+                .collect();
+            for occurrence in read.document.occurrences() {
+                if occurrence.role() != Role::Definition {
+                    continue;
+                }
+                let symbol = read.document.symbol(occurrence);
+                if matches!(
+                    symbol.descriptors().last(),
+                    Descriptor::Namespace(_) | Descriptor::Macro(_)
+                ) {
+                    continue;
+                }
+                let alias = defined_at(
+                    file.path,
+                    &here,
+                    occurrence.line(),
+                    language.defined_as(symbol),
+                );
+                let found = aliases.entry(symbol.clone()).or_default();
+                if !found.contains(&alias) {
+                    found.push(alias);
+                }
+            }
+        }
+        Self(aliases)
+    }
+
+    /// The node `symbol` is defined as, and whether it is the part itself,
+    /// for a use written in the file at `path`: the one node it is
+    /// everywhere, or else the one in that file, as a function `static` in
+    /// two files is; none where neither says.
+    fn reached(&self, symbol: &Symbol, path: &RepoPath) -> Option<(NodeId, bool)> {
+        let found = self.0.get(symbol)?;
+        let first = found.first()?;
+        let same = |one: &Alias| one.node == first.node && one.itself == first.itself;
+        let one = match found.iter().all(same) {
+            true => first,
+            false => {
+                let mut here = found.iter().filter(|one| one.path == *path);
+                match (here.next(), here.next()) {
+                    (Some(one), None) => one,
+                    (Some(_), Some(_)) | (None, _) => return None,
+                }
+            }
+        };
+        Some((one.node.clone(), one.itself))
+    }
+}
+
+/// What a definition on `line` of the file at `path` is, among the parts
+/// placed `here`, innermost first: the narrowest holding it of the `name`
+/// the language says the part has, or else the narrowest holding it, or
+/// else the file.
+fn defined_at(path: &RepoPath, here: &[&Item], line: usize, name: Option<String>) -> Alias {
+    let holding = || here.iter().filter(|item| item.span().holds(line, line));
+    let narrowest = |items: &mut dyn Iterator<Item = &&Item>| {
+        items
+            .min_by_key(|item| {
+                (
+                    item.span().last_line() - item.span().first_line(),
+                    item.span().bytes().len(),
+                )
+            })
+            .map(|item| NodeId::Symbol(Box::new(item.symbol().clone())))
+    };
+    let named = name.and_then(|name| {
+        narrowest(&mut holding().filter(|item| item.symbol().name().as_str() == name))
+    });
+    let (node, itself) = match named {
+        Some(node) => (node, true),
+        None => (
+            narrowest(&mut holding()).unwrap_or_else(|| NodeId::Path(path.clone())),
+            false,
+        ),
+    };
+    Alias {
+        path: path.clone(),
+        node,
+        itself,
+    }
+}
+
 /// The compiler's uses in `file`, from `document`, each exact: one for each
 /// place a name is written, however many declarations the compiler names
-/// there.
+/// there. A file the compiler names is a use of that file's node; a name
+/// the language says is declared rather than used outside every function's
+/// body, written there, is no use.
 fn exact(
     file: &File<'_>,
     document: &Document,
@@ -510,37 +646,127 @@ fn exact(
         if first.role() == Role::Definition {
             continue;
         }
-        let declared: Vec<Declared> = place
-            .iter()
-            .map(|occurrence| document.symbol(occurrence))
-            .filter(|written| !matches!(written.descriptors().last(), Descriptor::Namespace(_)))
-            .map(|written| {
-                let symbol = renamed(written);
-                let guessed = joining.language.is_some_and(|language| {
-                    language.guessed(written, &|one| joining.defined.contains(one))
-                });
-                Declared {
-                    adds: joining
-                        .language
-                        .is_some_and(|language| language.adds_to_another(written)),
-                    to: (!guessed).then(|| joining.parts.reached(&symbol)).flatten(),
-                    ours: !guessed && joining.parts.packages.contains(symbol.package()),
-                    symbol,
-                }
-            })
-            .collect();
+        let in_function = file
+            .items
+            .narrowest(first.line(), first.line())
+            .is_some_and(|item| item.kind() == NodeKind::Function);
+        let mut declared: Vec<Declared> = Vec::new();
+        for written in place.iter().map(|occurrence| document.symbol(occurrence)) {
+            let language = joining.language;
+            if let Some((path, kind)) = language.and_then(|language| language.file_named(written)) {
+                files_named(file, first, joining, (path, kind), uses, counts);
+                continue;
+            }
+            if matches!(written.descriptors().last(), Descriptor::Namespace(_))
+                || (!in_function
+                    && language
+                        .is_some_and(|language| language.declared_outside_functions(written)))
+            {
+                continue;
+            }
+            declared.push(declaration(file, written, &renamed, joining));
+        }
+        if declared.is_empty() {
+            continue;
+        }
         match chosen(declared) {
-            Chosen::Reached { symbol, to } => uses.push(joined(file, first, joining, &symbol, to)),
+            Chosen::Reached { symbol, to, itself } => {
+                uses.push(joined(file, first, joining, (&symbol, itself), to));
+            }
             Chosen::Unjoined => counts.unjoined = counts.unjoined.saturating_add(1),
             Chosen::Outside => {}
         }
     }
 }
 
-/// What a use is joined among: the parts, the tree, the language of the
-/// file it is written in, and every symbol the compiler defined.
+/// The declaration a compiler's `written` symbol names, in `file`.
+fn declaration(
+    file: &File<'_>,
+    written: &Symbol,
+    renamed: &impl Fn(&Symbol) -> Symbol,
+    joining: &Joining<'_>,
+) -> Declared {
+    let symbol = renamed(written);
+    let guessed = joining
+        .language
+        .is_some_and(|language| language.guessed(written, &|one| joining.defined.contains(one)));
+    let aliased = match guessed {
+        true => None,
+        false => joining.aliases.reached(written, file.path),
+    };
+    let (to, itself) = match (guessed, aliased) {
+        (true, _) => (None, false),
+        (false, Some((to, itself))) => (Some(to), itself),
+        (false, None) => {
+            let to = joining.parts.reached(&symbol);
+            let itself = matches!(&to, Some(NodeId::Symbol(to)) if **to == symbol);
+            (to, itself)
+        }
+    };
+    Declared {
+        adds: joining
+            .language
+            .is_some_and(|language| language.adds_to_another(written)),
+        to,
+        itself,
+        ours: !guessed && joining.parts.packages.contains(symbol.package()),
+        symbol,
+    }
+}
+
+/// The use of the file at `path`, named where `at` is written in `file`,
+/// of `kind`: none where it is the file itself, as a macro used where it is
+/// defined is, and unjoined where the tree holds no such file.
+fn files_named(
+    file: &File<'_>,
+    at: &Occurrence,
+    joining: &Joining<'_>,
+    (path, kind): (RepoPath, LinkKind),
+    uses: &mut Vec<Use>,
+    counts: &mut Counts,
+) {
+    if path == *file.path {
+        return;
+    }
+    let to = NodeId::Path(path);
+    if joining.tree.get(&to).is_none() {
+        counts.unjoined = counts.unjoined.saturating_add(1);
+        return;
+    }
+    uses.push(Use {
+        from: from(file, at, joining.tree),
+        to,
+        kind,
+        known: Known::Exact,
+        route: Route::Unwritten,
+    });
+}
+
+/// The narrowest part of the tree holding where `at` is written in `file`,
+/// or the file: a part left out of it as a duplicate is another file's
+/// part, as each C program's `main` is the first's.
+fn from(file: &File<'_>, at: &Occurrence, tree: &Tree) -> NodeId {
+    file.items
+        .narrowest(at.line(), at.line())
+        .and_then(|item| placed(tree, file.path, item.symbol()))
+        .unwrap_or_else(|| NodeId::Path(file.path.clone()))
+}
+
+/// The node of the part `symbol` names, where the tree holds it in the
+/// file at `path` rather than as one an earlier file named.
+fn placed(tree: &Tree, path: &RepoPath, symbol: &Symbol) -> Option<NodeId> {
+    let id = NodeId::Symbol(Box::new(symbol.clone()));
+    tree.child_holding(&NodeId::Path(path.clone()), &id)
+        .is_some()
+        .then_some(id)
+}
+
+/// What a use is joined among: the parts, the parts the compiler's
+/// symbols are defined as, the tree, the language of the file it is written
+/// in, and every symbol the compiler defined.
 struct Joining<'a> {
     parts: &'a Parts,
+    aliases: &'a Aliases,
     tree: &'a Tree,
     language: Option<&'a dyn Language>,
     defined: &'a HashSet<&'a Symbol>,
@@ -552,6 +778,9 @@ struct Declared {
     adds: bool,
     /// The part it reaches.
     to: Option<NodeId>,
+    /// Whether that part is the declaration itself rather than one holding
+    /// it.
+    itself: bool,
     /// Whether it is in one of the packages the files are read as.
     ours: bool,
     /// What it names, by the package the syntax tier names it by.
@@ -561,8 +790,12 @@ struct Declared {
 /// What a name written once is a use of.
 enum Chosen {
     /// The declaration named, by the package the syntax tier names it by,
-    /// and the part it reaches.
-    Reached { symbol: Symbol, to: NodeId },
+    /// the part it reaches and whether that part is the declaration itself.
+    Reached {
+        symbol: Symbol,
+        to: NodeId,
+        itself: bool,
+    },
     /// One of the repository's own, which no part answers to.
     Unjoined,
     /// None of the repository's own.
@@ -581,43 +814,36 @@ fn chosen(declared: Vec<Declared>) -> Chosen {
         false => own,
     };
     let unjoined = pool.iter().any(|one| one.to.is_none() && one.ours);
-    let itself = |one: &Declared| matches!(&one.to, Some(NodeId::Symbol(to)) if **to == one.symbol);
     let at = pool
         .iter()
-        .position(itself)
+        .position(|one| one.itself)
         .or_else(|| pool.iter().position(|one| one.to.is_some()));
     match at.and_then(|at| pool.into_iter().nth(at)) {
         Some(Declared {
             symbol,
             to: Some(to),
+            itself,
             ..
-        }) => Chosen::Reached { symbol, to },
+        }) => Chosen::Reached { symbol, to, itself },
         Some(_) | None if unjoined => Chosen::Unjoined,
         Some(_) | None => Chosen::Outside,
     }
 }
 
-/// The use of `symbol`, reaching `to`, written at `at` in `file`: from the
-/// narrowest part holding it, of the kind the text and the part reached say.
+/// The use of `symbol`, reaching `to` — the declaration itself where
+/// `itself` says — written at `at` in `file`: from the narrowest part
+/// holding it, of the kind the text and the part reached say.
 fn joined(
     file: &File<'_>,
     at: &Occurrence,
     joining: &Joining<'_>,
-    symbol: &Symbol,
+    (symbol, itself): (&Symbol, bool),
     to: NodeId,
 ) -> Use {
     let parts = joining.parts;
-    let from = file
-        .items
-        .narrowest(at.line(), at.line())
-        .map(|item| item.symbol())
-        .filter(|symbol| parts.symbols.contains(*symbol))
-        .map_or_else(
-            || NodeId::Path(file.path.clone()),
-            |symbol| NodeId::Symbol(Box::new(symbol.clone())),
-        );
+    let from = from(file, at, joining.tree);
     let written_as = written_path(file, at, symbol.name().as_str());
-    let function = matches!(&to, NodeId::Symbol(reached) if **reached == *symbol)
+    let function = itself
         && joining
             .tree
             .get(&to)

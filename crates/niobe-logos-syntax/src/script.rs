@@ -1130,6 +1130,7 @@ mod tests {
             around.add(&path(file), None);
         }
         let invocation = Invocation {
+            root: std::path::Path::new("/repo"),
             written: std::path::Path::new("/work/index.scip"),
             work: std::path::Path::new("/work"),
             around: &around,

@@ -64,6 +64,13 @@ const JAVACALLS: Fixture = Fixture {
     version: "0.14.2",
 };
 
+const CPPCALLS: Fixture = Fixture {
+    dir: "tests/fixtures/cppcalls",
+    packages: &["."],
+    tool: "scip-clang",
+    version: "0.4.3",
+};
+
 fn index() -> Vec<u8> {
     index_of(&CALLS)
 }
@@ -220,6 +227,16 @@ fn the_java_fixtures_index_holds_each_file_once_and_said_who_wrote_it() {
 #[test]
 fn every_java_definition_and_reference_is_where_the_readme_puts_it() {
     each_definition_and_reference_is_where_the_readme_puts_it(&JAVACALLS);
+}
+
+#[test]
+fn the_c_and_cpp_fixtures_index_holds_each_file_once_and_said_who_wrote_it() {
+    holds_each_file_once_and_says_who_wrote_it(&CPPCALLS);
+}
+
+#[test]
+fn every_c_and_cpp_definition_and_reference_is_where_the_readme_puts_it() {
+    each_definition_and_reference_is_where_the_readme_puts_it(&CPPCALLS);
 }
 
 #[test]

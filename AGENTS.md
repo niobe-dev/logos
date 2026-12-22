@@ -146,10 +146,13 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   are named in (`Manifest`), places a file in a package and module among its `Surroundings` —
   `surroundings.rs`: the root package's name and the manifests the repository lists with the
   package each names, a file's nearest above it found by its folders — reads it whole or as its parts alone (`Reading`), and may name the compiler-grade
-  indexer `index --precise` runs (`Indexer`), handed where to write and the surroundings
+  indexer `index --precise` runs (`Indexer`), handed the root, where to write and the surroundings
   (`Invocation`), may say which of that indexer's symbols names a declaration adding to one made
-  elsewhere (`adds_to_another`) and which it guessed at for a name it could not resolve
-  (`guessed`), and resolves the uses of the files it read by its
+  elsewhere (`adds_to_another`), which it guessed at for a name it could not resolve
+  (`guessed`), that its symbols join the parts where it defines them rather than by name
+  (`joins_by_place`, with the part's name `defined_as` gives), which name a file of the repository
+  (`file_named`) and which it names where they are declared as it names a use
+  (`declared_outside_functions`), and resolves the uses of the files it read by its
   own rules (`Language::resolve`); `Languages` is the set a run reads in — Rust, Python,
   TypeScript, JavaScript, Go, Java and C and C++ built in, no two naming one parser, a file read in the first that claims it, and its uses resolved by
   that language alone (`Languages::resolve`), so no Rust rule joins a Python use — and nothing
@@ -278,8 +281,23 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   `` `$anonymous_namespace_<path>`/ ``, so the file's path is its module and two files' helpers of
   one name are two parts; a prototype, a variable, a field, a macro and a specialization's members
   no part, a specialization itself its template's duplicate. scip-clang names a function by a hash
-  of its type the text cannot give, so its uses are not read from the text and it has no
-  compiler-grade indexer yet. `unread.rs` names the kind of code a file no
+  of its type the text cannot give, and a type in a namespace a macro opens by namespaces the text
+  does not show, so its uses are not read from the text and its symbols join by where it defines
+  them (`joins_by_place`): a function or type the part of its name, template arguments taken
+  off, holding the definition, any other name the narrowest part holding it or the file. It names
+  a file an `#include` names, `` `<file>/<path>`/ ``, an import of that file, and a macro by where
+  it is defined, `` `<path>:<line>:<column>`! ``, a naming of that file; and a prototype as it
+  names a call, so a function named outside every function's body is declared there and no use;
+  and the system's headers in the package `.` too, so a name no file it read defines is a guess.
+  `cpp/compile.rs` is its indexer, scip-clang, handed a `compile_commands.json` Logos writes in
+  the work directory from the paths of the files indexed alone, since a repository's own database
+  names whatever compiler it likes and making one runs its build: each source compiled by `clang`
+  (`.c`) or `clang++` found on `PATH`, `-I` each directory named `include` and `-iquote` each
+  directory holding a header and every one above it, the deepest left out first past 64 MiB of
+  flags over the whole database, with the root as `directory` and none where it is not UTF-8;
+  on macOS `SDKROOT` names the Command Line Tools' or Xcode's SDK where it is not set, since the
+  C++ standard library's headers are found through it. A macro a build defines and a header it
+  generates are not there. `unread.rs` names the kind of code a file no
   language reads holds by its extension, case ignored — Kotlin, Swift, Vue, SQL and some forty
   more — so the index can say what it left out: a file with no extension, a dotfile and one of a
   kind the table does not name are counted as nothing. `grammar.rs` is the node
@@ -484,7 +502,11 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   saying how each field's reference joins its struct; and the index scip-java 0.14.2 wrote of the
   `javacalls` fixture — three packages, types imported by name, a method called through an
   interface and one through a class, a constructor called by `new`, a public field read from
-  another package — the same way, its README saying how each reference joins. The `tsmerge` fixture is a name declared twice, overloads and a
+  another package — the same way, its README saying how each reference joins; and the index
+  scip-clang 0.4.3 wrote of the `cppcalls` fixture — C and C++ headers and sources, a virtual
+  call through a base, a `static` function of one name in a C file and a C++ file, prototypes, a
+  macro, `#include`s, an unscoped enum, a global and `std::vector` — the same way, its README
+  saying how each reference joins and which call scip-clang leaves out. The `tsmerge` fixture is a name declared twice, overloads and a
   `declare module` and `declare global` adding to another's, which scip-typescript names once for
   each declaration wherever the name is written.
 - **`crates/niobe-logos-records/`** — records, in the format `docs/records.md` lays out, as bytes:
@@ -532,7 +554,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   index`. `index --precise` runs `precise.rs` after it: the indexer of each language that has one and
   claimed a file indexed, in the set's order, run once for all the languages sharing it
   (`indexers`) — `rust-analyzer scip` for Rust, `scip-python index` for Python, `scip-typescript
-  index` for TypeScript and JavaScript, `scip-go index` for Go, `scip-java index` for Java — each found on the
+  index` for TypeScript and JavaScript, `scip-go index` for Go, `scip-java index` for Java,
+  `scip-clang` for C and C++ — each found on the
   absolute entries of `PATH`, handed the surroundings the files were placed among and a work
   directory under the cache that holds any file it names (`Invocation`), run in the repository with its build there
   (`CARGO_TARGET_DIR`), nothing on its standard input, a mebibyte of its output read and fifteen
@@ -559,7 +582,13 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   (`Language::adds_to_another`), or else the first, and of those the one that is a part itself
   before one reached through what holds it, a name whose own declaration is outside the
   repository no use of what adds to it, and a name the language says the compiler guessed at
-  (`Language::guessed`, handed every symbol a document defines) a use of nothing:
+  (`Language::guessed`, handed every symbol a document defines) a use of nothing; for a language
+  that `joins_by_place`, a compiler's symbol reaches the node where a file whose content is what
+  the compiler read defines it, the one in the use's own file where two files define it, a file
+  the compiler names (`Language::file_named`) is a use of that file, and a name declared outside
+  every function's body is no use; a use is from the narrowest part holding it that the tree
+  holds in its file, a part left out as a duplicate, as each C program's `main` but the first,
+  being another file's, so such a use is the file's:
   through the longest module that path names before the part's
   own name, direct where that module holds the part, unsaid where no path is written or where it
   runs through the module the use is in or one around it other than the crate's root — `super::`
@@ -674,14 +703,20 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   version and remote given and `GOTOOLCHAIN` `local`, writing nothing in the repository, its links
   the README's; and against a stand-in `scip-java` writing the `javacalls` index: Java compiled
   at the root through a configuration in the work directory naming the Java files indexed and no
-  Kotlin file or file git ignores, writing nothing in the repository, its links the README's. `tests/go_graph.rs` builds the graph for the `gocalls` fixture and holds its
+  Kotlin file or file git ignores, writing nothing in the repository, its links the README's; and
+  against a stand-in `scip-clang` writing the `cppcalls` index: C and C++ compiled at the root
+  from the database Logos writes, never the repository's own, every source and no header an
+  entry, writing nothing in the repository, its links the README's. `tests/go_graph.rs` builds the graph for the `gocalls` fixture and holds its
   callers and links to that README, each field's reference a use of its struct, and a file edited
   since the compiler read it left with no use, since no use of Go is read from the text;
   `tests/java_graph.rs` does the same for the `javacalls` fixture, a constructor called by `new`
   a call and a type named on an import line a naming from the file, and for the `javakotlin`
   fixture, Java beside Kotlin that each call the other, every name of the Kotlin's a guess that
   joins nothing and the Java's own uses its README's; that README also says what scip-java writes
-  of such a tree each way it can be run.
+  of such a tree each way it can be run. `tests/cpp_graph.rs` does the same for the `cppcalls`
+  fixture: each use's ends and kind, its callers and links the README's, a `static` function called
+  in its own file, a file edited since the compiler read it left with no use and the call into it
+  unjoined, and a use in a `main` left out as a duplicate from its own file.
   `tests/script_graph.rs` builds the graph for the `tscalls` fixture and holds its callers and
   links to that README, a file edited since the compiler read it left with no use, since no use of
   TypeScript or JavaScript is read from the text, and for the `tsmerge` fixture, one use for each

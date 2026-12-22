@@ -58,7 +58,7 @@ use niobe_logos_core::{NodeKind, NonEmpty, RepoPath, Sha256, Symbol};
 use tree_sitter::{Node, Parser};
 
 use crate::grammar::{Grammar, JAVA};
-use crate::language::{Indexer, Invocation, Language, Reading};
+use crate::language::{Indexer, Invocation, Language, Reading, undefined};
 use crate::tokens::{comments_above, feed, last_row};
 use crate::{FileItems, Item, LARGEST, Manifest, Place, Span, Surroundings, SyntaxError};
 
@@ -153,23 +153,7 @@ impl Language for Java {
     /// unwritten — an enum's `values()`, a record's accessors — which are
     /// methods of a type it defines.
     fn guessed(&self, symbol: &Symbol, defined: &dyn Fn(&Symbol) -> bool) -> bool {
-        if symbol.package() != PACKAGE || defined(symbol) {
-            return false;
-        }
-        let descriptors = symbol.descriptors();
-        let member = matches!(
-            descriptors.last(),
-            Descriptor::Method { .. } | Descriptor::Term(_)
-        );
-        let owner = NonEmpty::from_vec(
-            descriptors
-                .iter()
-                .take(descriptors.len().saturating_sub(1))
-                .cloned()
-                .collect(),
-        )
-        .and_then(|owner| Symbol::new(symbol.manager(), symbol.package(), owner).ok());
-        !(member && owner.is_some_and(|owner| defined(&owner)))
+        undefined(symbol, PACKAGE, defined)
     }
 }
 

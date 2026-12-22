@@ -753,6 +753,7 @@ fn scip_java_is_handed_the_java_files_indexed_as_its_sources_written_as_json() {
         path("odd/ünï.java"),
     ];
     let invocation = Invocation {
+        root: Path::new("/repo"),
         written: Path::new("/work/index.scip"),
         work: Path::new("/work"),
         around: &around,

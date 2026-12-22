@@ -17,8 +17,10 @@ use std::fs;
 use std::path::Path;
 
 use niobe_logos_core::sha256::Hasher;
-use niobe_logos_core::{NodeKind, RepoPath, Symbol};
-use niobe_logos_syntax::{CPP_PARSER, Cpp, FileItems, Item, Language, Reading, Surroundings};
+use niobe_logos_core::{LinkKind, NodeKind, RepoPath, Symbol};
+use niobe_logos_syntax::{
+    CPP_PARSER, Cpp, FileItems, Invocation, Item, Language, Reading, Surroundings,
+};
 
 const FIXTURE: &str = "tests/fixtures/cppshapes";
 
@@ -820,4 +822,176 @@ fn hundreds_of_random_respacings_hash_as_the_source_did() {
         }
         assert_eq!(original.surface(), respaced.surface(), "seed {seed}");
     }
+}
+
+#[test]
+fn scip_clang_is_handed_a_compile_database_of_the_sources_indexed_written_by_logos() {
+    let indexer = Cpp
+        .indexer()
+        .expect("C and C++ have a compiler-grade indexer");
+    let around = Surroundings::new("probe");
+    let sources = [
+        path("c/util.c"),
+        path("c/util.h"),
+        path("include/geo/shape.hpp"),
+        path("src/Main.C"),
+        path("src/quote\"d.cpp"),
+        path("src/tmpl.tpp"),
+    ];
+    let invocation = Invocation {
+        root: Path::new("/repo"),
+        written: Path::new("/work/index.scip"),
+        work: Path::new("/work"),
+        around: &around,
+        sources: &sources,
+    };
+
+    let files = (indexer.files)(&invocation);
+    let arguments: Vec<String> = (indexer.arguments)(&invocation)
+        .into_iter()
+        .map(|argument| argument.to_string_lossy().into_owned())
+        .collect();
+
+    let [(name, text)] = files.as_slice() else {
+        panic!("one database: {files:?}");
+    };
+    assert_eq!(*name, "compile_commands.json");
+    let flags = concat!(
+        r#""-I","include","-iquote",".","-iquote","c","-iquote","include","#,
+        r#""-iquote","src","-iquote","include/geo""#
+    );
+    assert_eq!(
+        *text,
+        format!(
+            "[\n{}\n{}\n{}\n]\n",
+            format_args!(
+                r#"{{"directory":"/repo","file":"c/util.c","arguments":["clang",{flags},"-c","c/util.c"]}},"#
+            ),
+            format_args!(
+                r#"{{"directory":"/repo","file":"src/Main.C","arguments":["clang++",{flags},"-c","src/Main.C"]}},"#
+            ),
+            format_args!(
+                r#"{{"directory":"/repo","file":"src/quote\"d.cpp","arguments":["clang++",{flags},"-c","src/quote\"d.cpp"]}}"#
+            ),
+        )
+    );
+    let parsed: serde_json::Value = serde_json::from_str(text).expect("the database is JSON");
+    assert_eq!(
+        parsed.as_array().map(Vec::len),
+        Some(3),
+        "a header is compiled by none"
+    );
+    assert_eq!(
+        arguments,
+        [
+            "--compdb-path",
+            "/work/compile_commands.json",
+            "--index-output-path",
+            "/work/index.scip",
+            "--no-progress-report",
+        ]
+    );
+}
+
+#[test]
+fn a_function_or_type_of_scip_clangs_is_the_part_of_its_name_without_template_arguments() {
+    let cases = [
+        (". . . geo/total(f05e811774c51e79).", Some("total")),
+        (". . . geo/Square#", Some("Square")),
+        (". . . shapes/Box#`Box<T>`(9b289cee16747614).", Some("Box")),
+        (
+            ". . . shapes/Box#`~Box<T>`(ced63f7c635d850d).",
+            Some("~Box"),
+        ),
+        (
+            ". . . shapes/Square#`operator<`(f465ee3e9ba2c015).",
+            Some("operator<"),
+        ),
+        (". . . geo/Square#side_.", None),
+        (". . . geo/", None),
+    ];
+
+    for (written, part) in cases {
+        assert_eq!(
+            Cpp.defined_as(&symbol(written)).as_deref(),
+            part,
+            "{written}"
+        );
+    }
+}
+
+#[test]
+fn an_include_and_a_macro_name_the_file_by_its_path_and_nothing_else_does() {
+    let cases = [
+        (
+            ". . . `<file>/include/geo/shape.hpp`/",
+            Some(("include/geo/shape.hpp", LinkKind::Imports)),
+        ),
+        (
+            ". . . `c/util.h:7:9`!",
+            Some(("c/util.h", LinkKind::References)),
+        ),
+        (
+            ". . . `odd:name.h:7:9`!",
+            Some(("odd:name.h", LinkKind::References)),
+        ),
+        (". . . `<file>/../outside.h`/", None),
+        (". . . `/usr/include/stdio.h:12:9`!", None),
+        (". . . geo/", None),
+        (". . . std/__1/vector#", None),
+    ];
+
+    for (written, named) in cases {
+        let found = Cpp.file_named(&symbol(written));
+        assert_eq!(
+            found.as_ref().map(|(path, kind)| (path.as_str(), *kind)),
+            named,
+            "{written}"
+        );
+    }
+}
+
+#[test]
+fn a_function_named_outside_every_body_is_declared_there_and_a_type_is_used() {
+    assert!(Cpp.declared_outside_functions(&symbol(". . . geo/total(f05e811774c51e79).")));
+    assert!(!Cpp.declared_outside_functions(&symbol(". . . geo/Shape#")));
+    assert!(!Cpp.declared_outside_functions(&symbol(". . . geo/Square#side_.")));
+}
+
+#[test]
+fn a_name_no_file_defines_is_none_of_the_repositorys_but_a_member_its_type_has_unwritten() {
+    let defined = |one: &Symbol| one.to_string() == ". . . geo/Square#";
+
+    assert!(Cpp.guessed(&symbol(". . . std/__1/vector#"), &defined));
+    assert!(Cpp.guessed(
+        &symbol(". . . std/__1/vector#push_back(fe7a8a4d1eddb70)."),
+        &defined
+    ));
+    assert!(!Cpp.guessed(&symbol(". . . geo/Square#"), &defined));
+    assert!(!Cpp.guessed(
+        &symbol(". . . geo/Square#`operator=`(10ef810a9c87e533)."),
+        &defined
+    ));
+}
+
+#[test]
+fn a_root_json_cannot_name_is_handed_an_empty_database() {
+    use std::os::unix::ffi::OsStrExt;
+
+    let indexer = Cpp
+        .indexer()
+        .expect("C and C++ have a compiler-grade indexer");
+    let around = Surroundings::new("probe");
+    let sources = [path("src/main.cpp")];
+    let invocation = Invocation {
+        root: Path::new(std::ffi::OsStr::from_bytes(b"/repo/\xff")),
+        written: Path::new("/work/index.scip"),
+        work: Path::new("/work"),
+        around: &around,
+        sources: &sources,
+    };
+
+    let files = (indexer.files)(&invocation);
+
+    assert_eq!(files, [("compile_commands.json", String::from("[]\n"))]);
 }

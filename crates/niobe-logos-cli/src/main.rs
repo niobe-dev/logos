@@ -65,8 +65,10 @@ commands:
              Go, read the code and run none of it, scip-go on the Go
              installed and never a toolchain a go.mod asks for; scip-java,
              for Java, compiles it with the JDK's javac and nothing of the
-             project's on its classpath, running no Maven or Gradle build.
-             Each runs only when asked for here
+             project's on its classpath, running no Maven or Gradle build;
+             scip-clang, for C and C++, compiles it with the clang on PATH
+             from a compile database written from the files' paths, never
+             the repository's own. Each runs only when asked for here
   status     say what the index covers: the commit, the files read, the files
              lying over the commit and the files not read
   links [<path>]
@@ -117,11 +119,12 @@ else XDG_DATA_HOME, else ~/Library/Application Support on macOS and
 ~/.local/share elsewhere). Rust, Python, TypeScript, JavaScript, Go, Java, C and
 C++ files are read; `index --precise` runs rust-analyzer for Rust, which builds the code,
 scip-python for Python, scip-typescript for TypeScript and JavaScript and
-scip-go for Go, which read it and run none of it, and scip-java for Java, which
-compiles it with javac alone. A link from a Rust or Python file changed since
-its compiler last ran, or never compiled, is read from the text alone, and says
-best effort; a TypeScript, JavaScript, Go or Java file's links come from its
-compiler alone, and a C or C++ file's parts are read but not yet its links.
+scip-go for Go, which read it and run none of it, scip-java for Java, which
+compiles it with javac alone, and scip-clang for C and C++, which compiles it
+with clang. A link from a Rust or Python file changed since its compiler last
+ran, or never compiled, is read from the text alone, and says best effort; a
+TypeScript, JavaScript, Go, Java, C or C++ file's links come from its compiler
+alone.
 ";
 
 /// What a run was asked for, read off its arguments.

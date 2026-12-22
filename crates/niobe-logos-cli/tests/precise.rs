@@ -76,6 +76,16 @@ const JAVA_SOURCES: [&str; 8] = [
     "README.md",
 ];
 
+const CPP_SOURCES: [&str; 7] = [
+    "c/util.c",
+    "c/util.h",
+    "include/geo/shape.hpp",
+    "include/geo/square.hpp",
+    "src/main.cpp",
+    "src/square.cpp",
+    "src/total.cpp",
+];
+
 fn fixture() -> PathBuf {
     fixture_of("calls")
 }
@@ -821,4 +831,147 @@ fn java_is_compiled_by_scip_java_at_the_root_given_the_java_files_indexed_and_no
     );
     assert!(links.contains("App.java -> report  3 uses\n"), "{links}");
     assert!(links.contains("report -> shapes  11 uses\n"), "{links}");
+}
+
+/// A repository holding the `cppcalls` fixture's files, committed.
+fn cppcalls() -> Scratch {
+    let scratch = Scratch::new();
+    for path in CPP_SOURCES {
+        scratch.write(
+            path,
+            &fs::read(fixture_of("cppcalls").join(path)).expect("the fixture is there"),
+        );
+    }
+    scratch.git(&["init", "-q"]);
+    scratch.commit_all();
+    scratch
+}
+
+/// A stand-in `scip-clang` in the stand-ins' directory, which appends where
+/// it ran, its arguments and `SDKROOT` to `mark`, and the compile database
+/// it was handed, `$2`, to `database`, and copies the `cppcalls` fixture's
+/// index to the file it was asked to write, `$4`.
+fn cpp_stand_in(scratch: &Scratch) -> PathBuf {
+    let bin = scratch.cache("bin");
+    fs::create_dir_all(&bin).expect("a directory is made");
+    write_executable(
+        &bin.join("scip-clang"),
+        &format!(
+            "#!/bin/sh\necho \"$PWD|$*|$SDKROOT\" >> '{}'\ncat \"$2\" >> '{}'\ncp '{}' \"$4\"\n",
+            scratch.cache("mark").display(),
+            scratch.cache("database").display(),
+            fixture_of("cppcalls").join("index.scip").display()
+        ),
+    );
+    bin
+}
+
+#[test]
+fn c_and_cpp_are_compiled_by_scip_clang_from_a_database_logos_writes_of_the_files_indexed() {
+    let scratch = cppcalls();
+    // A database the repository holds names whatever compiler it likes,
+    // which scip-clang would run.
+    scratch.write(
+        "compile_commands.json",
+        br#"[{"directory":"/","file":"x.c","arguments":["/bin/false","x.c"]}]"#,
+    );
+    scratch.commit_all();
+    let bin = cpp_stand_in(&scratch);
+
+    let output = logos(&scratch, &bin, &["index", "--precise"]);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let said = text(&output.stdout);
+    assert!(said.contains("compiled by scip-clang 0.4.3"), "{said}");
+    assert!(said.contains("7 of 7 C and C++ files kept"), "{said}");
+
+    let marks = marks(&scratch);
+    let [mark] = marks.as_slice() else {
+        panic!("one run: {marks:?}");
+    };
+    let fields: Vec<&str> = mark.split('|').collect();
+    assert_eq!(fields.first().copied(), scratch.repo().to_str());
+    let arguments: Vec<&str> = fields.get(1).expect("its arguments").split(' ').collect();
+    let cache = fs::canonicalize(scratch.cache("cache")).expect("the cache is there");
+    let under_cache = |at: usize| {
+        arguments
+            .get(at)
+            .is_some_and(|file| Path::new(file).starts_with(&cache))
+    };
+    assert_eq!(arguments.first().copied(), Some("--compdb-path"), "{mark}");
+    assert!(
+        under_cache(1)
+            && arguments
+                .get(1)
+                .is_some_and(|file| file.ends_with("/compile_commands.json")),
+        "{mark}"
+    );
+    assert_eq!(
+        arguments.get(2).copied(),
+        Some("--index-output-path"),
+        "{mark}"
+    );
+    assert!(under_cache(3), "{mark}");
+    assert_eq!(
+        arguments.get(4..),
+        Some(&["--no-progress-report"][..]),
+        "{mark}"
+    );
+    let sdk = fields.get(2).copied().unwrap_or_default();
+    match std::env::var("SDKROOT") {
+        Ok(set) => assert_eq!(sdk, set, "an SDKROOT set is kept"),
+        Err(_)
+            if cfg!(target_os = "macos")
+                && Path::new("/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk").is_dir() =>
+        {
+            assert_eq!(sdk, "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk");
+        }
+        Err(_) => {}
+    }
+
+    let database: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(scratch.cache("database")).expect("the stand-in read it"),
+    )
+    .expect("the database is JSON");
+    let entries = database.as_array().expect("a list of entries");
+    let compiled: Vec<(&str, &str, &str)> = entries
+        .iter()
+        .map(|entry| {
+            (
+                entry["directory"].as_str().unwrap_or_default(),
+                entry["file"].as_str().unwrap_or_default(),
+                entry["arguments"][0].as_str().unwrap_or_default(),
+            )
+        })
+        .collect();
+    let root = scratch.repo();
+    let root = root.to_str().expect("the scratch root is UTF-8");
+    assert_eq!(
+        compiled,
+        [
+            (root, "c/util.c", "clang"),
+            (root, "src/main.cpp", "clang++"),
+            (root, "src/square.cpp", "clang++"),
+            (root, "src/total.cpp", "clang++"),
+        ]
+    );
+    let mut written: Vec<PathBuf> = common::files_under(&scratch.repo());
+    written.sort();
+    let mut expected: Vec<PathBuf> = CPP_SOURCES
+        .iter()
+        .chain(&["compile_commands.json"])
+        .map(|source| scratch.repo().join(source))
+        .collect();
+    expected.sort();
+    assert_eq!(
+        written, expected,
+        "scip-clang wrote nothing in the repository"
+    );
+
+    let links = text(&logos(&scratch, &bin, &["links"]).stdout);
+    assert!(
+        links.contains("compiler  scip-clang 0.4.3, 7 files at"),
+        "{links}"
+    );
+    assert!(links.contains("src -> include  12 uses\n"), "{links}");
+    assert!(links.contains("src -> c  2 uses\n"), "{links}");
 }

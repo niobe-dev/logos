@@ -12,7 +12,9 @@ use std::ffi::OsString;
 use std::fmt;
 use std::path::Path;
 
-use niobe_logos_core::{RepoPath, Symbol};
+use niobe_logos_core::link::LinkKind;
+use niobe_logos_core::symbol::Descriptor;
+use niobe_logos_core::{NonEmpty, RepoPath, Symbol};
 
 use crate::{FileItems, Manifest, Place, ReadFile, Resolution, Surroundings, SyntaxError};
 
@@ -44,6 +46,8 @@ pub struct Indexer {
 /// Where an indexer is run and what it is to write.
 #[derive(Debug, Clone, Copy)]
 pub struct Invocation<'a> {
+    /// The repository's root, where it is run.
+    pub root: &'a Path,
     /// The file it is to write its index to.
     pub written: &'a Path,
     /// A directory of its own, outside the repository, holding its
@@ -118,6 +122,40 @@ pub trait Language: Send + Sync {
         false
     }
 
+    /// Whether a compiler's symbol reaches the part where the compiler
+    /// defines it rather than the part of its name, as where the language
+    /// names its parts otherwise than the compiler does: the part
+    /// [`Language::defined_as`] names whose lines hold the definition, in a
+    /// file the compiler read as it is, or else the narrowest part holding
+    /// it, or else that file.
+    fn joins_by_place(&self) -> bool {
+        false
+    }
+
+    /// The name of the part a compiler's definition of `symbol` makes, in a
+    /// language that [`Language::joins_by_place`]; `None` where it makes
+    /// none, as a variable does.
+    fn defined_as(&self, symbol: &Symbol) -> Option<String> {
+        let _ = symbol;
+        None
+    }
+
+    /// The file of the repository a compiler's `symbol` names, and what a
+    /// use of it does, where the compiler names files and what they define
+    /// by their paths.
+    fn file_named(&self, symbol: &Symbol) -> Option<(RepoPath, LinkKind)> {
+        let _ = symbol;
+        None
+    }
+
+    /// Whether a compiler's naming of `symbol` outside every function's
+    /// body declares it rather than uses it, where the compiler names a
+    /// declaration as it names a use.
+    fn declared_outside_functions(&self, symbol: &Symbol) -> bool {
+        let _ = symbol;
+        false
+    }
+
     /// The parts the uses of `files`, each read in this language, reach
     /// among them, by the language's own rules; none where it reads no
     /// uses.
@@ -125,6 +163,30 @@ pub trait Language: Send + Sync {
         let _ = files;
         Resolution::default()
     }
+}
+
+/// Whether a compiler's `symbol`, in `package`, is a name no file it read
+/// defines, so none of the repository's, though it is in the package the
+/// repository's parts are: but a member of a type a file defines, which the
+/// type has unwritten.
+pub(crate) fn undefined(symbol: &Symbol, package: &str, defined: &dyn Fn(&Symbol) -> bool) -> bool {
+    if symbol.package() != package || defined(symbol) {
+        return false;
+    }
+    let descriptors = symbol.descriptors();
+    let member = matches!(
+        descriptors.last(),
+        Descriptor::Method { .. } | Descriptor::Term(_)
+    );
+    let owner = NonEmpty::from_vec(
+        descriptors
+            .iter()
+            .take(descriptors.len().saturating_sub(1))
+            .cloned()
+            .collect(),
+    )
+    .and_then(|owner| Symbol::new(symbol.manager(), symbol.package(), owner).ok());
+    !(member && owner.is_some_and(|owner| defined(&owner)))
 }
 
 /// The languages a repository is read with, each file by the first that

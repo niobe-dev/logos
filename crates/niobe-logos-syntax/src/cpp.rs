@@ -29,8 +29,10 @@
 //! enumerator, a macro, a friend, or a type declared in a function's body.
 //!
 //! scip-clang names a function by a hash of its type the text cannot give,
-//! so the compiler tier joins its functions to the parts defined where it
-//! defines them rather than by name.
+//! so the compiler tier joins its functions and types to the parts of their
+//! names defined where it defines them rather than by symbol. It names a
+//! file an `#include` names, and the file a macro is defined in, by its
+//! path, and a prototype as it names a call.
 //!
 //! A part's span runs from the comments directly above it to its last line,
 //! a template's parameters inside it. A file's surface is what another file
@@ -40,19 +42,25 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
+use niobe_logos_core::link::LinkKind;
 use niobe_logos_core::sha256::Hasher;
 use niobe_logos_core::symbol::{DEEPEST, Descriptor, Name};
 use niobe_logos_core::{NodeKind, NonEmpty, RepoPath, Sha256, Symbol};
 use tree_sitter::{Node, Parser};
 
 use crate::grammar::{CPP, Grammar};
-use crate::language::{Language, Reading};
+use crate::language::{Indexer, Language, Reading, undefined};
 use crate::tokens::{comments_above, feed, last_row};
 use crate::{FileItems, Item, LARGEST, Manifest, Place, Span, Surroundings, SyntaxError};
 
 /// The version of what [`Cpp`] reads a file into: an index keys every C and
 /// C++ store by it, so raising it has every such file read again.
 pub const CPP_PARSER: &str = "cpp/1";
+
+mod compile;
+
+/// What opens the name scip-clang gives a file it read, as a namespace.
+const FILE: &str = "<file>/";
 
 /// The package manager a C or C++ symbol names, as scip-clang names none.
 const MANAGER: &str = ".";
@@ -154,6 +162,68 @@ impl Language for Cpp {
         let path = place.module().first().map_or("", String::as_str);
         read(source, path)
     }
+
+    fn indexer(&self) -> Option<Indexer> {
+        Some(compile::SCIP_CLANG)
+    }
+
+    /// scip-clang names a function by a hash of its type, and a type in a
+    /// namespace a macro opens by namespaces the text does not show.
+    fn joins_by_place(&self) -> bool {
+        true
+    }
+
+    /// A function's or a type's part is the one of its name, a template's
+    /// arguments taken off it: `` `Box<T>` `` is the constructor `Box`.
+    fn defined_as(&self, symbol: &Symbol) -> Option<String> {
+        match symbol.descriptors().last() {
+            Descriptor::Method { name, .. } | Descriptor::Type(name) => {
+                Some(untemplated(name.as_str()).to_owned())
+            }
+            _ => None,
+        }
+    }
+
+    /// scip-clang names each file it reads as a namespace, `` `<file>/<path>`/ ``,
+    /// written where an `#include` names it, and a macro by where it is
+    /// defined, `` `<path>:<line>:<column>`! ``.
+    fn file_named(&self, symbol: &Symbol) -> Option<(RepoPath, LinkKind)> {
+        let descriptors = symbol.descriptors();
+        match (descriptors.len(), descriptors.last()) {
+            (1, Descriptor::Namespace(name)) => {
+                let path = name.as_str().strip_prefix(FILE)?;
+                Some((RepoPath::new(path).ok()?, LinkKind::Imports))
+            }
+            (1, Descriptor::Macro(name)) => {
+                let (rest, _column) = name.as_str().rsplit_once(':')?;
+                let (path, _line) = rest.rsplit_once(':')?;
+                Some((RepoPath::new(path).ok()?, LinkKind::References))
+            }
+            _ => None,
+        }
+    }
+
+    /// scip-clang names a prototype where it names a call.
+    fn declared_outside_functions(&self, symbol: &Symbol) -> bool {
+        matches!(symbol.descriptors().last(), Descriptor::Method { .. })
+    }
+
+    /// scip-clang names the system's headers' declarations in the package
+    /// `.` too, as `std/__1/vector#`, so a name no file it read defines is
+    /// none of the repository's — but a member a type of the repository's
+    /// has unwritten, such as a constructor the compiler declares.
+    fn guessed(&self, symbol: &Symbol, defined: &dyn Fn(&Symbol) -> bool) -> bool {
+        undefined(symbol, PACKAGE, defined)
+    }
+}
+
+/// `name` without the template arguments scip-clang writes after a
+/// constructor's or a destructor's name, an operator's left whole.
+fn untemplated(name: &str) -> &str {
+    if name.starts_with("operator") {
+        return name;
+    }
+    name.split('<').next().unwrap_or(name)
 }
 
 /// The extension of `path`'s file name, where it has one after a name.

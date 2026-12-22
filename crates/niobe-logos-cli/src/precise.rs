@@ -88,6 +88,7 @@ pub fn run(indexer: &Indexer, program: &Program, at: Run<'_>) -> Result<Scip, Pr
         Err(error) => return Err(PreciseError::Work(error.kind())),
     }
     let invocation = Invocation {
+        root,
         written: &written,
         work,
         around,
