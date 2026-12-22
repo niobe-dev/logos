@@ -35,10 +35,15 @@
 //! enum entries by their names.
 //!
 //! Its uses are not read from the text, so its links come from the compiler
-//! tier alone: scip-java, run as [`crate::Java`] runs it, a Kotlin file
-//! named among the sources beside the Java ones, so the two are read in one
-//! run. Its Kotlin analysis is handed no classpath, so a name it cannot
-//! resolve it names nowhere and a use of it joins nothing.
+//! tier alone: scip-java, run as [`crate::Java`] runs it but in a run of its
+//! own, its configuration naming the Kotlin files indexed and, as the
+//! classpath, the classes `javac` built first of the Java files indexed
+//! ([`Before`]), so a Kotlin use of the repository's Java joins. `javac`
+//! runs with no annotation processor, no implicit compilation and nothing
+//! else on its classpath or source path, again without each file a round
+//! refused, four rounds at most; what it cannot build, and every name the
+//! Kotlin analysis cannot resolve without the project's dependencies, joins
+//! nothing. A `.kts` script is not read.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ffi::OsString;
