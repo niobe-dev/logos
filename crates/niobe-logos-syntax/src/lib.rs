@@ -47,7 +47,7 @@ pub use cpp::{CPP_PARSER, Cpp};
 pub use csharp::{CSHARP_PARSER, CSharp};
 pub use go::{GO_PARSER, Go};
 pub use java::{JAVA_PARSER, Java};
-pub use language::{Indexer, Invocation, Language, Languages, LanguagesError, Reading};
+pub use language::{Directory, Indexer, Invocation, Language, Languages, LanguagesError, Reading};
 pub use layout::{Place, place};
 pub use python::{PYTHON_PARSER, Python, module_name};
 pub use reference::{Candidate, Path, Reference, Root, Rule};

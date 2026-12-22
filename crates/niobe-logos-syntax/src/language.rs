@@ -33,7 +33,9 @@ pub enum Reading {
 pub struct Indexer {
     /// The program, found on the absolute entries of `PATH`.
     pub program: &'static str,
-    /// Its arguments, run in the repository's root.
+    /// The directory it is run in.
+    pub directory: Directory,
+    /// Its arguments.
     pub arguments: fn(&Invocation<'_>) -> Vec<OsString>,
     /// The variables it is run with.
     pub environment: fn(&Invocation<'_>) -> Vec<(&'static str, OsString)>,
@@ -43,10 +45,23 @@ pub struct Indexer {
     pub files: fn(&Invocation<'_>) -> Vec<(&'static str, String)>,
 }
 
+/// The directory an indexer is run in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Directory {
+    /// The repository's root, for an indexer that finds its sources and
+    /// settings there.
+    Root,
+    /// Its work directory, for one that reads what is where it runs and
+    /// is told where the repository is: so that a file of the
+    /// repository's own, such as a `global.json` naming an SDK, is never
+    /// read for where it is run.
+    Work,
+}
+
 /// Where an indexer is run and what it is to write.
 #[derive(Debug, Clone, Copy)]
 pub struct Invocation<'a> {
-    /// The repository's root, where it is run.
+    /// The repository's root.
     pub root: &'a Path,
     /// The file it is to write its index to.
     pub written: &'a Path,

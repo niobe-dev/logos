@@ -24,7 +24,7 @@ use niobe_logos_core::{CommitId, RepoPath, Sha256, Symbol};
 use niobe_logos_index::{Precise, PreciseFile, Snapshot};
 use niobe_logos_repo::{Limits, Program, RunError};
 use niobe_logos_scip::{LARGEST, Role, Scip, ScipError};
-use niobe_logos_syntax::{Indexer, Invocation, Surroundings};
+use niobe_logos_syntax::{Directory, Indexer, Invocation, Surroundings};
 
 /// How long the indexer is waited for. It took 60 s on a workspace of 1,600
 /// Rust files and 90 s on one of 230 with heavier dependencies.
@@ -56,7 +56,8 @@ pub fn work_directory(cache: &Path, root: &Path) -> PathBuf {
 /// the files indexed of the languages it serves, in path order.
 #[derive(Debug, Clone, Copy)]
 pub struct Run<'a> {
-    /// The repository's root, where the indexer is run.
+    /// The repository's root, where the indexer is run unless it says it
+    /// runs in its work directory.
     pub root: &'a Path,
     /// The directory of its own it works in, under the cache.
     pub work: &'a Path,
@@ -104,9 +105,13 @@ pub fn run(indexer: &Indexer, program: &Program, at: Run<'_>) -> Result<Scip, Pr
         .iter()
         .map(|(name, value)| (*name, value.as_os_str()))
         .collect();
+    let directory = match indexer.directory {
+        Directory::Root => root,
+        Directory::Work => work,
+    };
     let ran = program
         .run(
-            root,
+            directory,
             &arguments,
             &environment,
             Limits {

@@ -86,6 +86,15 @@ const CPP_SOURCES: [&str; 7] = [
     "src/total.cpp",
 ];
 
+const CSHARP_SOURCES: [&str; 6] = [
+    "src/App/Program.cs",
+    "src/Geo/IShape.cs",
+    "src/Geo/Square.Scale.cs",
+    "src/Geo/Square.cs",
+    "src/Geo/Total.cs",
+    "src/Report.cs",
+];
+
 fn fixture() -> PathBuf {
     fixture_of("calls")
 }
@@ -974,4 +983,159 @@ fn c_and_cpp_are_compiled_by_scip_clang_from_a_database_logos_writes_of_the_file
     );
     assert!(links.contains("src -> include  12 uses\n"), "{links}");
     assert!(links.contains("src -> c  2 uses\n"), "{links}");
+}
+
+/// A repository holding the `cscalls` fixture's files, committed.
+fn cscalls() -> Scratch {
+    let scratch = Scratch::new();
+    for path in CSHARP_SOURCES {
+        scratch.write(
+            path,
+            &fs::read(fixture_of("cscalls").join(path)).expect("the fixture is there"),
+        );
+    }
+    scratch.git(&["init", "-q"]);
+    scratch.commit_all();
+    scratch
+}
+
+/// A stand-in `scip-dotnet` in the stand-ins' directory, which appends where
+/// it ran, its arguments and the variables that turn MSBuild's
+/// `Directory.*` files off to `mark`, and the project it was handed, `$2`,
+/// to `project`, and copies the `cscalls` fixture's index to the file it
+/// was asked to write, `$4`.
+fn csharp_stand_in(scratch: &Scratch) -> PathBuf {
+    let bin = scratch.cache("bin");
+    fs::create_dir_all(&bin).expect("a directory is made");
+    write_executable(
+        &bin.join("scip-dotnet"),
+        &format!(
+            "#!/bin/sh\necho \"$PWD|$*|$ImportDirectoryBuildProps $ImportDirectoryBuildTargets \
+             $ImportDirectoryPackagesProps $DOTNET_CLI_TELEMETRY_OPTOUT\" >> '{}'\n\
+             cat \"$2\" >> '{}'\ncp '{}' \"$4\"\n",
+            scratch.cache("mark").display(),
+            scratch.cache("project").display(),
+            fixture_of("cscalls").join("index.scip").display()
+        ),
+    );
+    bin
+}
+
+#[test]
+fn csharp_is_compiled_by_scip_dotnet_in_its_work_directory_from_a_project_logos_writes() {
+    let scratch = cscalls();
+    // The repository's own build, which scip-dotnet would restore and
+    // evaluate run where it is: an SDK pinned that may not be installed, a
+    // solution and the properties MSBuild imports into every project.
+    scratch.write("global.json", br#"{"sdk":{"version":"1.0.0"}}"#);
+    scratch.write("Repo.sln", b"Microsoft Visual Studio Solution File\n");
+    scratch.write("Directory.Build.props", b"<Project />\n");
+    scratch.write(".gitignore", b"obj/\n");
+    scratch.commit_all();
+    scratch.write("obj/Generated.cs", b"class Generated {}\n");
+    let bin = csharp_stand_in(&scratch);
+
+    let output = logos(&scratch, &bin, &["index", "--precise"]);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let said = text(&output.stdout);
+    assert!(
+        said.contains("compiled by scip-dotnet 0.1.0-SNAPSHOT"),
+        "{said}"
+    );
+    assert!(said.contains("6 of 6 C# files kept"), "{said}");
+
+    let marks = marks(&scratch);
+    let [mark] = marks.as_slice() else {
+        panic!("one run: {marks:?}");
+    };
+    let fields: Vec<&str> = mark.split('|').collect();
+    let arguments: Vec<&str> = fields.get(1).expect("its arguments").split(' ').collect();
+    let cache = fs::canonicalize(scratch.cache("cache")).expect("the cache is there");
+    let under_cache = |at: usize| {
+        arguments
+            .get(at)
+            .is_some_and(|file| Path::new(file).starts_with(&cache))
+    };
+    assert_eq!(arguments.first().copied(), Some("index"), "{mark}");
+    assert!(
+        under_cache(1)
+            && arguments
+                .get(1)
+                .is_some_and(|file| file.ends_with("/logos.csproj")),
+        "{mark}"
+    );
+    let work = arguments
+        .get(1)
+        .and_then(|project| Path::new(project).parent())
+        .expect("the project is in a directory");
+    assert_eq!(
+        fields.first().map(Path::new),
+        Some(work),
+        "run in its work directory, never the repository's root"
+    );
+    assert_eq!(arguments.get(2).copied(), Some("--output"), "{mark}");
+    assert!(under_cache(3), "{mark}");
+    assert_eq!(
+        arguments.get(4..6),
+        Some(
+            &[
+                "--working-directory",
+                scratch.repo().to_str().expect("UTF-8")
+            ][..]
+        ),
+        "{mark}"
+    );
+    assert_eq!(
+        arguments.get(6..),
+        Some(&["--skip-dotnet-restore"][..]),
+        "{mark}"
+    );
+    assert_eq!(
+        fields.get(2).copied(),
+        Some("false false false 1"),
+        "{mark}"
+    );
+
+    let project = fs::read_to_string(scratch.cache("project")).expect("the stand-in read it");
+    let compiled: Vec<&str> = project
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("<Compile Include=\""))
+        .filter_map(|line| line.strip_suffix("\" />"))
+        .collect();
+    let root = scratch.repo();
+    let expected: Vec<String> = CSHARP_SOURCES
+        .iter()
+        .map(|source| root.join(source).display().to_string())
+        .collect();
+    assert_eq!(compiled, expected, "{project}");
+    assert!(project.contains("<EnableDefaultItems>false</EnableDefaultItems>"));
+    assert!(!project.contains("PackageReference"), "{project}");
+
+    let mut written: Vec<PathBuf> = common::files_under(&scratch.repo());
+    written.sort();
+    let mut expected: Vec<PathBuf> = CSHARP_SOURCES
+        .iter()
+        .chain(&[
+            "global.json",
+            "Repo.sln",
+            "Directory.Build.props",
+            ".gitignore",
+            "obj/Generated.cs",
+        ])
+        .map(|source| scratch.repo().join(source))
+        .collect();
+    expected.sort();
+    assert_eq!(
+        written, expected,
+        "scip-dotnet wrote nothing in the repository"
+    );
+
+    let links = text(&logos(&scratch, &bin, &["links", "src"]).stdout);
+    assert!(
+        links.contains("compiler  scip-dotnet 0.1.0-SNAPSHOT, 6 files at"),
+        "{links}"
+    );
+    assert!(links.contains("App -> Geo  5 uses\n"), "{links}");
+    assert!(links.contains("App -> Report.cs  3 uses\n"), "{links}");
+    assert!(links.contains("Report.cs -> Geo  3 uses\n"), "{links}");
 }

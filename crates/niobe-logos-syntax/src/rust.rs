@@ -30,7 +30,7 @@ use niobe_logos_core::{NodeKind, NonEmpty, RepoPath, Sha256, Symbol};
 use tree_sitter::{Node, Parser};
 
 use crate::grammar::{Grammar, RUST, Shape};
-use crate::language::{Indexer, Language, Reading};
+use crate::language::{Directory, Indexer, Language, Reading};
 use crate::tokens::{feed, last_row, written};
 use crate::{
     FileItems, Item, LARGEST, PARSER, Place, ReadFile, Resolution, Span, Surroundings, SyntaxError,
@@ -94,6 +94,7 @@ impl Language for Rust {
     fn indexer(&self) -> Option<Indexer> {
         Some(Indexer {
             program: "rust-analyzer",
+            directory: Directory::Root,
             arguments: |invocation| {
                 vec![
                     OsString::from("scip"),

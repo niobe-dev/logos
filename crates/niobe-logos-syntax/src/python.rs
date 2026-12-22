@@ -44,7 +44,7 @@ use niobe_logos_core::{NodeKind, NonEmpty, RepoPath, Sha256, Symbol};
 use tree_sitter::{Node, Parser};
 
 use crate::grammar::{Grammar, PYTHON, Shape};
-use crate::language::{Indexer, Language, Reading};
+use crate::language::{Directory, Indexer, Language, Reading};
 use crate::tokens::{comments_above, feed, last_row};
 use crate::{
     FileItems, Item, LARGEST, Place, ReadFile, Resolution, Span, Surroundings, SyntaxError,
@@ -110,6 +110,7 @@ impl Language for Python {
     fn indexer(&self) -> Option<Indexer> {
         Some(Indexer {
             program: "scip-python",
+            directory: Directory::Root,
             arguments: |invocation| {
                 vec![
                     OsString::from("index"),

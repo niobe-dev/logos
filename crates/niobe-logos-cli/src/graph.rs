@@ -331,7 +331,8 @@ pub fn build(
 
 /// The folders, files and parts of `files`, and the symbols of the parts
 /// kept. A part named as one an earlier file named already is left out,
-/// since a tree holds a node once.
+/// since a tree holds a node once, and a part it holds is held by its own
+/// file instead, as a member of a C# type's second `partial` part is.
 fn nodes(
     files: &[File<'_>],
     counts: &mut Counts,
@@ -366,13 +367,16 @@ fn nodes(
             .iter()
             .map(|item| (item.symbol(), item.kind()))
             .collect();
+        let mut kept: HashSet<&Symbol> = HashSet::new();
         for item in file.items.items() {
             if !parts.insert(item.symbol().clone()) {
                 counts.duplicates = counts.duplicates.saturating_add(1);
                 continue;
             }
+            kept.insert(item.symbol());
             let held = item
                 .parent()
+                .filter(|parent| kept.contains(parent))
                 .and_then(|parent| kinds.get(parent).map(|kind| (parent, *kind)))
                 .filter(|(_, kind)| kind.holds(item.kind()));
             let parent = match held {
@@ -571,22 +575,43 @@ impl Aliases {
     /// The node `symbol` is defined as, and whether it is the part itself,
     /// for a use written in the file at `path`: the one node it is
     /// everywhere, or else the one in that file, as a function `static` in
-    /// two files is; none where neither says.
+    /// two files is, or else the one part it is wherever it is one, as a
+    /// type written in parts across files is, the tree keeping the first;
+    /// none where none of them says.
     fn reached(&self, symbol: &Symbol, path: &RepoPath) -> Option<(NodeId, bool)> {
         let found = self.0.get(symbol)?;
         let first = found.first()?;
         let same = |one: &Alias| one.node == first.node && one.itself == first.itself;
-        let one = match found.iter().all(same) {
-            true => first,
-            false => {
-                let mut here = found.iter().filter(|one| one.path == *path);
-                match (here.next(), here.next()) {
-                    (Some(one), None) => one,
-                    (Some(_), Some(_)) | (None, _) => return None,
-                }
+        if found.iter().all(same) {
+            return Some((first.node.clone(), first.itself));
+        }
+        let mut here = found.iter().filter(|one| one.path == *path);
+        if let (Some(one), None) = (here.next(), here.next()) {
+            return Some((one.node.clone(), one.itself));
+        }
+        let mut parts = found.iter().filter(|one| one.itself);
+        let part = parts.next()?;
+        parts
+            .all(|one| one.node == part.node)
+            .then(|| (part.node.clone(), true))
+    }
+
+    /// The node the nearest owner of `symbol` the compiler defines is
+    /// defined as, for a use written in the file at `path`: for a member
+    /// the compiler names and never defines, as a record's positional
+    /// property or a default constructor is, the type that has it
+    /// unwritten. Never the member itself.
+    fn owner(&self, symbol: &Symbol, path: &RepoPath) -> Option<NodeId> {
+        let mut descriptors: Vec<Descriptor> = symbol.descriptors().iter().cloned().collect();
+        descriptors.pop();
+        while let Some(owner) = NonEmpty::from_vec(descriptors.clone()) {
+            let owner = Symbol::new(symbol.manager(), symbol.package(), owner).ok()?;
+            if let Some((node, _)) = self.reached(&owner, path) {
+                return Some(node);
             }
-        };
-        Some((one.node.clone(), one.itself))
+            descriptors.pop();
+        }
+        None
     }
 }
 
@@ -700,7 +725,15 @@ fn declaration(
         (false, None) => {
             let to = joining.parts.reached(&symbol);
             let itself = matches!(&to, Some(NodeId::Symbol(to)) if **to == symbol);
-            (to, itself)
+            // A member defined in a file changed since the compiler read it
+            // is where nothing says, and joins nothing; only one it never
+            // defined is its owner's.
+            let unwritten = !joining.defined.contains(written);
+            match to {
+                Some(to) => (Some(to), itself),
+                None if unwritten => (joining.aliases.owner(written, file.path), false),
+                None => (None, false),
+            }
         }
     };
     Declared {

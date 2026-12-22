@@ -68,7 +68,10 @@ commands:
              project's on its classpath, running no Maven or Gradle build;
              scip-clang, for C and C++, compiles it with the clang on PATH
              from a compile database written from the files' paths, never
-             the repository's own. Each runs only when asked for here
+             the repository's own; scip-dotnet, for C#, compiles it with the
+             .NET SDK from a project written from the files' paths, with no
+             package restored and none of the repository's projects or
+             build files read. Each runs only when asked for here
   status     say what the index covers: the commit, the files read, the files
              lying over the commit and the files not read
   links [<path>]
@@ -120,11 +123,11 @@ else XDG_DATA_HOME, else ~/Library/Application Support on macOS and
 C++ and C# files are read; `index --precise` runs rust-analyzer for Rust, which builds the code,
 scip-python for Python, scip-typescript for TypeScript and JavaScript and
 scip-go for Go, which read it and run none of it, scip-java for Java, which
-compiles it with javac alone, and scip-clang for C and C++, which compiles it
-with clang. A link from a Rust or Python file changed since its compiler last
-ran, or never compiled, is read from the text alone, and says best effort; a
-TypeScript, JavaScript, Go, Java, C or C++ file's links come from its compiler
-alone, and a C# file's parts are read but not yet its links.
+compiles it with javac alone, scip-clang for C and C++, which compiles it with
+clang, and scip-dotnet for C#, which compiles it with the .NET SDK. A link from
+a Rust or Python file changed since its compiler last ran, or never compiled, is
+read from the text alone, and says best effort; a TypeScript, JavaScript, Go,
+Java, C, C++ or C# file's links come from its compiler alone.
 ";
 
 /// What a run was asked for, read off its arguments.

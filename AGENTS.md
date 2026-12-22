@@ -72,7 +72,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   file is called: SCIP's symbol grammar with the scheme left out, so two indexers of a language
   name a symbol alike, and the version written `.`, so a release orphans no record —
   `cargo example . header/read().` — read from that form or from an indexer's whole symbol, a
-  `local` symbol refused, and printed back to the same form, or built from its parts
+  `local` symbol refused, and from an indexer's a namespace of no name, ``` ``/ ```, left out,
+  which scip-dotnet writes for C#'s global namespace and SCIP's grammar does not allow, and printed back to the same form, or built from its parts
   (`Symbol::new`, `Symbol::child`, `Name::new`) only where it prints and reads back as itself. `node.rs` is a part of the code and
   the tree the parts make: a folder or a file by its path, and inside a file a namespace, a type
   or a function by its symbol, each held only by a kind that may hold it — a folder holds folders
@@ -146,8 +147,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   are named in (`Manifest`), places a file in a package and module among its `Surroundings` —
   `surroundings.rs`: the root package's name and the manifests the repository lists with the
   package each names, a file's nearest above it found by its folders — reads it whole or as its parts alone (`Reading`), and may name the compiler-grade
-  indexer `index --precise` runs (`Indexer`), handed the root, where to write and the surroundings
-  (`Invocation`), may say which of that indexer's symbols names a declaration adding to one made
+  indexer `index --precise` runs (`Indexer`), in the root or in its work directory
+  (`Directory`), handed the root, where to write and the surroundings (`Invocation`), may say which of that indexer's symbols names a declaration adding to one made
   elsewhere (`adds_to_another`), which it guessed at for a name it could not resolve
   (`guessed`), that its symbols join the parts where it defines them rather than by name
   (`joins_by_place`, with the part's name `defined_as` gives), which name a file of the repository
@@ -312,8 +313,23 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   and a statement at the top of a file no part. A `partial` type is a part of each file it is
   written in, the tree keeping the first, and one written twice in a file a duplicate there. Its surface is what another file of the assembly can
   use, a `private` or `file` declaration and a class member with no modifier left out, and its
-  `global using`s; its `///` comments are comments. Its uses are not read from the text, and no
-  indexer runs for it yet. `unread.rs` names the kind of code a file no
+  `global using`s; its `///` comments are comments. Its uses are not read from the text. A symbol
+  scip-dotnet writes joins the part where it defines it (`joins_by_place`): a type, method or
+  property the part of its name there, a generic the narrowest part holding it, which is the
+  generic, since scip-dotnet names it without its type parameters, a parameter or field what
+  holds it; a member it names and never defines, a record's positional property or a default
+  constructor, joins what its owner joins, and a name in `.` no file defines, nor its owner, is
+  a guess (`guessed`). `csharp/compile.rs` is its indexer, scip-dotnet, handed a `logos.csproj`
+  Logos writes in the work directory and run there (`Directory::Work`), never on the
+  repository's own projects, which scip-dotnet would restore, fetching their packages and running
+  their build's tasks, nor in the root, where a `global.json` pinning an SDK not installed stops
+  it: every C# file compiled by its whole path, escaped for MSBuild and XML, one MSBuild cannot be
+  handed — a control character, a backslash, a root that is not UTF-8 — left out, against the
+  newest .NET the SDK targets with every language feature and the implicit `using`s, with
+  `--skip-dotnet-restore`, and with the `Directory.Build.props`, `.targets` and
+  `Directory.Packages.props` MSBuild would import from above the work directory turned off by the
+  environment, which MSBuild reads as properties before importing any. A type a package defines
+  or a file a source generator writes is not there. `unread.rs` names the kind of code a file no
   language reads holds by its extension, case ignored — Kotlin, Swift, Vue, SQL and some forty
   more — so the index can say what it left out: a file with no extension, a dotfile and one of a
   kind the table does not name are counted as nothing. `grammar.rs` is the node
@@ -529,7 +545,11 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   scip-clang 0.4.3 wrote of the `cppcalls` fixture — C and C++ headers and sources, a virtual
   call through a base, a `static` function of one name in a C file and a C++ file, prototypes, a
   macro, `#include`s, an unscoped enum, a global and `std::vector` — the same way, its README
-  saying how each reference joins and which call scip-clang leaves out. The `tsmerge` fixture is a name declared twice, overloads and a
+  saying how each reference joins and which call scip-clang leaves out; and the index
+  scip-dotnet 0.2.16 wrote of the `cscalls` fixture — a call through an interface, a `partial`
+  class in two files with its overloads in the second, namespaces two deep and none, a generic,
+  an extension method, an indexer and a record's positional property — the same way, its README
+  saying how each reference joins and what scip-dotnet names nowhere. The `tsmerge` fixture is a name declared twice, overloads and a
   `declare module` and `declare global` adding to another's, which scip-typescript names once for
   each declaration wherever the name is written.
 - **`crates/niobe-logos-records/`** — records, in the format `docs/records.md` lays out, as bytes:
@@ -578,9 +598,10 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   claimed a file indexed, in the set's order, run once for all the languages sharing it
   (`indexers`) — `rust-analyzer scip` for Rust, `scip-python index` for Python, `scip-typescript
   index` for TypeScript and JavaScript, `scip-go index` for Go, `scip-java index` for Java,
-  `scip-clang` for C and C++ — each found on the
+  `scip-clang` for C and C++, `scip-dotnet index` for C# — each found on the
   absolute entries of `PATH`, handed the surroundings the files were placed among and a work
-  directory under the cache that holds any file it names (`Invocation`), run in the repository with its build there
+  directory under the cache that holds any file it names (`Invocation`), run in the repository,
+  or in that directory where it says so (`Indexer::directory`), with its build there
   (`CARGO_TARGET_DIR`), nothing on its standard input, a mebibyte of its output read and fifteen
   minutes waited — and only when the operator types it, since rust-analyzer builds the code and
   runs its build scripts and macros: nothing a repository holds asks for it, and nothing on the
@@ -595,7 +616,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   graph from the index (`graph::load`) and prints the links between the parts under a path: their
   uses, how many the compiler resolved, best effort where not all, and the part a link passes
   through, with each part its uses came through and how many where there are several. `graph.rs` is the code graph: a tree of the folders and files git lists and the parts
-  each file's syntax names, a part named twice kept once and counted, and the uses between them —
+  each file's syntax names, a part named twice kept once and counted, what it holds held by its
+  own file's part where that file kept it and by the file otherwise, and the uses between them —
   the compiler's, exact, for each file whose content is what its SCIP document was read from, and
   the syntax tier's, best effort, for every other — each compiler use's kind and way read from the
   path the file writes on its line, an import where the syntax tier read an import on the line,
@@ -607,7 +629,9 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   repository no use of what adds to it, and a name the language says the compiler guessed at
   (`Language::guessed`, handed every symbol a document defines) a use of nothing; for a language
   that `joins_by_place`, a compiler's symbol reaches the node where a file whose content is what
-  the compiler read defines it, the one in the use's own file where two files define it, a file
+  the compiler read defines it, the one in the use's own file where two files define it, or else
+  the one part it is wherever it is one, as a `partial` type is, the part of its owner where the
+  compiler never defines it and no part is of its name, a file
   the compiler names (`Language::file_named`) is a use of that file, and a name declared outside
   every function's body is no use; a use is from the narrowest part holding it that the tree
   holds in its file, a part left out as a duplicate, as each C program's `main` but the first,
@@ -729,7 +753,11 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   Kotlin file or file git ignores, writing nothing in the repository, its links the README's; and
   against a stand-in `scip-clang` writing the `cppcalls` index: C and C++ compiled at the root
   from the database Logos writes, never the repository's own, every source and no header an
-  entry, writing nothing in the repository, its links the README's. `tests/go_graph.rs` builds the graph for the `gocalls` fixture and holds its
+  entry, writing nothing in the repository, its links the README's; and against a stand-in
+  `scip-dotnet` writing the `cscalls` index: C# compiled in the work directory from the project
+  Logos writes, every C# file git lists by its whole path, with restore skipped and MSBuild's
+  `Directory.*` files off, whatever `global.json`, solution or props the repository holds, writing
+  nothing in the repository, its links the README's. `tests/go_graph.rs` builds the graph for the `gocalls` fixture and holds its
   callers and links to that README, each field's reference a use of its struct, and a file edited
   since the compiler read it left with no use, since no use of Go is read from the text;
   `tests/java_graph.rs` does the same for the `javacalls` fixture, a constructor called by `new`
@@ -740,6 +768,11 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   fixture: each use's ends and kind, its callers and links the README's, a `static` function called
   in its own file, a file edited since the compiler read it left with no use and the call into it
   unjoined, and a use in a `main` left out as a duplicate from its own file.
+  `tests/cs_graph.rs` does the same for the `cscalls` fixture: each use's ends and kind, its
+  callers and links the README's, a `partial` class's uses joining the part kept and its second
+  file's members held by that file, a record's positional property joining the record, a file
+  edited since the compiler read it left with no use and the uses of what it defines unjoined, and
+  a method of a `partial` class's part edited since unjoined rather than joined to its other part.
   `tests/script_graph.rs` builds the graph for the `tscalls` fixture and holds its callers and
   links to that README, a file edited since the compiler read it left with no use, since no use of
   TypeScript or JavaScript is read from the text, and for the `tsmerge` fixture, one use for each

@@ -118,13 +118,20 @@ impl Symbol {
 
     /// Reads a symbol as an indexer writes it,
     /// `<scheme> <manager> <package> <version> <descriptors>`, leaving the
-    /// scheme and the version out.
+    /// scheme and the version out, and a namespace of no name, ``` ``/ ```,
+    /// which scip-dotnet writes for C#'s global namespace though SCIP's
+    /// grammar names none so: a part in no namespace is named here under
+    /// none.
     pub fn from_scip(written: &str) -> Result<Self, SymbolError> {
         let fields = fields(written, 5)?;
         let [_scheme, manager, package, _version, descriptors] = fields[..] else {
             return Err(SymbolError::Fields);
         };
-        Self::from_parts(manager, package, descriptors)
+        Ok(Self {
+            manager: manager.to_owned(),
+            package: package.to_owned(),
+            descriptors: Reader::from_indexer(descriptors).all()?,
+        })
     }
 
     /// The symbol of `descriptors` in `package`, where it prints in this
@@ -243,6 +250,9 @@ impl fmt::Display for Name {
     }
 }
 
+/// A namespace of no name as scip-dotnet writes it.
+const UNNAMED_NAMESPACE: &str = "``/";
+
 /// Whether a simple SCIP name may hold `character`.
 fn simple(character: char) -> bool {
     character.is_ascii_alphanumeric() || matches!(character, '_' | '+' | '-' | '$')
@@ -278,16 +288,37 @@ fn fields(written: &str, count: usize) -> Result<Vec<&str>, SymbolError> {
 struct Reader<'a> {
     text: &'a str,
     at: usize,
+    /// Whether a namespace of no name is passed over, as an indexer's is.
+    unnamed_left_out: bool,
 }
 
 impl<'a> Reader<'a> {
     const fn new(text: &'a str) -> Self {
-        Self { text, at: 0 }
+        Self {
+            text,
+            at: 0,
+            unnamed_left_out: false,
+        }
+    }
+
+    const fn from_indexer(text: &'a str) -> Self {
+        Self {
+            text,
+            at: 0,
+            unnamed_left_out: true,
+        }
     }
 
     fn all(mut self) -> Result<NonEmpty<Descriptor>, SymbolError> {
         let mut read = Vec::new();
         while self.at < self.text.len() {
+            // An escaped name holds a character between its backticks, and
+            // one that is a backtick is written as two, so two backticks and
+            // a slash are a namespace of no name and nothing else.
+            if self.unnamed_left_out && self.text[self.at..].starts_with(UNNAMED_NAMESPACE) {
+                self.at += UNNAMED_NAMESPACE.len();
+                continue;
+            }
             if read.len() == DEEPEST {
                 return Err(SymbolError::TooDeep);
             }
@@ -620,6 +651,39 @@ mod tests {
         let other = Symbol::from_scip("syntax cargo example 0.5.0 header/read().")
             .expect("another reader's symbol");
         assert_eq!(other, from_indexer);
+    }
+
+    #[test]
+    fn a_namespace_of_no_name_from_an_indexer_is_left_out_and_refused_anywhere_else() {
+        let global = Symbol::from_scip("scip-dotnet nuget . . ``/Helper#Run().")
+            .expect("scip-dotnet's global namespace");
+        assert_eq!(global, parsed("nuget . . Helper#Run()."));
+        assert_eq!(
+            Symbol::from_scip("scip-dotnet nuget . . a/``/B#").expect("one in the middle"),
+            parsed("nuget . . a/B#")
+        );
+        assert_eq!(
+            Symbol::from_scip("scip-dotnet nuget . . ``/"),
+            Err(SymbolError::Empty),
+            "nothing is left of it"
+        );
+        assert_eq!(
+            Symbol::from_scip("scip-dotnet nuget . . ```a`/B#").expect("a backtick opening a name"),
+            Symbol::new(
+                "nuget",
+                ".",
+                NonEmpty::from_vec(vec![
+                    Descriptor::Namespace(name("`a")),
+                    Descriptor::Type(name("B")),
+                ])
+                .expect("two descriptors")
+            )
+            .expect("a symbol")
+        );
+        assert_eq!(
+            Symbol::parse("nuget . . ``/Helper#"),
+            Err(SymbolError::Descriptor { at: 0 })
+        );
     }
 
     #[test]

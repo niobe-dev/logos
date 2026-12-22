@@ -1,0 +1,249 @@
+
+G
+scip-dotnet0.1.0-SNAPSHOT$file:///tmp/logos-scratch/cs/cscalls Æ
+src/App/Program.cs!
+	scip-dotnet nuget . . Geo/$
+
+scip-dotnet nuget . . Shapes/!
+
+scip-dotnet nuget . . App/+
+"scip-dotnet nuget . . App/Program#2
+	)scip-dotnet nuget . . App/Program#Main().
+local 0+
+$scip-dotnet nuget . . Shapes/Square#5
+#(.scip-dotnet nuget . . Shapes/Square#Scale(+1).
+local 1'
+ scip-dotnet nuget . . ``/Report#
+local 1-
+&scip-dotnet nuget . . ``/Report#Add().
+local 0
+local 2+
+ $scip-dotnet nuget . . Shapes/Square#
+"(local 0*
+#scip-dotnet nuget . . Shapes/Total#/
+(scip-dotnet nuget . . Shapes/Total#Of().
+!local 2+
+"'$scip-dotnet nuget . . App/Box#Value.
+,2local 1/
+38(scip-dotnet nuget . . ``/Report#First().F
+;A?scip-dotnet nuget System.Runtime 10.0.0.0 System/String#Length.'
+scip-dotnet nuget . . App/Box#
+local 38
+/scip-dotnet nuget . . App/Box#`.ctor`().(value)
+local 3-
+$scip-dotnet nuget . . App/Box#Value.
+local 36
+#/scip-dotnet nuget . . App/Box#`.ctor`().(value)=
+"scip-dotnet nuget . . App/Program#```cs
+class Program
+```W
+)scip-dotnet nuget . . App/Program#Main().*```cs
+public static int Program.Main()
+```#
+local 0```cs
+Square? square
+```#
+local 1```cs
+Report? report
+```%
+local 2```cs
+Box<Square>? box
+```8
+scip-dotnet nuget . . App/Box#```cs
+class Box<T>
+```
+local 3```cs
+T
+```D
+/scip-dotnet nuget . . App/Box#`.ctor`().(value)```cs
+T value
+```P
+$scip-dotnet nuget . . App/Box#Value.(```cs
+public T Box<T>.Value { get; }
+```"C#à
+src/Geo/IShape.cs!
+
+scip-dotnet nuget . . Geo/$
+scip-dotnet nuget . . Shapes/-
+$scip-dotnet nuget . . Shapes/IShape#4
++scip-dotnet nuget . . Shapes/IShape#Area().2
+	)scip-dotnet nuget . . Shapes/IShape#Name.B
+$scip-dotnet nuget . . Shapes/IShape#```cs
+interface IShape
+```M
++scip-dotnet nuget . . Shapes/IShape#Area().```cs
+double IShape.Area()
+```R
+)scip-dotnet nuget . . Shapes/IShape#Name.%```cs
+string IShape.Name { get; }
+```"C#³
+src/Geo/Square.cs!
+
+scip-dotnet nuget . . Geo/$
+scip-dotnet nuget . . Shapes/-
+$scip-dotnet nuget . . Shapes/Square#=
+#'4scip-dotnet nuget . . Shapes/Square#`.ctor`().(side)+
++1$scip-dotnet nuget . . Shapes/IShape#2
+)scip-dotnet nuget . . Shapes/Square#Side.;
+"&4scip-dotnet nuget . . Shapes/Square#`.ctor`().(side)4
+	+scip-dotnet nuget . . Shapes/Square#Area().0
+	 )scip-dotnet nuget . . Shapes/Square#Side.0
+	#')scip-dotnet nuget . . Shapes/Square#Side.2
+)scip-dotnet nuget . . Shapes/Square#Name.h
+$scip-dotnet nuget . . Shapes/Square#```cs
+class Square
+```"(
+$scip-dotnet nuget . . Shapes/IShape#M
+4scip-dotnet nuget . . Shapes/Square#`.ctor`().(side)```cs
+double side
+```Y
+)scip-dotnet nuget . . Shapes/Square#Side.,```cs
+public double Square.Side { get; }
+```‡
++scip-dotnet nuget . . Shapes/Square#Area().%```cs
+public double Square.Area()
+```"1
++scip-dotnet nuget . . Shapes/IShape#Area().Y
+)scip-dotnet nuget . . Shapes/Square#Name.,```cs
+public string Square.Name { get; }
+```"C#›	
+src/Geo/Square.Scale.cs!
+
+scip-dotnet nuget . . Geo/$
+scip-dotnet nuget . . Shapes/-
+$scip-dotnet nuget . . Shapes/Square#5
+,scip-dotnet nuget . . Shapes/Square#Scale().+
+$scip-dotnet nuget . . Shapes/Square#9
+!0scip-dotnet nuget . . Shapes/Square#Scale().(by)+
+*0$scip-dotnet nuget . . Shapes/Square#0
+15)scip-dotnet nuget . . Shapes/Square#Side.7
+8:0scip-dotnet nuget . . Shapes/Square#Scale().(by)7
+	.scip-dotnet nuget . . Shapes/Square#Scale(+1).+
+	$scip-dotnet nuget . . Shapes/Square#;
+	2scip-dotnet nuget . . Shapes/Square#Scale(+1).(by)3
+	#(,scip-dotnet nuget . . Shapes/Square#Scale().9
+	132scip-dotnet nuget . . Shapes/Square#Scale(+1).(by)h
+$scip-dotnet nuget . . Shapes/Square#```cs
+class Square
+```"(
+$scip-dotnet nuget . . Shapes/IShape#_
+,scip-dotnet nuget . . Shapes/Square#Scale()./```cs
+public Square Square.Scale(double by)
+```G
+0scip-dotnet nuget . . Shapes/Square#Scale().(by)```cs
+double by
+```^
+.scip-dotnet nuget . . Shapes/Square#Scale(+1).,```cs
+public Square Square.Scale(int by)
+```F
+2scip-dotnet nuget . . Shapes/Square#Scale(+1).(by)```cs
+int by
+```"C#à
+
+src/Geo/Total.cs$
+scip-dotnet nuget . . System/)
+"scip-dotnet nuget . . Collections/%
+ scip-dotnet nuget . . Generic/!
+
+scip-dotnet nuget . . Geo/$
+scip-dotnet nuget . . Shapes/,
+#scip-dotnet nuget . . Shapes/Total#1
+	(scip-dotnet nuget . . Shapes/Total#Of().6
+	47-scip-dotnet nuget . . Shapes/Total#Of().(all)+
+	,2$scip-dotnet nuget . . Shapes/IShape#
+local 0
+local 14
+"%-scip-dotnet nuget . . Shapes/Total#Of().(all)
+local 0
+local 12
+!+scip-dotnet nuget . . Shapes/IShape#Area().
+local 06
+$-scip-dotnet nuget . . Shapes/Total#Doubled().=
+164scip-dotnet nuget . . Shapes/Total#Doubled().(shape)+
+*0$scip-dotnet nuget . . Shapes/IShape#;
+;@4scip-dotnet nuget . . Shapes/Total#Doubled().(shape)2
+AE+scip-dotnet nuget . . Shapes/IShape#Area().<
+#scip-dotnet nuget . . Shapes/Total#```cs
+class Total
+```l
+(scip-dotnet nuget . . Shapes/Total#Of().@```cs
+public static double Total.Of(IEnumerable<IShape> all)
+```R
+-scip-dotnet nuget . . Shapes/Total#Of().(all)!```cs
+IEnumerable<IShape> all
+```
+local 0```cs
+double sum
+```"
+local 1```cs
+IShape? shape
+```Y
+-scip-dotnet nuget . . Shapes/Total#Doubled().(```cs
+public double IShape.Doubled()
+```N
+4scip-dotnet nuget . . Shapes/Total#Doubled().(shape)```cs
+IShape shape
+```"C#²
+src/Report.cs$
+scip-dotnet nuget . . System/)
+"scip-dotnet nuget . . Collections/%
+ scip-dotnet nuget . . Generic/!
+	scip-dotnet nuget . . Geo/$
+
+scip-dotnet nuget . . Shapes/"
+
+scip-dotnet nuget . . Rows/#
+scip-dotnet nuget . . Kinds/"
+
+scip-dotnet nuget . . Rows/#
+scip-dotnet nuget . . Kinds/*
+	!scip-dotnet nuget . . Kinds/Line#:
+	"1scip-dotnet nuget . . Kinds/Line#`.ctor`().(Name):
+	+/1scip-dotnet nuget . . Kinds/Line#`.ctor`().(Area))
+ scip-dotnet nuget . . ``/Report#(
+!scip-dotnet nuget . . Kinds/Line#/
+ %&scip-dotnet nuget . . ``/Report#lines.(
+!scip-dotnet nuget . . Kinds/Line#6
+-scip-dotnet nuget . . ``/Report#`this[]`.(at)-
+ %&scip-dotnet nuget . . ``/Report#lines.6
+&(/scip-dotnet nuget . . ``/Report#get_Item().(at)/
+&scip-dotnet nuget . . ``/Report#Add().6
+ -scip-dotnet nuget . . ``/Report#Add().(shape)+
+$scip-dotnet nuget . . Shapes/IShape#-
+%*&scip-dotnet nuget . . ``/Report#lines.H
++.Ascip-dotnet nuget System.Collections 10.0.0.0 Generic/List#Add().(
+37!scip-dotnet nuget . . Kinds/Line#4
+8=-scip-dotnet nuget . . ``/Report#Add().(shape)0
+>B)scip-dotnet nuget . . Shapes/IShape#Name.4
+DI-scip-dotnet nuget . . ``/Report#Add().(shape)4
+JQ-scip-dotnet nuget . . Shapes/Total#Doubled().1
+(scip-dotnet nuget . . ``/Report#First().-
+%)&scip-dotnet nuget . . Kinds/Line#Name.|
+!scip-dotnet nuget . . Kinds/Line#```cs
+record Line
+```"@
+<scip-dotnet nuget System.Runtime 10.0.0.0 System/IEquatable#J
+1scip-dotnet nuget . . Kinds/Line#`.ctor`().(Name)```cs
+string Name
+```J
+1scip-dotnet nuget . . Kinds/Line#`.ctor`().(Area)```cs
+double Area
+```:
+ scip-dotnet nuget . . ``/Report#```cs
+class Report
+```\
+&scip-dotnet nuget . . ``/Report#lines.2```cs
+private readonly List<Line> Report.lines
+```A
+-scip-dotnet nuget . . ``/Report#`this[]`.(at)```cs
+int at
+```X
+&scip-dotnet nuget . . ``/Report#Add()..```cs
+public void Report.Add(IShape shape)
+```G
+-scip-dotnet nuget . . ``/Report#Add().(shape)```cs
+IShape shape
+```R
+(scip-dotnet nuget . . ``/Report#First().&```cs
+public string Report.First()
+```"C#

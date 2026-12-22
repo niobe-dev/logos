@@ -52,7 +52,7 @@ use niobe_logos_core::{NodeKind, NonEmpty, RepoPath, Sha256, Symbol};
 use tree_sitter::{Node, Parser};
 
 use crate::grammar::{Grammar, SCRIPT};
-use crate::language::{Indexer, Invocation, Language, Reading};
+use crate::language::{Directory, Indexer, Invocation, Language, Reading};
 use crate::reference::Reference;
 use crate::surroundings::is_field;
 use crate::tokens::{feed, last_row};
@@ -98,6 +98,7 @@ const NO_PACKAGE: &str = ".";
 /// which load plugins and hooks the repository holds.
 const SCIP_TYPESCRIPT: Indexer = Indexer {
     program: "scip-typescript",
+    directory: Directory::Root,
     arguments: scip_typescript_arguments,
     environment: |_| Vec::new(),
     files: |_| Vec::new(),

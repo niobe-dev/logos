@@ -3,9 +3,10 @@
 
 //! The index `rust-analyzer scip` wrote of the `calls` fixture, the one
 //! scip-python wrote of `pycalls`, the one scip-typescript wrote of
-//! `tscalls` and the one scip-go wrote of `gocalls`, read and compared with
-//! the tables each
-//! README holds, which were written by hand from the source; then the first
+//! `tscalls`, the one scip-go wrote of `gocalls`, and those scip-java,
+//! scip-clang and scip-dotnet wrote of `javacalls`, `cppcalls` and
+//! `cscalls`, read and compared with the tables each README holds, which
+//! were written by hand from the source; then the first
 //! cut short, its bytes changed one at a time and random bytes, none of
 //! which may panic.
 
@@ -69,6 +70,14 @@ const CPPCALLS: Fixture = Fixture {
     packages: &["."],
     tool: "scip-clang",
     version: "0.4.3",
+};
+
+/// scip-dotnet 0.2.16 names itself by a version it was never released as.
+const CSCALLS: Fixture = Fixture {
+    dir: "tests/fixtures/cscalls",
+    packages: &["."],
+    tool: "scip-dotnet",
+    version: "0.1.0-SNAPSHOT",
 };
 
 fn index() -> Vec<u8> {
@@ -237,6 +246,16 @@ fn the_c_and_cpp_fixtures_index_holds_each_file_once_and_said_who_wrote_it() {
 #[test]
 fn every_c_and_cpp_definition_and_reference_is_where_the_readme_puts_it() {
     each_definition_and_reference_is_where_the_readme_puts_it(&CPPCALLS);
+}
+
+#[test]
+fn the_csharp_fixtures_index_holds_each_file_once_and_said_who_wrote_it() {
+    holds_each_file_once_and_says_who_wrote_it(&CSCALLS);
+}
+
+#[test]
+fn every_csharp_definition_and_reference_is_where_the_readme_puts_it() {
+    each_definition_and_reference_is_where_the_readme_puts_it(&CSCALLS);
 }
 
 #[test]

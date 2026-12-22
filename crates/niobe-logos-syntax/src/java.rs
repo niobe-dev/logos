@@ -58,7 +58,7 @@ use niobe_logos_core::{NodeKind, NonEmpty, RepoPath, Sha256, Symbol};
 use tree_sitter::{Node, Parser};
 
 use crate::grammar::{Grammar, JAVA};
-use crate::language::{Indexer, Invocation, Language, Reading, undefined};
+use crate::language::{Directory, Indexer, Invocation, Language, Reading, undefined};
 use crate::tokens::{comments_above, feed, last_row};
 use crate::{FileItems, Item, LARGEST, Manifest, Place, Span, Surroundings, SyntaxError};
 
@@ -83,6 +83,7 @@ const CONFIGURATION: &str = "scip-java.json";
 /// scip-java, compiling with `javac` alone the Java files indexed.
 const SCIP_JAVA: Indexer = Indexer {
     program: "scip-java",
+    directory: Directory::Root,
     arguments: scip_java_arguments,
     environment: |_| Vec::new(),
     files: scip_java_configuration,

@@ -48,7 +48,7 @@ use niobe_logos_core::{NodeKind, NonEmpty, RepoPath, Sha256, Symbol};
 use tree_sitter::{Node, Parser};
 
 use crate::grammar::{GO, Grammar};
-use crate::language::{Indexer, Invocation, Language, Reading};
+use crate::language::{Directory, Indexer, Invocation, Language, Reading};
 use crate::surroundings::is_field;
 use crate::tokens::{comments_above, feed, last_row};
 use crate::{FileItems, Item, LARGEST, Manifest, Place, Span, Surroundings, SyntaxError};
@@ -76,6 +76,7 @@ const TEST_PACKAGE: &str = "_test";
 /// installed and no other.
 const SCIP_GO: Indexer = Indexer {
     program: "scip-go",
+    directory: Directory::Root,
     arguments: scip_go_arguments,
     environment: |_| vec![("GOTOOLCHAIN", OsString::from("local"))],
     files: |_| Vec::new(),

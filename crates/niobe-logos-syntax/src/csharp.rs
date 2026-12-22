@@ -38,9 +38,10 @@
 //! not — fields by their types and names and not their values, methods by
 //! their signatures and not their bodies; and its `global using`s.
 //!
-//! scip-dotnet names a type by its innermost namespace alone, so the
-//! compiler tier joins its symbols to the parts of their names defined where
-//! it defines them rather than by symbol, as it does C++'s.
+//! scip-dotnet names a type by its innermost namespace alone and a generic
+//! by its name alone, so the compiler tier joins its symbols to the parts of
+//! their names defined where it defines them rather than by symbol, as it
+//! does C++'s; `compile.rs` is how it is run.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -50,9 +51,11 @@ use niobe_logos_core::{NodeKind, NonEmpty, RepoPath, Sha256, Symbol};
 use tree_sitter::{Node, Parser};
 
 use crate::grammar::{CSHARP, Grammar};
-use crate::language::{Language, Reading};
+use crate::language::{Indexer, Language, Reading, undefined};
 use crate::tokens::{comments_above, feed, last_row};
 use crate::{FileItems, Item, LARGEST, Manifest, Place, Span, Surroundings, SyntaxError};
+
+mod compile;
 
 /// The version of what [`CSharp`] reads a file into: an index keys every
 /// C# store by it, so raising it has every C# file read again.
@@ -158,6 +161,39 @@ impl Language for CSharp {
     ) -> Result<FileItems, SyntaxError> {
         let _ = (place, reading);
         read(source)
+    }
+
+    fn indexer(&self) -> Option<Indexer> {
+        Some(compile::SCIP_DOTNET)
+    }
+
+    /// scip-dotnet names a type by the innermost namespace it is declared
+    /// in alone, and a generic by its name alone, so its symbols are
+    /// joined by where it defines them.
+    fn joins_by_place(&self) -> bool {
+        true
+    }
+
+    /// A type's, a method's and a property's part is the one of its name;
+    /// a field, an enum member or a parameter makes none. A generic's part
+    /// is named with its type parameters, `Pair<T>`, where scip-dotnet
+    /// names it `Pair`, so it joins the narrowest part holding it: the
+    /// generic, which scip-dotnet names in no use, only its members.
+    fn defined_as(&self, symbol: &Symbol) -> Option<String> {
+        match symbol.descriptors().last() {
+            Descriptor::Type(name) | Descriptor::Method { name, .. } | Descriptor::Term(name) => {
+                Some(name.as_str().to_owned())
+            }
+            _ => None,
+        }
+    }
+
+    /// scip-dotnet defines every declaration of the repository's own but
+    /// the members a type has unwritten — a record's positional
+    /// properties, a default constructor — which are members of a type it
+    /// defines.
+    fn guessed(&self, symbol: &Symbol, defined: &dyn Fn(&Symbol) -> bool) -> bool {
+        undefined(symbol, PACKAGE, defined)
     }
 }
 
