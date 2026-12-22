@@ -3,7 +3,7 @@
 
 //! Reading a file four times as long, and resolving its uses, takes about
 //! four times as long, in Rust, Python, TypeScript, JavaScript, Go, Java,
-//! C and C++, for
+//! C, C++ and C#, for
 //! each shape of file that a reader going back over what it read would
 //! take sixteen times as long on.
 //!
@@ -21,8 +21,8 @@ use std::time::{Duration, Instant};
 
 use niobe_logos_core::RepoPath;
 use niobe_logos_syntax::{
-    Cpp, Go, Java, JavaScript, Language, Python, ReadFile, Reading, Surroundings, TypeScript,
-    read_rust, resolve,
+    CSharp, Cpp, Go, Java, JavaScript, Language, Python, ReadFile, Reading, Surroundings,
+    TypeScript, read_rust, resolve,
 };
 
 /// How many items the shorter file of each pair holds.
@@ -793,6 +793,58 @@ fn a_header_of_deeply_nested_conditions_and_namespaces_reads_in_linear_time() {
             ")".repeat(count),
             "#endif\n".repeat(count),
             "namespace n { ".repeat(count / 10),
+            "} ".repeat(count / 10)
+        )
+    });
+}
+
+fn read_csharp_file(source: &str) {
+    read_script_file(&CSharp, "M.cs", source);
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn many_csharp_types_members_and_overloads_read_in_linear_time() {
+    assert_linear_in("c# declarations", read_csharp_file, |count| {
+        let types: String = (0..count)
+            .map(|at| {
+                format!(
+                    "/// <summary>Doc {at}.</summary>\n[Serializable]\npublic partial class C{at} : B, I{at} {{\n\
+                     \tpublic C{at}(int x) {{ }}\n\tint F(int x) => x + {at};\n\tint F(long x) {{ return 1; }}\n\
+                     \tpublic int P {{ get; set; }} = {at};\n\tint this[int i] => i;\n\
+                     \tvoid I{at}.Go() {{ }}\n\tpublic static C{at} operator +(C{at} a, C{at} b) => a;\n\
+                     \tprivate int field{at} = {at};\n}}\n\
+                     enum E{at} {{ A, B, }}\nrecord R{at}(int X);\n"
+                )
+            })
+            .collect();
+        format!("namespace M.N {{\n{types}}}\n")
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn one_csharp_class_of_many_overloads_and_comments_above_one_reads_in_linear_time() {
+    assert_linear_in("c# overloads and comments", read_csharp_file, |count| {
+        format!(
+            "class C {{\n{}    void Last() {{ }}\n{}}}\n",
+            "    // Said.\n".repeat(count),
+            "    void Same(int x) { }\n    int Q => 1;\n".repeat(count)
+        )
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn csharp_namespaces_and_types_nested_deep_read_in_linear_time() {
+    assert_linear_in("c# deep nesting", read_csharp_file, |count| {
+        format!(
+            "{}{}class Inner {{ int F() => {}0{}; }}\n{}{}",
+            "namespace n { ".repeat(count / 10),
+            "class T { ".repeat(count / 10),
+            "(".repeat(count),
+            ")".repeat(count),
+            "} ".repeat(count / 10),
             "} ".repeat(count / 10)
         )
     });

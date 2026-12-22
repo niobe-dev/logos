@@ -154,7 +154,7 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   (`file_named`) and which it names where they are declared as it names a use
   (`declared_outside_functions`), and resolves the uses of the files it read by its
   own rules (`Language::resolve`); `Languages` is the set a run reads in — Rust, Python,
-  TypeScript, JavaScript, Go, Java and C and C++ built in, no two naming one parser, a file read in the first that claims it, and its uses resolved by
+  TypeScript, JavaScript, Go, Java, C and C++, and C# built in, no two naming one parser, a file read in the first that claims it, and its uses resolved by
   that language alone (`Languages::resolve`), so no Rust rule joins a Python use — and nothing
   outside a language's own module names its extension, its reader or its indexer.
   `rust.rs` is `Rust`, that language, and reads it — `read_rust` with the uses of names a file makes, `read_rust_parts`
@@ -297,7 +297,23 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   flags over the whole database, with the root as `directory` and none where it is not UTF-8;
   on macOS `SDKROOT` names the Command Line Tools' or Xcode's SDK where it is not set, since the
   C++ standard library's headers are found through it. A macro a build defines and a header it
-  generates are not there. `unread.rs` names the kind of code a file no
+  generates are not there. `csharp.rs` is `CSharp`, C# read with tree-sitter's C# grammar and
+  named in the form scip-dotnet 0.2.16 writes, in the package `.` of the manager `nuget`, but by
+  every namespace a part is declared in, where scip-dotnet writes the innermost alone: a namespace,
+  block or file-scoped, no part but a prefix, none for a type in no namespace; a class, struct,
+  interface, enum, record and delegate a type, a generic named with its type parameters
+  (`` `Pair<T>` ``), where scip-dotnet names it and a type of its name alike; a method,
+  a constructor (`.ctor`, `.cctor`), a finalizer (`Finalize`), an operator and a conversion by the
+  names .NET gives them (`op_Addition`, `op_Implicit`), a property, an indexer (`` `this[]` ``)
+  and an event with accessors a function of its type, a method's or an indexer's second of one
+  name `(+1)`; an
+  explicit implementation named by the interface as written; a C# 14 `extension` block's members
+  its class's; a field, a constant, an enum member, an event declared as a field, a local function
+  and a statement at the top of a file no part. A `partial` type is a part of each file it is
+  written in, the tree keeping the first, and one written twice in a file a duplicate there. Its surface is what another file of the assembly can
+  use, a `private` or `file` declaration and a class member with no modifier left out, and its
+  `global using`s; its `///` comments are comments. Its uses are not read from the text, and no
+  indexer runs for it yet. `unread.rs` names the kind of code a file no
   language reads holds by its extension, case ignored — Kotlin, Swift, Vue, SQL and some forty
   more — so the index can say what it left out: a file with no extension, a dotfile and one of a
   kind the table does not name are counted as nothing. `grammar.rs` is the node
@@ -381,7 +397,14 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   a template and its specialization, an anonymous namespace and `static` functions, a `typedef`'d
   anonymous struct — to its README's tables, worked out by hand and checked against scip-clang's
   index, which grammar reads which file, its naming, hashing and surface rules on small sources,
-  and seeded random sources, read as C and as C++, and respacings as Go's are; `tests/readme/`
+  and seeded random sources, read as C and as C++, and respacings as Go's are; `tests/csharp.rs`
+  holds the `tests/fixtures/csshapes/` repository — types in no namespace beside statements at the
+  top of a file, a block namespace of every kind of type and member, a file-scoped one with a
+  second part of a partial class and a `file` class, and a primary and a static constructor,
+  `#if`, operators, an explicit implementation, an `extension` block, a generic and a type of its
+  name, a partial class written twice and a namespace in a namespace — to its README's tables, worked out by hand and checked against scip-dotnet's index,
+  its naming, hashing and surface rules on small sources, and seeded random sources and
+  respacings as Go's are; `tests/readme/`
   reads a fixture README's tables for it and `tests/fixture.rs`.
   `tests/trees.rs` reads thousands of seeded random sources and every Rust file of this
   repository, each placed by `place` and read back from its store as it was, a use in one crate
@@ -883,8 +906,9 @@ Every file that can carry a comment starts with the SPDX header, followed by a b
 ```
 
 - Rust (`.rs`): `//` comments, before any `//!` doc comment or `#![…]` attribute.
-- TypeScript, JavaScript, Go, Java, Kotlin, C and C++ (`.ts`, `.tsx`, `.mts`, `.cts`, `.js`,
-  `.jsx`, `.mjs`, `.cjs`, `.go`, `.java`, `.kt`, `.c`, `.h`, `.cc`, `.cpp`, `.hpp`) and a `go.mod`:
+- TypeScript, JavaScript, Go, Java, Kotlin, C, C++ and C# (`.ts`, `.tsx`, `.mts`, `.cts`, `.js`,
+  `.jsx`, `.mjs`, `.cjs`, `.go`, `.java`, `.kt`, `.c`, `.h`, `.cc`, `.cpp`, `.hpp`, `.cs`) and a
+  `go.mod`:
   the same two lines with `//`.
 - TOML, YAML, Python, `.gitignore`, `.gitattributes`: the same two lines with `#`.
 - Shell scripts (`.sh`): the same two lines with `#`, directly under the `#!` line.
@@ -941,7 +965,9 @@ Where tests live:
   overloads, fields and constants, many local classes and comments above one method, deep
   brackets and local classes nested deep, and a package of many names over many classes, and in
   C and C++ many classes, methods, overloads and definitions outside their classes, many C
-  functions and comments above one, and `#ifdef`s and namespaces nested deep — at one size and four times it, the fastest of eleven readings of each, the
+  functions and comments above one, and `#ifdef`s and namespaces nested deep, and in C# many
+  types, members and overloads, a class of many overloads and comments above one member, and
+  namespaces and types nested deep — at one size and four times it, the fastest of eleven readings of each, the
   tests taking turns on a lock, and holds the ratio under the 8 that a reader going back over
   what it read would pass. `niobe-logos-cli/tests/index_budget.rs` holds indexing to absolute
   budgets, the fastest of three cold runs and the median of eleven after a save; `cargo xtask ci`

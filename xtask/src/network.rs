@@ -46,8 +46,8 @@ pub(crate) const NETWORK_CRATES: &[&str] = &[
 /// made on purpose, here, where it can be read.
 pub(crate) const ALLOWED_CRATES: &[&str] = &[
     // The syntax tier: tree-sitter's runtime, the bundled Rust, Python,
-    // TypeScript (with TSX), JavaScript, Go, Java, C and C++ grammars, and
-    // the glue between them. Their build scripts compile the bundled C with
+    // TypeScript (with TSX), JavaScript, Go, Java, C, C++ and C# grammars,
+    // and the glue between them. Their build scripts compile the bundled C with
     // `cc` and run nothing else; Go's and C's have no scanner and include C's own
     // headers alone; the hand-written scanners include the tree-sitter
     // headers and C's own (`assert.h`, `stdint.h`, `stdio.h`, `string.h`,
@@ -55,6 +55,7 @@ pub(crate) const ALLOWED_CRATES: &[&str] = &[
     "tree-sitter",
     "tree-sitter-language",
     "tree-sitter-c",
+    "tree-sitter-c-sharp",
     "tree-sitter-cpp",
     "tree-sitter-go",
     "tree-sitter-java",

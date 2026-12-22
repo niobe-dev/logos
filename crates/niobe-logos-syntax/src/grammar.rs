@@ -311,3 +311,23 @@ pub(crate) const CPP: Grammar = Grammar {
     dropped_kept_in: &[],
     spaced: &[],
 };
+
+/// C#'s. The reader names the parts itself, so no node is an item here.
+pub(crate) const CSHARP: Grammar = Grammar {
+    items: &[],
+    // A `///` comment is a node of its own, which a `<summary>` written
+    // over lines runs on in.
+    comments: &["comment", "documentation_comment"],
+    attribute: "",
+    visibility: "",
+    separator: b",",
+    // A trailing comma means nothing before the `}` that closes an enum's
+    // members, an initializer or a switch expression's arms, nor before the
+    // `]` that closes a collection expression or a list pattern.
+    quiet_before: &[b"}", b"]"],
+    // C# ends every statement with a token and opens every block with one.
+    marked: &[],
+    dropped: b"",
+    dropped_kept_in: &[],
+    spaced: &[],
+};

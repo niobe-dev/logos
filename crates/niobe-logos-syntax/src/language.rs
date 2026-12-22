@@ -208,6 +208,7 @@ impl Languages {
                 Box::new(crate::go::Go),
                 Box::new(crate::java::Java),
                 Box::new(crate::cpp::Cpp),
+                Box::new(crate::csharp::CSharp),
             ],
         }
     }

@@ -24,7 +24,6 @@ const KINDS: &[(&str, &[&str])] = &[
     ("Objective-C++", &["mm"]),
     ("Swift", &["swift"]),
     ("CUDA", &["cu", "cuh"]),
-    ("C#", &["cs"]),
     ("F#", &["fs", "fsi", "fsx"]),
     ("Visual Basic", &["vb"]),
     ("Razor", &["cshtml", "razor"]),

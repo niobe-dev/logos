@@ -1,0 +1,778 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) Viacheslav Shynkarenko
+
+//! C# files, read with tree-sitter's C# grammar.
+//!
+//! A part is named in the form scip-dotnet 0.2.16 writes, in the package `.`
+//! of the manager `nuget`, but by every namespace it is declared in, where
+//! scip-dotnet writes the innermost alone: `Geo.Shapes.Square` is
+//! `Geo/Shapes/Square#` here and `Shapes/Square#` there. A namespace is no
+//! part but a prefix of the parts declared in it, whether it opens a block
+//! or the rest of the file, as one namespace is written in many files; a
+//! type in no namespace has none. A class, struct, interface, enum, record
+//! and delegate are each a type, under the type they are written in, a
+//! generic named with its type parameters, `` `Pair<T>` ``, where scip-dotnet
+//! names it and a type of its name apart from it alike. A method, a
+//! constructor (`.ctor`, `.cctor` where it is static), a finalizer
+//! (`Finalize`), an operator and a conversion (by the names .NET gives them,
+//! `op_Addition`, `op_Implicit`), a property, an indexer (`this[]`) and an
+//! event written with accessors are each a part of the type they are in; of
+//! two methods or indexers of one name in one type, the second is `(+1)`, the
+//! third `(+2)`, in the order written. A method implementing an
+//! interface's explicitly is named by the interface as written, then its
+//! own name, `` `IShape.Area`() ``. The members of a C# 14 `extension`
+//! block are the class's it is written in. A field, a constant, an enum's
+//! member and an event declared as a field are no parts, nor is a local
+//! function or a statement at the top of a file, so a use of one joins to
+//! what holds it.
+//!
+//! A type declared `partial` in two files is a part of each; the tree keeps
+//! the first, and a member of the second is held by its file. Written twice
+//! in one file, its second part is a duplicate, its members with it.
+//!
+//! A part's span runs from the comments directly above it to its last line;
+//! its attributes are written in it. A file's surface is what another file
+//! of its assembly can use: each type that is neither `private` nor
+//! `file`, and in it each member that is not private — a class's, struct's
+//! or record's member with no modifier is, an interface's and an enum's is
+//! not — fields by their types and names and not their values, methods by
+//! their signatures and not their bodies; and its `global using`s.
+//!
+//! scip-dotnet names a type by its innermost namespace alone, so the
+//! compiler tier joins its symbols to the parts of their names defined where
+//! it defines them rather than by symbol, as it does C++'s.
+
+use std::collections::{BTreeSet, HashMap};
+
+use niobe_logos_core::sha256::Hasher;
+use niobe_logos_core::symbol::{DEEPEST, Descriptor, Name};
+use niobe_logos_core::{NodeKind, NonEmpty, RepoPath, Sha256, Symbol};
+use tree_sitter::{Node, Parser};
+
+use crate::grammar::{CSHARP, Grammar};
+use crate::language::{Language, Reading};
+use crate::tokens::{comments_above, feed, last_row};
+use crate::{FileItems, Item, LARGEST, Manifest, Place, Span, Surroundings, SyntaxError};
+
+/// The version of what [`CSharp`] reads a file into: an index keys every
+/// C# store by it, so raising it has every C# file read again.
+pub const CSHARP_PARSER: &str = "csharp/1";
+
+/// The package manager a C# symbol names.
+const MANAGER: &str = "nuget";
+
+/// The package every part of the repository's own is in, as scip-dotnet
+/// names it: SCIP's mark for an empty field.
+const PACKAGE: &str = ".";
+
+/// The declarations that are types.
+const TYPES: &[&str] = &[
+    "class_declaration",
+    "struct_declaration",
+    "interface_declaration",
+    "enum_declaration",
+    "record_declaration",
+    "delegate_declaration",
+    "union_declaration",
+];
+
+/// The declarations that hold more declarations and are no part.
+const NAMESPACES: &[&str] = &["namespace_declaration", "file_scoped_namespace_declaration"];
+
+/// The names .NET gives an operator, by its token and how many operands
+/// it takes; a unary and a binary one share none but `+` and `-`.
+const OPERATORS: &[(&str, usize, &str)] = &[
+    ("+", 1, "op_UnaryPlus"),
+    ("-", 1, "op_UnaryNegation"),
+    ("!", 1, "op_LogicalNot"),
+    ("~", 1, "op_OnesComplement"),
+    ("++", 1, "op_Increment"),
+    ("--", 1, "op_Decrement"),
+    ("true", 1, "op_True"),
+    ("false", 1, "op_False"),
+    ("+", 2, "op_Addition"),
+    ("-", 2, "op_Subtraction"),
+    ("*", 2, "op_Multiply"),
+    ("/", 2, "op_Division"),
+    ("%", 2, "op_Modulus"),
+    ("&", 2, "op_BitwiseAnd"),
+    ("|", 2, "op_BitwiseOr"),
+    ("^", 2, "op_ExclusiveOr"),
+    ("<<", 2, "op_LeftShift"),
+    (">>", 2, "op_RightShift"),
+    (">>>", 2, "op_UnsignedRightShift"),
+    ("==", 2, "op_Equality"),
+    ("!=", 2, "op_Inequality"),
+    ("<", 2, "op_LessThan"),
+    (">", 2, "op_GreaterThan"),
+    ("<=", 2, "op_LessThanOrEqual"),
+    (">=", 2, "op_GreaterThanOrEqual"),
+    ("+=", 1, "op_AdditionAssignment"),
+    ("-=", 1, "op_SubtractionAssignment"),
+    ("*=", 1, "op_MultiplicationAssignment"),
+    ("/=", 1, "op_DivisionAssignment"),
+    ("%=", 1, "op_ModulusAssignment"),
+    ("&=", 1, "op_BitwiseAndAssignment"),
+    ("|=", 1, "op_BitwiseOrAssignment"),
+    ("^=", 1, "op_ExclusiveOrAssignment"),
+    ("<<=", 1, "op_LeftShiftAssignment"),
+    (">>=", 1, "op_RightShiftAssignment"),
+    (">>>=", 1, "op_UnsignedRightShiftAssignment"),
+    ("++", 0, "op_IncrementAssignment"),
+    ("--", 0, "op_DecrementAssignment"),
+];
+
+/// C#, named as scip-dotnet names its parts but by every namespace.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct CSharp;
+
+impl Language for CSharp {
+    fn name(&self) -> &str {
+        "C#"
+    }
+
+    fn claims(&self, path: &RepoPath) -> bool {
+        path.as_str().ends_with(".cs")
+    }
+
+    fn parser(&self) -> &str {
+        CSHARP_PARSER
+    }
+
+    fn manifests(&self) -> &'static [Manifest] {
+        &[]
+    }
+
+    /// A C# file is placed by nothing but what it declares, its namespaces
+    /// being written in it.
+    fn place(&self, path: &RepoPath, around: &Surroundings) -> Place {
+        let _ = (path, around);
+        Place::new(PACKAGE, &[])
+    }
+
+    fn read(
+        &self,
+        source: &str,
+        place: &Place,
+        reading: Reading,
+    ) -> Result<FileItems, SyntaxError> {
+        let _ = (place, reading);
+        read(source)
+    }
+}
+
+fn read(source: &str) -> Result<FileItems, SyntaxError> {
+    if source.len() > LARGEST {
+        return Err(SyntaxError::TooLarge);
+    }
+    let mut parser = Parser::new();
+    parser
+        .set_language(&tree_sitter_c_sharp::LANGUAGE.into())
+        .map_err(|_| SyntaxError::Parser)?;
+    let tree = parser.parse(source, None).ok_or(SyntaxError::Parser)?;
+    let root = tree.root_node();
+    let mut reader = Reader {
+        grammar: &CSHARP,
+        source: source.as_bytes(),
+        items: Vec::new(),
+        seen: BTreeSet::new(),
+        duplicates: Vec::new(),
+        unnamed: 0,
+    };
+    reader.scope(root, &[]);
+    let surface = reader.surface(root);
+    let Reader {
+        mut items,
+        duplicates,
+        unnamed,
+        ..
+    } = reader;
+    items.sort_by_key(|item| item.span.bytes.start);
+    Ok(FileItems {
+        package: PACKAGE.to_owned(),
+        module: Vec::new(),
+        items,
+        references: Vec::new(),
+        surface,
+        duplicates,
+        unnamed,
+    })
+}
+
+/// A node's children, in the order written.
+fn children(node: Node<'_>) -> Vec<Node<'_>> {
+    let mut cursor = node.walk();
+    node.children(&mut cursor).collect()
+}
+
+/// Whether a declaration says `modifier`.
+fn says(node: Node<'_>, source: &[u8], modifier: &str) -> bool {
+    children(node)
+        .into_iter()
+        .filter(|child| child.kind() == "modifier")
+        .any(|child| source.get(child.byte_range()) == Some(modifier.as_bytes()))
+}
+
+/// The text of a node with its spacing and comments taken out, as a name
+/// written over lines reads as the one name.
+fn joined_text(source: &[u8], node: Node<'_>) -> Option<String> {
+    let mut text = String::new();
+    let mut stack = vec![node];
+    while let Some(at) = stack.pop() {
+        if CSHARP.is_comment(at.kind()) {
+            continue;
+        }
+        if at.child_count() == 0 {
+            text.push_str(std::str::from_utf8(source.get(at.byte_range())?).ok()?);
+            continue;
+        }
+        let mut inner = children(at);
+        inner.reverse();
+        stack.extend(inner);
+    }
+    Some(text)
+}
+
+struct Reader<'a> {
+    grammar: &'a Grammar,
+    source: &'a [u8],
+    items: Vec<Item>,
+    seen: BTreeSet<Symbol>,
+    duplicates: Vec<Symbol>,
+    unnamed: usize,
+}
+
+/// Where a member is written: the descriptors of its type, and the type's
+/// part where it was kept.
+struct Owner<'o> {
+    descriptors: &'o [Descriptor],
+    symbol: Option<&'o Symbol>,
+}
+
+impl Reader<'_> {
+    /// Reads the namespaces and types written in `container`, under
+    /// `prefix`, the namespaces it is in.
+    fn scope(&mut self, container: Node<'_>, prefix: &[Descriptor]) {
+        let siblings = children(container);
+        for (at, &node) in siblings.iter().enumerate() {
+            if NAMESPACES.contains(&node.kind()) {
+                self.namespace(node, prefix);
+            } else if TYPES.contains(&node.kind()) {
+                self.declaration(&siblings, at, prefix, None);
+            }
+        }
+    }
+
+    /// Reads a namespace's declarations under its names: a block's in its
+    /// body, a file's in itself, the rest of the file being its children.
+    fn namespace(&mut self, node: Node<'_>, prefix: &[Descriptor]) {
+        let mut descriptors = prefix.to_vec();
+        for name in self.names(node.child_by_field_name("name")) {
+            let Ok(name) = Name::new(&name) else {
+                self.unnamed = self.unnamed.saturating_add(1);
+                return;
+            };
+            descriptors.push(Descriptor::Namespace(name));
+        }
+        // A namespace deeper than a symbol may hold names no part, and each
+        // part would copy every name to find that out.
+        if descriptors.len() >= DEEPEST {
+            self.unnamed = self.unnamed.saturating_add(1);
+            return;
+        }
+        match node.child_by_field_name("body") {
+            Some(body) => self.scope(body, &descriptors),
+            None => self.scope(node, &descriptors),
+        }
+    }
+
+    /// The identifiers a namespace's name is written with, in order.
+    fn names(&self, name: Option<Node<'_>>) -> Vec<String> {
+        let mut names = Vec::new();
+        let mut stack: Vec<Node<'_>> = name.into_iter().collect();
+        while let Some(node) = stack.pop() {
+            if node.kind() == "identifier" {
+                if let Some(text) = self.text(Some(node)) {
+                    names.push(text);
+                }
+                continue;
+            }
+            let mut inner: Vec<Node<'_>> = {
+                let mut cursor = node.walk();
+                node.named_children(&mut cursor).collect()
+            };
+            inner.reverse();
+            stack.extend(inner);
+        }
+        names
+    }
+
+    /// Reads the type the node `at` among `siblings` declares, and what it
+    /// holds.
+    fn declaration(
+        &mut self,
+        siblings: &[Node<'_>],
+        at: usize,
+        owner: &[Descriptor],
+        parent: Option<&Symbol>,
+    ) {
+        let Some(&node) = siblings.get(at) else {
+            return;
+        };
+        let Some(name) = self.type_name(node) else {
+            self.unnamed = self.unnamed.saturating_add(1);
+            return;
+        };
+        let mut descriptors = owner.to_vec();
+        descriptors.push(Descriptor::Type(name));
+        let body = node.child_by_field_name("body");
+        let first = comments_above(self.grammar, siblings, at).unwrap_or(node);
+        let Some(symbol) = self.add(&descriptors, (node, first), body, NodeKind::Type, parent)
+        else {
+            return;
+        };
+        if let Some(body) = body.filter(|body| body.kind() == "declaration_list") {
+            let mut overloads = HashMap::new();
+            self.members(
+                body,
+                &Owner {
+                    descriptors: &descriptors,
+                    symbol: Some(&symbol),
+                },
+                &mut overloads,
+            );
+        }
+    }
+
+    /// Reads the members of a type's body: its types and its members, each
+    /// method numbered among those of its name in the order written, an
+    /// `extension` block's among its class's.
+    fn members(
+        &mut self,
+        body: Node<'_>,
+        owner: &Owner<'_>,
+        overloads: &mut HashMap<String, usize>,
+    ) {
+        let members = children(body);
+        for (at, &member) in members.iter().enumerate() {
+            if TYPES.contains(&member.kind()) {
+                self.declaration(&members, at, owner.descriptors, owner.symbol);
+                continue;
+            }
+            if member.kind() == "extension_declaration" {
+                for extension in children(member)
+                    .into_iter()
+                    .filter(|child| child.kind() == "extension_body")
+                {
+                    self.members(extension, owner, overloads);
+                }
+                continue;
+            }
+            let Some((called, method)) = self.member_name(member) else {
+                continue;
+            };
+            let Ok(name) = Name::new(&called) else {
+                self.unnamed = self.unnamed.saturating_add(1);
+                continue;
+            };
+            let descriptor = match method {
+                true => {
+                    let count = overloads.entry(called).or_default();
+                    let disambiguator = match *count {
+                        0 => None,
+                        more => Name::new(&format!("+{more}")).ok(),
+                    };
+                    *count = count.saturating_add(1);
+                    Descriptor::Method {
+                        name,
+                        disambiguator,
+                    }
+                }
+                false => Descriptor::Term(name),
+            };
+            let mut descriptors = owner.descriptors.to_vec();
+            descriptors.push(descriptor);
+            let first = comments_above(self.grammar, &members, at).unwrap_or(member);
+            self.add(
+                &descriptors,
+                (member, first),
+                body_of(member),
+                NodeKind::Function,
+                owner.symbol,
+            );
+        }
+    }
+
+    /// The name a member's part has, and whether it is numbered among its
+    /// overloads, as a method and an indexer are; none where the member is
+    /// no part or has no name.
+    fn member_name(&mut self, member: Node<'_>) -> Option<(String, bool)> {
+        let named = |reader: &mut Self| {
+            let name = reader.text(member.child_by_field_name("name"));
+            if name.is_none() {
+                reader.unnamed = reader.unnamed.saturating_add(1);
+            }
+            name
+        };
+        let qualified = |reader: &mut Self, name: String| match children(member)
+            .into_iter()
+            .find(|child| child.kind() == "explicit_interface_specifier")
+            .and_then(|specifier| reader.interface(specifier))
+        {
+            Some(interface) => format!("{interface}.{name}"),
+            None => name,
+        };
+        match member.kind() {
+            "method_declaration" => {
+                let name = named(self)?;
+                Some((qualified(self, name), true))
+            }
+            "constructor_declaration" => {
+                let name = match says(member, self.source, "static") {
+                    true => ".cctor",
+                    false => ".ctor",
+                };
+                Some((name.to_owned(), true))
+            }
+            "destructor_declaration" => Some(("Finalize".to_owned(), true)),
+            "operator_declaration" => {
+                let name = self.operator(member)?;
+                Some((qualified(self, name), true))
+            }
+            "conversion_operator_declaration" => {
+                let name = self.conversion(member);
+                Some((qualified(self, name), true))
+            }
+            "property_declaration" | "event_declaration" => {
+                let name = named(self)?;
+                Some((qualified(self, name), false))
+            }
+            "indexer_declaration" => Some((qualified(self, "this[]".to_owned()), true)),
+            _ => None,
+        }
+    }
+
+    /// The interface an explicit implementation names, as written.
+    fn interface(&self, specifier: Node<'_>) -> Option<String> {
+        let name = children(specifier)
+            .into_iter()
+            .find(|child| child.is_named() && !CSHARP.is_comment(child.kind()))?;
+        joined_text(self.source, name).filter(|text| !text.is_empty())
+    }
+
+    /// The name .NET gives an operator, by its token, its operands and
+    /// whether it is `checked`; none for a token it names none by.
+    fn operator(&mut self, member: Node<'_>) -> Option<String> {
+        let token = member
+            .child_by_field_name("operator")
+            .and_then(|token| self.text(Some(token)));
+        let operands = member
+            .child_by_field_name("parameters")
+            .map_or(0, |parameters| {
+                children(parameters)
+                    .into_iter()
+                    .filter(|child| child.kind() == "parameter")
+                    .count()
+            });
+        let named = token.and_then(|token| {
+            OPERATORS
+                .iter()
+                .find(|(known, count, _)| *known == token && *count == operands)
+                .map(|&(_, _, name)| name)
+        });
+        let Some(name) = named else {
+            self.unnamed = self.unnamed.saturating_add(1);
+            return None;
+        };
+        Some(self.checked(member, name))
+    }
+
+    /// The name .NET gives a conversion, by whether it is implicit and
+    /// whether it is `checked`.
+    fn conversion(&self, member: Node<'_>) -> String {
+        let implicit = children(member)
+            .into_iter()
+            .any(|child| child.kind() == "implicit");
+        let name = match implicit {
+            true => "op_Implicit",
+            false => "op_Explicit",
+        };
+        self.checked(member, name)
+    }
+
+    /// `name`, or its checked form where the member says `checked`.
+    fn checked(&self, member: Node<'_>, name: &str) -> String {
+        let checked = children(member)
+            .into_iter()
+            .any(|child| child.kind() == "checked");
+        match (checked, name.strip_prefix("op_")) {
+            (true, Some(rest)) => format!("op_Checked{rest}"),
+            _ => name.to_owned(),
+        }
+    }
+
+    /// Keeps the part `descriptors` name, written as `node` from `first`,
+    /// where no part of the file has that name already; its symbol, where
+    /// it was kept.
+    fn add(
+        &mut self,
+        descriptors: &[Descriptor],
+        (node, first): (Node<'_>, Node<'_>),
+        body: Option<Node<'_>>,
+        kind: NodeKind,
+        parent: Option<&Symbol>,
+    ) -> Option<Symbol> {
+        let Some(symbol) = NonEmpty::from_vec(descriptors.to_vec())
+            .and_then(|all| Symbol::new(MANAGER, PACKAGE, all).ok())
+        else {
+            self.unnamed = self.unnamed.saturating_add(1);
+            return None;
+        };
+        if !self.seen.insert(symbol.clone()) {
+            self.duplicates.push(symbol);
+            return None;
+        }
+        let item = self.part((node, first), body, kind, parent.cloned(), symbol.clone());
+        self.items.push(item);
+        Some(symbol)
+    }
+
+    /// A part: its span from the comments directly above it, its signature
+    /// as written, and its hashes.
+    fn part(
+        &self,
+        (node, first): (Node<'_>, Node<'_>),
+        body: Option<Node<'_>>,
+        kind: NodeKind,
+        parent: Option<Symbol>,
+        symbol: Symbol,
+    ) -> Item {
+        let signature_end = body.map_or(node.end_byte(), |body| body.start_byte());
+        let signature = self
+            .source
+            .get(node.start_byte()..signature_end)
+            .map(|text| String::from_utf8_lossy(text).trim().to_owned())
+            .unwrap_or_default();
+        let mut hasher = Hasher::new();
+        let unhashed: Vec<Node<'_>> = node
+            .child_by_field_name("name")
+            .into_iter()
+            .chain(body)
+            .collect();
+        feed(&mut hasher, self.grammar, self.source, node, &unhashed);
+        let body_hash = body.map(|body| {
+            let mut hasher = Hasher::new();
+            feed(&mut hasher, self.grammar, self.source, body, &[]);
+            hasher.finish()
+        });
+        Item {
+            symbol,
+            kind,
+            parent,
+            span: Span {
+                first_line: first.start_position().row.saturating_add(1),
+                last_line: last_row(node).saturating_add(1),
+                bytes: first.start_byte()..node.end_byte(),
+            },
+            signature,
+            signature_hash: hasher.finish(),
+            body_hash,
+            surface_hash: None,
+        }
+    }
+
+    /// A type's name, and a generic's type parameters after it, as
+    /// `Pair<T,U>`, so a generic and a type of its name apart from it are
+    /// two parts, as .NET holds them.
+    fn type_name(&self, node: Node<'_>) -> Option<Name> {
+        let name = self.text(node.child_by_field_name("name"))?;
+        let parameters: Vec<String> = children(node)
+            .into_iter()
+            .filter(|child| child.kind() == "type_parameter_list")
+            .flat_map(children)
+            .filter(|child| child.kind() == "type_parameter")
+            .filter_map(|parameter| self.text(parameter.child_by_field_name("name")))
+            .collect();
+        let written = match parameters.is_empty() {
+            true => name,
+            false => format!("{name}<{}>", parameters.join(",")),
+        };
+        Name::new(&written).ok()
+    }
+
+    fn text(&self, node: Option<Node<'_>>) -> Option<String> {
+        let node = node?;
+        let text = std::str::from_utf8(self.source.get(node.byte_range())?).ok()?;
+        Some(text.to_owned())
+    }
+
+    /// The hash of what another file of the assembly can use: its
+    /// `global using`s and the types it declares that are neither private
+    /// nor the file's own, each under the namespaces it is in, each ended
+    /// by a mark.
+    fn surface(&self, root: Node<'_>) -> Sha256 {
+        let mut hasher = Hasher::new();
+        let mut stack = vec![root];
+        while let Some(container) = stack.pop() {
+            let mut inner = Vec::new();
+            for node in children(container) {
+                match node.kind() {
+                    "using_directive"
+                        if children(node).iter().any(|child| child.kind() == "global") =>
+                    {
+                        feed(&mut hasher, self.grammar, self.source, node, &[]);
+                        hasher.update(&[1]);
+                    }
+                    kind if NAMESPACES.contains(&kind) => {
+                        if let Some(name) = node.child_by_field_name("name") {
+                            feed(&mut hasher, self.grammar, self.source, name, &[]);
+                        }
+                        hasher.update(&[2]);
+                        inner.push(node.child_by_field_name("body").unwrap_or(node));
+                    }
+                    kind if TYPES.contains(&kind) => self.feed_type(&mut hasher, node, true),
+                    _ => {}
+                }
+            }
+            inner.reverse();
+            stack.extend(inner);
+        }
+        hasher.finish()
+    }
+
+    /// Feeds a type's declaration without its body, where another file can
+    /// use it, then each member of it another file can.
+    fn feed_type(&self, hasher: &mut Hasher, node: Node<'_>, top: bool) {
+        if !self.seen_elsewhere(node, top, false) {
+            return;
+        }
+        let body = node.child_by_field_name("body");
+        let skipped: Vec<Node<'_>> = body.into_iter().collect();
+        feed(hasher, self.grammar, self.source, node, &skipped);
+        hasher.update(&[1]);
+        let Some(body) = body else {
+            return;
+        };
+        let open = matches!(node.kind(), "interface_declaration" | "enum_declaration");
+        self.feed_members(hasher, body, open);
+    }
+
+    /// Feeds the members of a type's body another file can use: in an
+    /// interface's or an enum's, every member not declared private.
+    fn feed_members(&self, hasher: &mut Hasher, body: Node<'_>, open: bool) {
+        for member in children(body) {
+            match member.kind() {
+                "enum_member_declaration" => {
+                    let values: Vec<Node<'_>> =
+                        member.child_by_field_name("value").into_iter().collect();
+                    feed(hasher, self.grammar, self.source, member, &values);
+                    hasher.update(&[1]);
+                }
+                "extension_declaration" => {
+                    for extension in children(member)
+                        .into_iter()
+                        .filter(|child| child.kind() == "extension_body")
+                    {
+                        let skipped: Vec<Node<'_>> = vec![extension];
+                        feed(hasher, self.grammar, self.source, member, &skipped);
+                        hasher.update(&[2]);
+                        self.feed_members(hasher, extension, open);
+                    }
+                }
+                kind if TYPES.contains(&kind) => self.feed_type(hasher, member, false),
+                "field_declaration" | "event_field_declaration"
+                    if self.seen_elsewhere(member, false, open) =>
+                {
+                    let values = values(member);
+                    feed(hasher, self.grammar, self.source, member, &values);
+                    hasher.update(&[1]);
+                }
+                "method_declaration"
+                | "constructor_declaration"
+                | "destructor_declaration"
+                | "operator_declaration"
+                | "conversion_operator_declaration"
+                | "property_declaration"
+                | "event_declaration"
+                | "indexer_declaration"
+                    if self.seen_elsewhere(member, false, open) =>
+                {
+                    // A property's initializer is its value, as a field's
+                    // is, written after its accessors.
+                    let skipped: Vec<Node<'_>> = body_of(member)
+                        .into_iter()
+                        .chain(member.child_by_field_name("value"))
+                        .fold(Vec::new(), |mut skipped, node| {
+                            if !skipped.contains(&node) {
+                                skipped.push(node);
+                            }
+                            skipped
+                        });
+                    feed(hasher, self.grammar, self.source, member, &skipped);
+                    hasher.update(&[1]);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Whether another file of the assembly can use a declaration: it is
+    /// neither `private` nor `file`, and says how far it is seen or is a
+    /// type at the top of the file or a member of an interface or an enum,
+    /// which are seen unless they say otherwise.
+    fn seen_elsewhere(&self, node: Node<'_>, top: bool, open: bool) -> bool {
+        let modifiers: Vec<&[u8]> = children(node)
+            .into_iter()
+            .filter(|child| child.kind() == "modifier")
+            .filter_map(|child| self.source.get(child.byte_range()))
+            .collect();
+        if modifiers
+            .iter()
+            .any(|modifier| matches!(*modifier, b"private" | b"file"))
+        {
+            return false;
+        }
+        let said = modifiers
+            .iter()
+            .any(|modifier| matches!(*modifier, b"public" | b"protected" | b"internal"));
+        said || top || open
+    }
+}
+
+/// What a member's body is: a method's block or arrow, a property's,
+/// indexer's or event's accessors, or else its arrow.
+fn body_of(member: Node<'_>) -> Option<Node<'_>> {
+    member
+        .child_by_field_name("body")
+        .or_else(|| member.child_by_field_name("accessors"))
+        .or_else(|| {
+            member
+                .child_by_field_name("value")
+                .filter(|value| value.kind() == "arrow_expression_clause")
+        })
+}
+
+/// The values a field's declarators give it, which its surface leaves out:
+/// what each declarator holds after its `=`.
+fn values(field: Node<'_>) -> Vec<Node<'_>> {
+    let mut found = Vec::new();
+    for declaration in children(field)
+        .into_iter()
+        .filter(|child| child.kind() == "variable_declaration")
+    {
+        for declarator in children(declaration)
+            .into_iter()
+            .filter(|child| child.kind() == "variable_declarator")
+        {
+            let mut after = false;
+            for child in children(declarator) {
+                if after {
+                    found.push(child);
+                } else if child.kind() == "=" {
+                    after = true;
+                }
+            }
+        }
+    }
+    found
+}

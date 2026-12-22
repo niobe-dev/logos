@@ -116,15 +116,15 @@ XDG_CACHE_HOME, else ~/Library/Caches on macOS and ~/.cache elsewhere), never in
 the repository; removing it loses nothing, and rust-analyzer's build is kept
 there too. Private records are kept in the user's data directory (LOGOS_DATA_DIR,
 else XDG_DATA_HOME, else ~/Library/Application Support on macOS and
-~/.local/share elsewhere). Rust, Python, TypeScript, JavaScript, Go, Java, C and
-C++ files are read; `index --precise` runs rust-analyzer for Rust, which builds the code,
+~/.local/share elsewhere). Rust, Python, TypeScript, JavaScript, Go, Java, C,
+C++ and C# files are read; `index --precise` runs rust-analyzer for Rust, which builds the code,
 scip-python for Python, scip-typescript for TypeScript and JavaScript and
 scip-go for Go, which read it and run none of it, scip-java for Java, which
 compiles it with javac alone, and scip-clang for C and C++, which compiles it
 with clang. A link from a Rust or Python file changed since its compiler last
 ran, or never compiled, is read from the text alone, and says best effort; a
 TypeScript, JavaScript, Go, Java, C or C++ file's links come from its compiler
-alone.
+alone, and a C# file's parts are read but not yet its links.
 ";
 
 /// What a run was asked for, read off its arguments.

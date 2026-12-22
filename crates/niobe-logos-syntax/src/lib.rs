@@ -21,6 +21,7 @@
 //! replaces it.
 
 mod cpp;
+mod csharp;
 mod go;
 mod grammar;
 mod java;
@@ -43,6 +44,7 @@ use niobe_logos_core::symbol::SymbolError;
 use niobe_logos_core::{NodeKind, Sha256, Symbol};
 
 pub use cpp::{CPP_PARSER, Cpp};
+pub use csharp::{CSHARP_PARSER, CSharp};
 pub use go::{GO_PARSER, Go};
 pub use java::{JAVA_PARSER, Java};
 pub use language::{Indexer, Invocation, Language, Languages, LanguagesError, Reading};
