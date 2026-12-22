@@ -16,7 +16,7 @@ use niobe_logos_core::RepoPath;
 
 /// Each kind by the extensions its files end in, lowercased.
 const KINDS: &[(&str, &[&str])] = &[
-    ("Kotlin", &["kt", "kts"]),
+    ("Kotlin script", &["kts"]),
     ("Scala", &["scala"]),
     ("Groovy", &["groovy", "gradle"]),
     ("Clojure", &["clj", "cljs", "cljc"]),
@@ -101,7 +101,7 @@ mod tests {
 
     #[test]
     fn a_file_is_named_by_its_extension_in_any_case() {
-        assert_eq!(of("app/src/Main.kt"), Some("Kotlin"));
+        assert_eq!(of("app/build.gradle.KTS"), Some("Kotlin script"));
         assert_eq!(of("docs/Intro.MDX"), Some("MDX"));
         assert_eq!(of("analysis/fit.R"), Some("R"));
         assert_eq!(of("boot/start.S"), Some("Assembly"));

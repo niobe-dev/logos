@@ -16,7 +16,7 @@ use niobe_logos_core::link::LinkKind;
 use niobe_logos_core::symbol::Descriptor;
 use niobe_logos_core::{NonEmpty, RepoPath, Symbol};
 
-use crate::{FileItems, Manifest, Place, ReadFile, Resolution, Surroundings, SyntaxError};
+use crate::{FileItems, Manifest, Place, ReadFile, Resolution, Rule, Surroundings, SyntaxError};
 
 /// How much of a file is read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,6 +31,10 @@ pub enum Reading {
 /// A compiler-grade indexer that writes a SCIP index of a language's code.
 #[derive(Debug, Clone, Copy)]
 pub struct Indexer {
+    /// What it is called and its answer kept under: the languages whose
+    /// indexers share a name are read in one run of it, and two that share
+    /// a program under two names in a run each.
+    pub name: &'static str,
     /// The program, found on the absolute entries of `PATH`.
     pub program: &'static str,
     /// The directory it is run in.
@@ -42,7 +46,43 @@ pub struct Indexer {
     /// Files written into the work directory, each by its name there and
     /// what it holds, before it runs: what its arguments hand it that is
     /// not the repository's.
-    pub files: fn(&Invocation<'_>) -> Vec<(&'static str, String)>,
+    pub files: fn(&Invocation<'_>) -> Vec<WorkFile>,
+    /// What is built for it before it runs, where something is.
+    pub before: Option<Before>,
+}
+
+/// A file written into an indexer's work directory: its name there and what
+/// it holds.
+pub type WorkFile = (&'static str, String);
+
+/// A program run before an indexer to build what the indexer is handed,
+/// such as another language's classes it reads the code it indexes
+/// against. It is run at the repository's root on the files indexed that
+/// it claims, again without each file it refuses, until it refuses none, it
+/// refuses nothing it names, or it has run [`Before::rounds`] times; the
+/// indexer runs whatever it built, or none of it.
+#[derive(Debug, Clone, Copy)]
+pub struct Before {
+    /// The program, found on the absolute entries of `PATH`.
+    pub program: &'static str,
+    /// Which of the files indexed it is handed.
+    pub claims: fn(&RepoPath) -> bool,
+    /// The directory under the work directory it writes into, emptied
+    /// before its first round.
+    pub output: &'static str,
+    /// Its arguments, for the files it is handed in this round.
+    pub arguments: fn(&Invocation<'_>, &[RepoPath]) -> Vec<OsString>,
+    /// Files written into the work directory before each round, each by
+    /// its name there and what it holds.
+    pub files: fn(&Invocation<'_>, &[RepoPath]) -> Vec<WorkFile>,
+    /// The file under the work directory its arguments tell it to write
+    /// what it says to, read in place of its standard error, of which only
+    /// the start is kept; emptied before each round.
+    pub said_to: Option<&'static str>,
+    /// The files among those handed it that what it said refuses.
+    pub refused: fn(&str, &[RepoPath]) -> Vec<RepoPath>,
+    /// The most times it is run.
+    pub rounds: usize,
 }
 
 /// The directory an indexer is run in.
@@ -137,6 +177,17 @@ pub trait Language: Send + Sync {
         false
     }
 
+    /// The declaration a compiler's guessed `symbol` stands for, where the
+    /// language's rules read the guess as a name another language's
+    /// compiler gives it, and the rule that reads it so: `known` says
+    /// whether a compiler defines a symbol or the repository holds a part
+    /// of that name. A use joined through it is a best effort, since the
+    /// guess is how the name is written and not what it is.
+    fn meant(&self, symbol: &Symbol, known: &dyn Fn(&Symbol) -> bool) -> Option<(Symbol, Rule)> {
+        let _ = (symbol, known);
+        None
+    }
+
     /// Whether a compiler's symbol reaches the part where the compiler
     /// defines it rather than the part of its name, as where the language
     /// names its parts otherwise than the compiler does: the part
@@ -225,6 +276,7 @@ impl Languages {
                 Box::new(crate::components::Astro),
                 Box::new(crate::go::Go),
                 Box::new(crate::java::Java),
+                Box::new(crate::kotlin::Kotlin),
                 Box::new(crate::cpp::Cpp),
                 Box::new(crate::csharp::CSharp),
             ],

@@ -48,11 +48,13 @@ const OPENING: &str = concat!(
 /// scip-dotnet: the project in the work directory, run there, the index
 /// written where the invocation says.
 pub(crate) const SCIP_DOTNET: Indexer = Indexer {
+    name: "scip-dotnet",
     program: "scip-dotnet",
     directory: Directory::Work,
     arguments,
     environment,
     files,
+    before: None,
 };
 
 fn arguments(invocation: &Invocation<'_>) -> Vec<OsString> {

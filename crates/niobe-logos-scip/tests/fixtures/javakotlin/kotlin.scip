@@ -1,0 +1,38 @@
+
+A
+	scip-java0.14.2(file:///private/tmp/logos-scratch/jkfix/ ‘#
++src/main/kotlin/com/example/shapes/Shape.kt"scip-java maven . . com/B* scip-java maven . . com/example/B1'scip-java maven . . com/example/shapes/B"scip-java maven . . com/B
+* scip-java maven . . com/example/B.$scip-java maven . . com/example/app/B4*scip-java maven . . com/example/app/Units#BA-scip-java maven . . com/example/shapes/Shape#B
+Z	 H4scip-java maven . . com/example/shapes/Shape#area().BR,"scip-java maven . . kotlin/Double#BB.scip-java maven . . com/example/shapes/Square#BZ M9scip-java maven . . com/example/shapes/Square#`<init>`().BRS?scip-java maven . . com/example/shapes/Square#`<init>`().(side)BRG3scip-java maven . . com/example/shapes/Square#side.BRI?scip-java maven . . com/example/shapes/Square#`<init>`().(side)BL8scip-java maven . . com/example/shapes/Square#getSide().BR,"scip-java maven . . kotlin/Double#B7-scip-java maven . . com/example/shapes/Shape#B!&I5scip-java maven . . com/example/shapes/Square#area().BR-,"scip-java maven . . kotlin/Double#B=3scip-java maven . . com/example/shapes/Square#side.B"&B8scip-java maven . . com/example/shapes/Square#getSide().B"&6,scip-java maven . . kotlin/Double#times(+5).B'(=3scip-java maven . . com/example/shapes/Square#side.B)-B8scip-java maven . . com/example/shapes/Square#getSide().B)-L8scip-java maven . . com/example/shapes/Square#inUnits().BR/,"scip-java maven . . kotlin/String#B4*scip-java maven . . com/example/app/Units#B!<2scip-java maven . . com/example/app/Units#label().B"'?5scip-java maven . . com/example/shapes/Square#area().B(,C1scip-java maven . . com/example/shapes/largest().BRKM9scip-java maven . . com/example/shapes/largest().(shapes)BR6,scip-java maven . . kotlin/collections/List#B7-scip-java maven . . com/example/shapes/Shape#B7-scip-java maven . . com/example/shapes/Shape#B"'C9scip-java maven . . com/example/shapes/largest().(shapes)B+1í
+-scip-java maven . . com/example/shapes/Shape#(2Shape:/"kotlin*%public abstract interface Shape : AnyB'scip-java maven . . com/example/shapes/Ÿ
+4scip-java maven . . com/example/shapes/Shape#area().";
+5scip-java maven . . com/example/shapes/Square#area().(2area:-"kotlin*#public abstract fun area(): Double
+B-scip-java maven . . com/example/shapes/Shape#√
+.scip-java maven . . com/example/shapes/Square#"1
+-scip-java maven . . com/example/shapes/Shape#(2Square:+"kotlin*!public final class Square : ShapeB'scip-java maven . . com/example/shapes/©
+9scip-java maven . . com/example/shapes/Square#`<init>`().(	2Square:2"kotlin*(public constructor(side: Double): SquareB.scip-java maven . . com/example/shapes/Square#ú
+?scip-java maven . . com/example/shapes/Square#`<init>`().(side)(%2side:"kotlin*side: DoubleB9scip-java maven . . com/example/shapes/Square#`<init>`().ñ
+3scip-java maven . . com/example/shapes/Square#side.()2side:'"kotlin*public final val side: DoubleB.scip-java maven . . com/example/shapes/Square#ó
+8scip-java maven . . com/example/shapes/Square#getSide().(2side:"kotlin*public get(): DoubleB3scip-java maven . . com/example/shapes/Square#side.‹
+5scip-java maven . . com/example/shapes/Square#area()."8
+4scip-java maven . . com/example/shapes/Shape#area().(2area:1"kotlin*'public open override fun area(): DoubleB.scip-java maven . . com/example/shapes/Square#£
+8scip-java maven . . com/example/shapes/Square#inUnits().(2inUnits:,"kotlin*"public final fun inUnits(): StringB.scip-java maven . . com/example/shapes/Square#®
+1scip-java maven . . com/example/shapes/largest().(2largest:?"kotlin*5public final fun largest(shapes: List<Shape>): Shape?B'scip-java maven . . com/example/shapes/ó
+9scip-java maven . . com/example/shapes/largest().(shapes)(%2shapes:"kotlin*shapes: List<Shape>B1scip-java maven . . com/example/shapes/largest()."kotlin*ç// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) Viacheslav Shynkarenko
+
+package com.example.shapes
+
+import com.example.app.Units
+
+interface Shape {
+    fun area(): Double
+}
+
+class Square(val side: Double) : Shape {
+    override fun area(): Double = side * side
+
+    fun inUnits(): String = Units.label(area())
+}
+
+fun largest(shapes: List<Shape>): Shape? = shapes.maxByOrNull { it.area() }

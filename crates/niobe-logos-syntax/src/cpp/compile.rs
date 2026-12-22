@@ -49,11 +49,13 @@ const CPP_SOURCES: &[&str] = &["c", "cc", "cpp", "cxx", "c++"];
 /// scip-clang: the database in the work directory, the index written where
 /// the invocation says.
 pub(crate) const SCIP_CLANG: Indexer = Indexer {
+    name: "scip-clang",
     program: "scip-clang",
     directory: Directory::Root,
     arguments,
     environment,
     files,
+    before: None,
 };
 
 fn arguments(invocation: &Invocation<'_>) -> Vec<OsString> {

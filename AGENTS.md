@@ -148,14 +148,18 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   `surroundings.rs`: the root package's name and the manifests the repository lists with the
   package each names, a file's nearest above it found by its folders — reads it whole or as its parts alone (`Reading`), and may name the compiler-grade
   indexer `index --precise` runs (`Indexer`), in the root or in its work directory
-  (`Directory`), handed the root, where to write and the surroundings (`Invocation`), may say which of that indexer's symbols names a declaration adding to one made
+  (`Directory`), handed the root, where to write and the surroundings (`Invocation`), named for
+  the run it keeps apart (`Indexer::name`) and with what is built before it (`Before`) — a
+  program run at the root on the files indexed it claims, again without each it refused, into a
+  directory of its own under the work directory, what it said read from the file it names — may say which of that indexer's symbols names a declaration adding to one made
   elsewhere (`adds_to_another`), which it guessed at for a name it could not resolve
-  (`guessed`), that its symbols join the parts where it defines them rather than by name
+  (`guessed`), what such a guess stands for by its own rules, joined as a best effort under
+  that rule's label (`meant`), that its symbols join the parts where it defines them rather than by name
   (`joins_by_place`, with the part's name `defined_as` gives), which name a file of the repository
   (`file_named`) and which it names where they are declared as it names a use
   (`declared_outside_functions`), and resolves the uses of the files it read by its
   own rules (`Language::resolve`); `Languages` is the set a run reads in — Rust, Python,
-  TypeScript, JavaScript, Vue, Svelte, Astro, Go, Java, C and C++, and C# built in, no two naming one parser, a file read in the first that claims it, and its uses resolved by
+  TypeScript, JavaScript, Vue, Svelte, Astro, Go, Java, Kotlin, C and C++, and C# built in, no two naming one parser, a file read in the first that claims it, and its uses resolved by
   that language alone (`Languages::resolve`), so no Rust rule joins a Python use — and nothing
   outside a language's own module names its extension, its reader or its indexer. A language
   the user adds joins the set after the built-in ones (`Languages::built_in_and`), refused
@@ -291,8 +295,25 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   resolve guessed as one of the repository's own (`org/junit/Test#`, `SquareTest#assertEquals#`),
   which `guessed` tells by its being defined nowhere and no member of a type defined — an enum's
   `values()` and a record's accessors are such members — so it joins nothing and is not counted
-  unjoined. One `javac` compiles the whole root, so of two files declaring one class the one
-  javac refuses as a duplicate is left unindexed. `cpp.rs` is `Cpp`, C and C++ read as one
+  unjoined — but a guess at a Kotlin function, which `meant` reads as the method of its name
+  under the class, under the class's companion, or, under a class named `…Kt`, the top-level
+  function, whichever a compiler defines or a part is named, joined best effort under
+  `jvm-name`, the first overload of the name. One `javac` compiles the whole root, so of two
+  files declaring one class the one javac refuses as a duplicate is left unindexed. `kotlin.rs`
+  is `Kotlin`, `.kt` files read with the `tree-sitter-kotlin-sg` grammar, every file in the
+  package `.` under the namespaces its `package` names: a class, interface, object, companion
+  (`Companion#` where unnamed) and type alias each a type under the one it is written in, a
+  function a method, overloads numbered per name in each scope and a top-level extension named
+  under its receiver's last name with no number, a member extension as a member, a secondary
+  constructor `<init>` numbered after the primary, none of them parts; properties, enum entries,
+  initializers, locals and what the compiler generates are no parts; a one-line body the grammar
+  reads as an error is read for its members all the same. Its surface is what is not `private`,
+  bodies and values left out. Its indexer is scip-java under a name of its own, its Kotlin
+  analysis handed the Kotlin files indexed and, as the classpath, what `javac` built first of the
+  Java indexed (`Before`): up to four rounds, each dropping the files a `<path>:<line>: error:`
+  line of the round names, said into a file with `-Xstdout`, with nothing run (`-proc:none`,
+  `-implicit:none`) and no other classpath or source path, so Kotlin's uses of the Java join; a
+  `.kts` script is not read. `cpp.rs` is `Cpp`, C and C++ read as one
   language (`.c` with tree-sitter's C grammar; `.h`, `.cc`, `.cpp`, `.cxx`, `.hpp` and the other
   C++ extensions, in any case, with its C++ grammar, which reads a C header with fewer errors than
   C's own) and named in the form scip-clang 0.4.3 writes, in the package `.` of the manager `.`: a
@@ -353,7 +374,7 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   `Directory.Packages.props` MSBuild would import from above the work directory turned off by the
   environment, which MSBuild reads as properties before importing any. A type a package defines
   or a file a source generator writes is not there. `unread.rs` names the kind of code a file no
-  language reads holds by its extension, case ignored — Kotlin, Swift, MDX, SQL and some forty
+  language reads holds by its extension, case ignored — a Kotlin script, Swift, MDX, SQL and some forty
   more — so the index can say what it left out: a file with no extension, a dotfile and one of a
   kind the table does not name are counted as nothing; a Vue, Svelte or Astro file is read, and
   so counted by no kind. `grammar.rs` is the node
@@ -365,7 +386,9 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   written, every `;` being dropped (`dropped`) but those a `for` holds (`dropped_kept_in`); Go's
   statements, declarations and members, its `;` dropped but in a `for` clause and before an `if`'s
   or a `switch`'s condition, and an empty statement no mark, since gofmt takes it out; none of
-  Java's, which ends every statement with a token; and
+  Java's, which ends every statement with a token; and every named child of Kotlin's statement
+  lists, file and class bodies (`marked_within`), since a line break ends its statements and no
+  token says so; and
   JSX text read word by word (`spaced`), so a line broken in it changes nothing. `tokens.rs` feeds a node's tokens
   to a hash, a mark where a marked node starts and ends, comments
   and spacing left out and a comma before `}` or `]` too, since a formatter adds one and it
@@ -436,7 +459,14 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   a local class in a method and in a lambda and one in an anonymous class, a test and a file of the
   unnamed package — to its README's tables, worked out by hand and checked against scip-java's
   index, its hashing and surface rules on small sources, and seeded random sources and
-  respacings as Go's are; `tests/cpp.rs` holds the `tests/fixtures/cppshapes/` repository — a C
+  respacings as Go's are, and Java's guess at a Kotlin function read as the function under its
+  class, its companion or its file's class; `tests/kotlin.rs` holds the `tests/fixtures/ktshapes/`
+  repository — overloads and extensions numbered, constructors, objects, companions and nested
+  types, locals as no parts — to its README's tables, worked out by hand and checked against
+  scip-java's index, its hashing and surface rules, statements joined on a line or split by one,
+  a one-line body the grammar reads as an error, seeded random sources and respacings as Go's
+  are, and the indexer's configuration, `javac`'s arguments and the files it refuses;
+  `tests/cpp.rs` holds the `tests/fixtures/cppshapes/` repository — a C
   file and header, a C++ header and source: definitions in and outside their classes, overloads,
   a template and its specialization, an anonymous namespace and `static` functions, a `typedef`'d
   anonymous struct — to its README's tables, worked out by hand and checked against scip-clang's
@@ -637,7 +667,9 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   index`. `index --precise` runs `precise.rs` after it: the indexer of each language that has one and
   claimed a file indexed, in the set's order, run once for all the languages sharing it
   (`indexers`) — `rust-analyzer scip` for Rust, `scip-python index` for Python, `scip-typescript
-  index` for TypeScript and JavaScript, `scip-go index` for Go, `scip-java index` for Java,
+  index` for TypeScript and JavaScript, `scip-go index` for Go, `scip-java index` for Java and
+  again for Kotlin after `javac` builds the Java (`precise::build`, said as how many files it
+  built of those it was handed and in how many rounds, or why it built none),
   `scip-clang` for C and C++, `scip-dotnet index` for C# — each found on the
   absolute entries of `PATH`, handed the surroundings the files were placed among and a work
   directory under the cache that holds any file it names (`Invocation`), run in the repository,
@@ -672,7 +704,9 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   (`Language::adds_to_another`), or else the first, and of those the one that is a part itself
   before one reached through what holds it, a name whose own declaration is outside the
   repository no use of what adds to it, and a name the language says the compiler guessed at
-  (`Language::guessed`, handed every symbol a document defines) a use of nothing; for a language
+  (`Language::guessed`, handed every symbol a document defines) a use of nothing, but where the
+  language reads the guess as a declaration a compiler defines or a part is named for
+  (`Language::meant`), a use of that, best effort under the rule's label; for a language
   that `joins_by_place`, a compiler's symbol reaches the node where a file whose content is what
   the compiler read defines it, the one in the use's own file where two files define it, or else
   the one part it is wherever it is one, as a `partial` type is, the part of its owner where the
@@ -796,6 +830,9 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   the README's; and against a stand-in `scip-java` writing the `javacalls` index: Java compiled
   at the root through a configuration in the work directory naming the Java files indexed and no
   Kotlin file or file git ignores, writing nothing in the repository, its links the README's; and
+  against stand-ins `javac` and `scip-java` writing the `javakotlin` indexes: `javac` handed every
+  Java file and then all but the one it refused, Kotlin indexed after it with those classes, and
+  the links both ways, and `javac` refusing every file leaving Kotlin indexed and saying so; and
   against a stand-in `scip-clang` writing the `cppcalls` index: C and C++ compiled at the root
   from the database Logos writes, never the repository's own, every source and no header an
   entry, writing nothing in the repository, its links the README's; and against a stand-in
@@ -807,9 +844,10 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   since the compiler read it left with no use, since no use of Go is read from the text;
   `tests/java_graph.rs` does the same for the `javacalls` fixture, a constructor called by `new`
   a call and a type named on an import line a naming from the file, and for the `javakotlin`
-  fixture, Java beside Kotlin that each call the other, every name of the Kotlin's a guess that
-  joins nothing and the Java's own uses its README's; that README also says what scip-java writes
-  of such a tree each way it can be run. `tests/cpp_graph.rs` does the same for the `cppcalls`
+  fixture, Java beside Kotlin that each call the other, with both indexes the uses both ways, each
+  a guess of the Java's read as the Kotlin's function best effort, and with the Java's alone the
+  guesses joined to the Kotlin's parts; that README also says what scip-java writes of such a tree
+  each way it can be run. `tests/cpp_graph.rs` does the same for the `cppcalls`
   fixture: each use's ends and kind, its callers and links the README's, a `static` function called
   in its own file, a file edited since the compiler read it left with no use and the call into it
   unjoined, and a use in a `main` left out as a duplicate from its own file.
@@ -1051,6 +1089,9 @@ Where tests live:
   receiver of many pointers, and in Java many classes, methods and overloads, a class of many
   overloads, fields and constants, many local classes and comments above one method, deep
   brackets and local classes nested deep, and a package of many names over many classes, and in
+  Kotlin many declarations, a class of many members, locals, comments and duplicates, deep
+  nesting and a long package — the comments and the one-line bodies apart, since the grammar's
+  recovery of a one-line body costs time with every comment before it — and in
   C and C++ many classes, methods, overloads and definitions outside their classes, many C
   functions and comments above one, and `#ifdef`s and namespaces nested deep, and in C# many
   types, members and overloads, a class of many overloads and comments above one member, and

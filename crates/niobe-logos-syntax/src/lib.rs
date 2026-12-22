@@ -8,8 +8,10 @@
 //!
 //! Each language is a [`Language`], and a [`Languages`] says which one a file
 //! is read in; this build reads Rust ([`Rust`]), Python ([`Python`]),
-//! TypeScript ([`TypeScript`]), JavaScript ([`JavaScript`]) and Go
-//! ([`Go`]). A part is named as
+//! TypeScript ([`TypeScript`]), JavaScript ([`JavaScript`]), the scripts of
+//! Vue, Svelte and Astro components, Go ([`Go`]), Java ([`Java`]), Kotlin
+//! ([`Kotlin`]), C and C++ ([`Cpp`]) and C# ([`CSharp`]), and each language a
+//! description adds. A part is named as
 //! its language's compiler-grade indexer names it, so that the compiler
 //! tier's answer joins it by name, and is found again by its hashes where
 //! the two names differ.
@@ -27,6 +29,7 @@ mod described;
 mod go;
 mod grammar;
 mod java;
+mod kotlin;
 mod language;
 mod layout;
 mod python;
@@ -51,8 +54,10 @@ pub use csharp::{CSHARP_PARSER, CSharp};
 pub use described::{Described, Description, DescriptionError, Module};
 pub use go::{GO_PARSER, Go};
 pub use java::{JAVA_PARSER, Java};
+pub use kotlin::{KOTLIN_PARSER, Kotlin};
 pub use language::{
-    Directory, Indexer, Invocation, Language, Languages, LanguagesError, Reading, Refused,
+    Before, Directory, Indexer, Invocation, Language, Languages, LanguagesError, Reading, Refused,
+    WorkFile,
 };
 pub use layout::{Place, place};
 pub use python::{PYTHON_PARSER, Python, module_name};

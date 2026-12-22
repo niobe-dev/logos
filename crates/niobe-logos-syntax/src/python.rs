@@ -109,6 +109,7 @@ impl Language for Python {
 
     fn indexer(&self) -> Option<Indexer> {
         Some(Indexer {
+            name: "scip-python",
             program: "scip-python",
             directory: Directory::Root,
             arguments: |invocation| {
@@ -128,6 +129,7 @@ impl Language for Python {
             },
             environment: |_| Vec::new(),
             files: |_| vec![(ENVIRONMENT, "[]\n".to_owned())],
+            before: None,
         })
     }
 

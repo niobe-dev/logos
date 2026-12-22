@@ -75,11 +75,13 @@ const TEST_PACKAGE: &str = "_test";
 /// scip-go, run over the module at the repository's root with the Go
 /// installed and no other.
 const SCIP_GO: Indexer = Indexer {
+    name: "scip-go",
     program: "scip-go",
     directory: Directory::Root,
     arguments: scip_go_arguments,
     environment: |_| vec![("GOTOOLCHAIN", OsString::from("local"))],
     files: |_| Vec::new(),
+    before: None,
 };
 
 /// Go, named as scip-go names its parts.

@@ -4,6 +4,8 @@
 //! Which of a grammar's nodes are which parts, as data, so that the next
 //! language is a table rather than a reader.
 
+use tree_sitter::Node;
+
 /// What a grammar node is to the reader.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Shape {
@@ -39,6 +41,10 @@ pub(crate) struct Grammar<'a> {
     /// language writes them with indentation rather than with a token, or
     /// with a token it may leave out.
     pub(crate) marked: &'a [&'a str],
+    /// The kinds each of whose named children is marked, as though its
+    /// kind were in `marked`: a list of statements or members a line break
+    /// ends, whatever kind each is.
+    pub(crate) marked_within: &'a [&'a str],
     /// A token left out of every hash, the bounds of the statements it
     /// ends being marked instead: JavaScript's `;`, which a line break
     /// stands for wherever it may be left out. Empty where none is.
@@ -65,9 +71,12 @@ impl Grammar<'_> {
         self.comments.contains(&kind)
     }
 
-    /// Whether `kind`'s bounds are hashed.
-    pub(crate) fn is_marked(&self, kind: &str) -> bool {
-        self.marked.contains(&kind)
+    /// Whether `node`'s bounds are hashed, where it is written in a node of
+    /// `parent`'s kind.
+    pub(crate) fn marks(&self, node: Node<'_>, parent: Option<&str>) -> bool {
+        self.marked.contains(&node.kind())
+            || (node.is_named()
+                && parent.is_some_and(|parent| self.marked_within.contains(&parent)))
     }
 
     /// Whether `token`, written directly in a node of `parent`'s kind, is
@@ -104,6 +113,7 @@ pub(crate) const RUST: Grammar<'static> = Grammar {
     // Not `)`, where `(x,)` is a tuple and `(x)` is not.
     quiet_before: &[b"}", b"]"],
     marked: &[],
+    marked_within: &[],
     dropped: b"",
     dropped_kept_in: &[],
     spaced: &[],
@@ -159,6 +169,7 @@ pub(crate) const PYTHON: Grammar<'static> = Grammar {
         "while_statement",
         "with_statement",
     ],
+    marked_within: &[],
     dropped: b"",
     dropped_kept_in: &[],
     spaced: &[],
@@ -206,6 +217,7 @@ pub(crate) const SCRIPT: Grammar<'static> = Grammar {
         "using_declaration",
         "variable_declaration",
     ],
+    marked_within: &[],
     dropped: b";",
     dropped_kept_in: &["for_statement"],
     spaced: &["jsx_text"],
@@ -262,6 +274,7 @@ pub(crate) const GO: Grammar<'static> = Grammar {
         "var_declaration",
         "var_spec",
     ],
+    marked_within: &[],
     dropped: b";",
     // The clauses of a `for`, and the statement an `if` or a `switch`
     // runs before its condition, which a `;` alone separates.
@@ -287,6 +300,7 @@ pub(crate) const JAVA: Grammar<'static> = Grammar {
     // Java ends every statement with a token and opens every block with
     // one, so no bound needs hashing of its own.
     marked: &[],
+    marked_within: &[],
     dropped: b"",
     dropped_kept_in: &[],
     spaced: &[],
@@ -307,6 +321,7 @@ pub(crate) const CPP: Grammar<'static> = Grammar {
     quiet_before: &[b"}"],
     // Both end every statement with a token and open every block with one.
     marked: &[],
+    marked_within: &[],
     dropped: b"",
     dropped_kept_in: &[],
     spaced: &[],
@@ -327,6 +342,33 @@ pub(crate) const CSHARP: Grammar<'static> = Grammar {
     quiet_before: &[b"}", b"]"],
     // C# ends every statement with a token and opens every block with one.
     marked: &[],
+    marked_within: &[],
+    dropped: b"",
+    dropped_kept_in: &[],
+    spaced: &[],
+};
+
+/// tree-sitter-kotlin-sg's kinds. The reader names the parts itself
+/// (`kotlin.rs`), so no kind is an item here.
+pub(crate) const KOTLIN: Grammar<'static> = Grammar {
+    items: &[],
+    comments: &["line_comment", "multiline_comment", "shebang_line"],
+    attribute: "",
+    visibility: "",
+    separator: b",",
+    // A trailing comma means nothing before any of these: `f(a,)` is
+    // `f(a)`, `<T,>` is `<T>`, a `when` entry's conditions may end with one
+    // before its `->`, and an enum's entries before the `;` or `}` that
+    // ends them.
+    quiet_before: &[b"}", b"]", b")", b">", b";", b"->"],
+    marked: &[],
+    // Each statement and member, since a line break ends one with no
+    // token the tree keeps — the grammar's automatic semicolon is hidden —
+    // so `x = 1` then `-2` would otherwise read as `x = 1 - 2`.
+    marked_within: &["source_file", "statements", "class_body", "enum_class_body"],
+    // A `;` written between statements is hidden as the line break is, so
+    // none is left to drop; the one that ends an enum's entries is the
+    // only way to write it.
     dropped: b"",
     dropped_kept_in: &[],
     spaced: &[],

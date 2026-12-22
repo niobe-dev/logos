@@ -296,7 +296,8 @@ pub(crate) struct Table<'a> {
 
 impl Table<'_> {
     /// The table as the reader reads it: no attribute, visibility, dropped
-    /// token or spaced kind, which no description names.
+    /// token, spaced kind or kind whose children are marked, which no
+    /// description names.
     pub(crate) fn grammar(&self) -> Grammar<'_> {
         Grammar {
             items: &self.items,
@@ -306,6 +307,7 @@ impl Table<'_> {
             separator: self.separator,
             quiet_before: &self.quiet_before,
             marked: &self.marked,
+            marked_within: &[],
             dropped: b"",
             dropped_kept_in: &[],
             spaced: &[],

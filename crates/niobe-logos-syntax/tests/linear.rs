@@ -3,7 +3,7 @@
 
 //! Reading a file four times as long, and resolving its uses, takes about
 //! four times as long, in Rust, Python, TypeScript, JavaScript, Go, Java,
-//! C, C++ and C#, for
+//! Kotlin, C, C++ and C#, for
 //! each shape of file that a reader going back over what it read would
 //! take sixteen times as long on.
 //!
@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 
 use niobe_logos_core::RepoPath;
 use niobe_logos_syntax::{
-    CSharp, Cpp, Go, Java, JavaScript, Language, Python, ReadFile, Reading, Surroundings,
+    CSharp, Cpp, Go, Java, JavaScript, Kotlin, Language, Python, ReadFile, Reading, Surroundings,
     TypeScript, read_rust, resolve,
 };
 
@@ -733,6 +733,100 @@ fn a_java_package_of_many_names_over_many_classes_reads_in_linear_time() {
             "package {};\n\n{}",
             names.join("."),
             "class A { void f() {} }\n".repeat(count)
+        )
+    });
+}
+
+fn read_kotlin_file(source: &str) {
+    read_script_file(&Kotlin, "M.kt", source);
+}
+
+fn assert_linear_kotlin(shape: &str, write: impl Fn(usize) -> String) {
+    assert_linear_in(shape, read_kotlin_file, write);
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn many_kotlin_classes_functions_and_extensions_read_in_linear_time() {
+    assert_linear_kotlin("kotlin declarations", |count| {
+        let declarations: String = (0..count)
+            .map(|at| {
+                format!(
+                    "/** Doc {at}. */\ndata class C{at}<T>(val t: T) : B(), I {{\n\
+                     \tconstructor() : this(null)\n\
+                     \tval p{at}: Int get() = {at}\n\
+                     \toverride fun m(x: Int): Int = x + {at}\n\
+                     \tcompanion object {{ fun make() = C{at}(1) }}\n\
+                     \tenum class E {{ A, B {{ override fun f() = 1 }}; open fun f() = 0 }}\n}}\n\
+                     fun String.ext{at}() = length\ntypealias A{at} = C{at}<Int>\n\
+                     interface J{at} {{ fun k() }}\n"
+                )
+            })
+            .collect();
+        format!("package m\n\n{declarations}")
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn a_kotlin_class_of_many_overloads_properties_and_entries_reads_in_linear_time() {
+    assert_linear_kotlin("kotlin members", |count| {
+        let members: String = (0..count)
+            .map(|at| {
+                format!(
+                    "\t// Said.\n\tfun f(a{at}: Int) {{}}\n\tfun Int.f() = {at}\n\
+                     \tval x{at} = {at}\n\tconstructor(s: String, n{at}: Int) : this()\n"
+                )
+            })
+            .collect();
+        let entries: String = (0..count).map(|at| format!("K{at}, ")).collect();
+        format!("package m\n\nclass A() {{\n{members}}}\nenum class E {{ {entries} }}\n")
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn many_kotlin_comments_locals_and_one_name_written_many_times_read_in_linear_time() {
+    // The comments are above a function of a class of their own: where they
+    // sit in the class whose function holds the one-line class bodies, the
+    // parser's recovery from each body's missing automatic semicolon looks
+    // back over every one of them, the grammar's cost rather than the
+    // reader's.
+    assert_linear_kotlin("kotlin locals, comments and duplicates", |count| {
+        format!(
+            "package m\n\nclass A {{\n{}\tfun m() {{}}\n}}\n\nclass B {{\n\tfun m() {{\n{}\t}}\n}}\n{}",
+            "\t// Said.\n".repeat(count),
+            "\t\tfun local() = 1\n\t\tclass L { fun f() { val r = { class M } } }\n\
+             \t\tval o = object : Runnable { override fun run() {} }\n"
+                .repeat(count),
+            "fun String.x() = 1\n".repeat(count)
+        )
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn a_kotlin_body_of_deep_brackets_and_classes_nested_deep_read_in_linear_time() {
+    assert_linear_kotlin("kotlin deep nesting", |count| {
+        format!(
+            "package m\n\nclass A {{\n\tfun deep() = {}0{}\n}}\n{}{}\n",
+            "(".repeat(count),
+            ")".repeat(count),
+            "class L { ".repeat(count / 10),
+            "} ".repeat(count / 10)
+        )
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn a_kotlin_package_of_many_names_over_many_functions_reads_in_linear_time() {
+    assert_linear_kotlin("kotlin long package", |count| {
+        let names: Vec<String> = (0..count).map(|at| format!("p{at}")).collect();
+        format!(
+            "package {}\n\n{}",
+            names.join("."),
+            "class A { fun f() {} }\nfun g() {}\n".repeat(count)
         )
     });
 }

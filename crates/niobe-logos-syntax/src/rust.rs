@@ -93,6 +93,7 @@ impl Language for Rust {
 
     fn indexer(&self) -> Option<Indexer> {
         Some(Indexer {
+            name: "rust-analyzer",
             program: "rust-analyzer",
             directory: Directory::Root,
             arguments: |invocation| {
@@ -112,6 +113,7 @@ impl Language for Rust {
                 )]
             },
             files: |_| Vec::new(),
+            before: None,
         })
     }
 

@@ -8,8 +8,9 @@
 //! closer the grammar says it changes nothing before is left out too, as a
 //! formatter adds one where it breaks a list over lines. Where a grammar
 //! marks a node kind — Python's blocks and statements, whose bounds its
-//! indentation writes and no token does — a mark is fed where each such node
-//! starts and where it ends, so a statement moved out of a block hashes
+//! indentation writes and no token does, or each statement of Kotlin's
+//! statement lists, which a line break ends — a mark is fed where each such
+//! node starts and where it ends, so a statement moved out of a block hashes
 //! apart. The walk keeps its own stack: a file of thousands of nested
 //! brackets is read, not recursed into.
 
@@ -37,7 +38,7 @@ pub(crate) fn feed(
     'walk: loop {
         let at = cursor.node();
         let passed = grammar.is_comment(at.kind()) || skipped(skip, at);
-        let marked = !passed && grammar.is_marked(at.kind());
+        let marked = !passed && grammar.marks(at, parents.last().copied());
         if marked {
             held = take(hasher, grammar, held, OPENS);
         }
@@ -74,7 +75,7 @@ pub(crate) fn feed(
             parents.pop();
             // Every child of the node climbed back to is read, and it was
             // not passed over, or it would not have been entered.
-            if grammar.is_marked(cursor.node().kind()) {
+            if grammar.marks(cursor.node(), parents.last().copied()) {
                 held = take(hasher, grammar, held, CLOSES);
             }
         }

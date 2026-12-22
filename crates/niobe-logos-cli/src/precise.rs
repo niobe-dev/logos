@@ -24,7 +24,7 @@ use niobe_logos_core::{CommitId, RepoPath, Sha256, Symbol};
 use niobe_logos_index::{Precise, PreciseFile, Snapshot};
 use niobe_logos_repo::{Limits, Program, RunError};
 use niobe_logos_scip::{LARGEST, Role, Scip, ScipError};
-use niobe_logos_syntax::{Directory, Indexer, Invocation, Surroundings};
+use niobe_logos_syntax::{Before, Directory, Indexer, Invocation, Surroundings};
 
 /// How long the indexer is waited for. It took 60 s on a workspace of 1,600
 /// Rust files and 90 s on one of 230 with heavier dependencies.
@@ -37,6 +37,10 @@ const OUTPUT: usize = 1024 * 1024;
 /// The file the indexer writes, in the directory of the repository's own
 /// under the cache.
 const WRITTEN: &str = "index.scip";
+
+/// The most of what a program run before the indexer says that is read
+/// from the file it is told to write it to.
+const SAID: u64 = 16 * 1024 * 1024;
 
 /// The directory under the cache holding a directory for each repository
 /// indexed this way.
@@ -65,17 +69,49 @@ pub struct Run<'a> {
     pub around: &'a Surroundings,
     /// The files indexed of the languages it serves, in path order.
     pub sources: &'a [RepoPath],
+    /// Every file indexed, in path order, of which what is built before it
+    /// is handed those it claims.
+    pub indexed: &'a [RepoPath],
+    /// The `PATH` a program run before it is found on.
+    pub path: Option<&'a std::ffi::OsStr>,
 }
 
-/// Runs `indexer`, found as `program`, as `at` says, and reads what it
-/// wrote. The file it wrote is removed once read, what it held being kept
-/// in the index.
-pub fn run(indexer: &Indexer, program: &Program, at: Run<'_>) -> Result<Scip, PreciseError> {
+/// What was built before an indexer ran.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Built {
+    /// The program that built it.
+    pub program: &'static str,
+    /// How many files it was handed.
+    pub handed: usize,
+    /// How many of them its last round compiled whole; none where no round
+    /// did.
+    pub compiled: usize,
+    /// How many times it was run.
+    pub rounds: usize,
+    /// Why it built nothing, where it did not.
+    pub failed: Option<String>,
+}
+
+/// What an indexer wrote, and what was built before it ran.
+#[derive(Debug)]
+pub struct Indexed {
+    /// The index it wrote.
+    pub scip: Scip,
+    /// What was built before it ran, where its indexer builds something.
+    pub built: Option<Built>,
+}
+
+/// Runs `indexer`, found as `program`, as `at` says, after what it is to
+/// be handed is built, and reads what it wrote. The file it wrote is removed
+/// once read, what it held being kept in the index.
+pub fn run(indexer: &Indexer, program: &Program, at: Run<'_>) -> Result<Indexed, PreciseError> {
     let Run {
         root,
         work,
         around,
         sources,
+        indexed,
+        path,
     } = at;
     DirBuilder::new()
         .recursive(true)
@@ -94,6 +130,10 @@ pub fn run(indexer: &Indexer, program: &Program, at: Run<'_>) -> Result<Scip, Pr
         work,
         around,
         sources,
+    };
+    let built = match indexer.before {
+        Some(before) => Some(build(&before, &invocation, indexed, path)?),
+        None => None,
     };
     for (name, text) in (indexer.files)(&invocation) {
         fs::write(work.join(name), text).map_err(|error| PreciseError::Work(error.kind()))?;
@@ -123,19 +163,172 @@ pub fn run(indexer: &Indexer, program: &Program, at: Run<'_>) -> Result<Scip, Pr
     if !ran.status.success() {
         let said = ran.first_said();
         return Err(PreciseError::Failed {
-            program: indexer.program,
+            program: indexer.name,
             status: ran.status.to_string(),
             said: (!said.is_empty()).then_some(said),
         });
     }
-    let bytes = read_written(&written, indexer.program)?;
+    let bytes = read_written(&written, indexer.name)?;
     // What was read is all that is needed of it; an index of a large
     // workspace runs to hundreds of megabytes.
     let _ = fs::remove_file(&written);
-    niobe_logos_scip::read(&bytes).map_err(|error| PreciseError::Unreadable {
-        program: indexer.program,
+    let scip = niobe_logos_scip::read(&bytes).map_err(|error| PreciseError::Unreadable {
+        program: indexer.name,
         error,
-    })
+    })?;
+    Ok(Indexed { scip, built })
+}
+
+/// Runs `before` at the repository's root on the files of `indexed` it
+/// claims, again without each it refused, into its own directory under the
+/// work directory, emptied first. Only that directory failing to be made
+/// stops the indexer; a program that is not found or builds nothing leaves
+/// it to run on nothing built, which [`Built::failed`] says.
+fn build(
+    before: &Before,
+    invocation: &Invocation<'_>,
+    indexed: &[RepoPath],
+    path: Option<&std::ffi::OsStr>,
+) -> Result<Built, PreciseError> {
+    let output = invocation.work.join(before.output);
+    match fs::remove_dir_all(&output) {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(PreciseError::Work(error.kind())),
+    }
+    DirBuilder::new()
+        .mode(0o700)
+        .create(&output)
+        .map_err(|error| PreciseError::Work(error.kind()))?;
+    let mut compiling: Vec<RepoPath> = indexed
+        .iter()
+        .filter(|file| (before.claims)(file))
+        .cloned()
+        .collect();
+    let mut built = Built {
+        program: before.program,
+        handed: compiling.len(),
+        compiled: 0,
+        rounds: 0,
+        failed: None,
+    };
+    if compiling.is_empty() {
+        return Ok(built);
+    }
+    let Some(program) = Program::find(before.program, path) else {
+        built.failed = Some(format!(
+            "{} was not found on the absolute entries of PATH",
+            before.program
+        ));
+        return Ok(built);
+    };
+    while built.rounds < before.rounds {
+        built.rounds = built.rounds.saturating_add(1);
+        let said = match round(before, &program, invocation, &compiling)? {
+            Round::Compiled => {
+                built.compiled = compiling.len();
+                return Ok(built);
+            }
+            Round::Refused(said) => said,
+            Round::Stopped(why) => {
+                built.failed = Some(why);
+                return Ok(built);
+            }
+        };
+        let refused: std::collections::HashSet<RepoPath> =
+            (before.refused)(&said, &compiling).into_iter().collect();
+        if refused.is_empty() {
+            built.failed = Some(format!(
+                "{} failed and refused no file it was handed",
+                before.program
+            ));
+            return Ok(built);
+        }
+        compiling.retain(|file| !refused.contains(file));
+        if compiling.is_empty() {
+            built.failed = Some(format!(
+                "{} refused every file it was handed",
+                before.program
+            ));
+            return Ok(built);
+        }
+    }
+    built.failed = Some(format!(
+        "{} refused files in each of its {} rounds",
+        before.program, built.rounds
+    ));
+    Ok(built)
+}
+
+/// How a round of what is built before an indexer ended.
+enum Round {
+    /// It compiled every file it was handed.
+    Compiled,
+    /// It failed, saying this.
+    Refused(String),
+    /// It could not be run, or was ended past its deadline.
+    Stopped(String),
+}
+
+/// One round of `before` on `compiling`.
+fn round(
+    before: &Before,
+    program: &Program,
+    invocation: &Invocation<'_>,
+    compiling: &[RepoPath],
+) -> Result<Round, PreciseError> {
+    let work = invocation.work;
+    if let Some(said_to) = before.said_to {
+        match fs::remove_file(work.join(said_to)) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(PreciseError::Work(error.kind())),
+        }
+    }
+    for (name, text) in (before.files)(invocation, compiling) {
+        fs::write(work.join(name), text).map_err(|error| PreciseError::Work(error.kind()))?;
+    }
+    let arguments = (before.arguments)(invocation, compiling);
+    let arguments: Vec<&std::ffi::OsStr> = arguments.iter().map(AsRef::as_ref).collect();
+    let ran = match program.run(
+        invocation.root,
+        &arguments,
+        &[],
+        Limits {
+            output: OUTPUT,
+            deadline: DEADLINE,
+        },
+    ) {
+        Ok(ran) => ran,
+        Err(error) => return Ok(Round::Stopped(error.to_string())),
+    };
+    if ran.status.success() {
+        return Ok(Round::Compiled);
+    }
+    let said = match before.said_to {
+        Some(said_to) => read_said(&work.join(said_to)),
+        None => String::from_utf8_lossy(&ran.said).into_owned(),
+    };
+    Ok(Round::Refused(said))
+}
+
+/// What a program wrote to `file`, as far as [`SAID`], and only where it is
+/// a regular file; nothing otherwise.
+fn read_said(file: &Path) -> String {
+    let Ok(looked) = fs::symlink_metadata(file) else {
+        return String::new();
+    };
+    if !looked.is_file() {
+        return String::new();
+    }
+    let mut bytes = Vec::new();
+    match File::open(file) {
+        Ok(opened) => {
+            let _ = opened.take(SAID).read_to_end(&mut bytes);
+        }
+        Err(_) => return String::new(),
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
 }
 
 /// The file the indexer wrote, no larger than a SCIP index is read, and

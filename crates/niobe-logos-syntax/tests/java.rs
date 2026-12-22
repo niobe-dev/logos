@@ -19,7 +19,7 @@ use std::path::Path;
 use niobe_logos_core::sha256::Hasher;
 use niobe_logos_core::{NodeKind, RepoPath, Symbol};
 use niobe_logos_syntax::{
-    FileItems, Go, Invocation, Item, JAVA_PARSER, Java, Language, Reading, Surroundings,
+    FileItems, Go, Invocation, Item, JAVA_PARSER, Java, Language, Reading, Rule, Surroundings,
 };
 
 const FIXTURE: &str = "tests/fixtures/javashapes";
@@ -739,6 +739,78 @@ fn a_name_scip_java_defines_nowhere_is_a_guess_but_a_member_a_defined_type_has_u
     assert!(
         !Go.guessed(&symbol("gomod x . `x`/Nowhere#"), &is_defined),
         "no other language guesses"
+    );
+}
+
+#[test]
+fn a_guess_at_a_kotlin_function_stands_for_the_function_known_under_its_class_companion_or_file() {
+    let known: Vec<Symbol> = [
+        "maven . . k/Box#open().",
+        "maven . . k/Box#`<init>`().",
+        "maven . . k/Box#Companion#make().",
+        "maven . . k/Box#Factory#build().",
+        "maven . . k/top().",
+        "maven . . solo().",
+    ]
+    .iter()
+    .map(|written| symbol(written))
+    .collect();
+    let is_known = |one: &Symbol| known.contains(one);
+    let meant = |written: &str| {
+        Java.meant(&symbol(written), &is_known)
+            .map(|(meant, rule)| {
+                assert_eq!(rule, Rule::JvmName);
+                meant.to_string()
+            })
+    };
+    assert_eq!(
+        meant("maven . . k/Box#open#").as_deref(),
+        Some("maven . . k/Box#open().")
+    );
+    assert_eq!(
+        meant("maven . . k/Box#`<init>`#").as_deref(),
+        Some("maven . . k/Box#`<init>`()."),
+        "a constructor"
+    );
+    assert_eq!(
+        meant("maven . . k/Box#make#").as_deref(),
+        Some("maven . . k/Box#Companion#make()."),
+        "a companion's, called as the class's"
+    );
+    assert_eq!(
+        meant("maven . . k/Box#Factory#build#").as_deref(),
+        Some("maven . . k/Box#Factory#build()."),
+        "a named companion's, called through it"
+    );
+    assert_eq!(
+        meant("maven . . k/BoxKt#top#").as_deref(),
+        Some("maven . . k/top()."),
+        "a top-level function, under its file's class"
+    );
+    assert_eq!(
+        meant("maven . . Kt#solo#"),
+        None,
+        "`Kt` alone names no file"
+    );
+    assert_eq!(
+        meant("maven . . k/Box#shut#"),
+        None,
+        "nothing known by that name"
+    );
+    assert_eq!(
+        meant("maven . . k/BoxKt#"),
+        None,
+        "the file's class is no function"
+    );
+    assert_eq!(
+        meant("maven . . k/Box#open()."),
+        None,
+        "not written as a type"
+    );
+    assert_eq!(
+        Go.meant(&symbol("maven . . k/Box#open#"), &is_known),
+        None,
+        "no other language reads a guess"
     );
 }
 

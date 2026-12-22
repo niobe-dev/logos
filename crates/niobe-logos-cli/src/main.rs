@@ -123,15 +123,18 @@ XDG_CACHE_HOME, else ~/Library/Caches on macOS and ~/.cache elsewhere), never in
 the repository; removing it loses nothing, and rust-analyzer's build is kept
 there too. Private records are kept in the user's data directory (LOGOS_DATA_DIR,
 else XDG_DATA_HOME, else ~/Library/Application Support on macOS and
-~/.local/share elsewhere). Rust, Python, TypeScript, JavaScript, Go, Java, C,
-C++ and C# files are read; `index --precise` runs rust-analyzer for Rust, which builds the code,
-scip-python for Python, scip-typescript for TypeScript and JavaScript and
-scip-go for Go, which read it and run none of it, scip-java for Java, which
-compiles it with javac alone, scip-clang for C and C++, which compiles it with
-clang, and scip-dotnet for C#, which compiles it with the .NET SDK. A link from
-a Rust or Python file changed since its compiler last ran, or never compiled, is
-read from the text alone, and says best effort; a TypeScript, JavaScript, Go,
-Java, C, C++ or C# file's links come from its compiler alone.
+~/.local/share elsewhere). Rust, Python, TypeScript, JavaScript, Go, Java,
+Kotlin, C, C++ and C# files are read; `index --precise` runs rust-analyzer for
+Rust, which builds the code, scip-python for Python, scip-typescript for
+TypeScript and JavaScript and scip-go for Go, which read it and run none of it,
+scip-java for Java, which compiles it with javac alone, scip-java for Kotlin
+again, with its Kotlin analysis and the classes javac built of the Java,
+scip-clang for C and C++, which compiles it with clang, and scip-dotnet for C#,
+which compiles it with the .NET SDK. A link from a Rust or Python file changed
+since its compiler last ran, or never compiled, is read from the text alone,
+and says best effort; a TypeScript, JavaScript, Go, Java, Kotlin, C, C++ or C#
+file's links come from its compiler alone, a Java call of a Kotlin function
+joined as a best effort.
 
 A language Logos is not built with is added in the user's config directory
 (LOGOS_CONFIG_DIR, else XDG_CONFIG_HOME, else ~/.config, under logos/languages):
@@ -512,7 +515,7 @@ fn index_syntax(place: &mut Place, started: Instant) -> Result<String, Failure> 
     ))
 }
 
-/// The code no language reads, in words: `2 Kotlin files, 1 Vue files`.
+/// The code no language reads, in words: `2 Swift files, 1 Scala files`.
 fn unread_counted(unread: &[Unread]) -> String {
     let counted: Vec<String> = unread
         .iter()
@@ -595,6 +598,8 @@ fn run_precise(place: &mut Place, done: String) -> Result<String, Failure> {
     let taken = now();
     let work = precise::work_directory(&place.cache, &place.root);
     let around = indexing::surroundings(&place.root, &before.manifests);
+    let indexed: Vec<RepoPath> = before.files.iter().map(|file| file.path.clone()).collect();
+    let path = std::env::var_os("PATH");
     let mut ran = Vec::new();
     let mut failed = Vec::new();
     for (indexer, languages) in indexers {
@@ -608,23 +613,24 @@ fn run_precise(place: &mut Place, done: String) -> Result<String, Failure> {
             })
             .map(|file| file.path.clone())
             .collect();
-        let program = Program::find(indexer.program, std::env::var_os("PATH").as_deref())
-            .ok_or_else(|| {
-                format!(
-                    "{} was not found on the absolute entries of PATH",
-                    indexer.program
-                )
-            });
+        let program = Program::find(indexer.program, path.as_deref()).ok_or_else(|| {
+            format!(
+                "{} was not found on the absolute entries of PATH",
+                indexer.program
+            )
+        });
         match program.and_then(|program| {
             let at = precise::Run {
                 root: &place.root,
                 work: &work,
                 around: &around,
                 sources: &sources,
+                indexed: &indexed,
+                path: path.as_deref(),
             };
             precise::run(&indexer, &program, at).map_err(|error| error.to_string())
         }) {
-            Ok(scip) => ran.push((languages, indexer, scip)),
+            Ok(done) => ran.push((languages, indexer, done)),
             Err(why) => failed.push(why),
         }
     }
@@ -647,8 +653,9 @@ fn run_precise(place: &mut Place, done: String) -> Result<String, Failure> {
         .map_err(|error| stopped(&done, &error.to_string()))?
         .ok_or_else(|| stopped(&done, "the repository is not indexed"))?;
     let mut said = done;
-    for (languages, indexer, scip) in &ran {
-        let kept = precise::kept(scip, indexer.program, &before, &after, taken);
+    for (languages, indexer, done) in &ran {
+        let scip = &done.scip;
+        let kept = precise::kept(scip, indexer.name, &before, &after, taken);
         place
             .index
             .save_precise(&place.root, &kept)
@@ -671,6 +678,9 @@ fn run_precise(place: &mut Place, done: String) -> Result<String, Failure> {
             skipped.symbols,
             skipped.ranges,
         ));
+        if let Some(built) = &done.built {
+            said.push_str(&shown_built(built));
+        }
     }
     if !failed.is_empty() {
         return Err(stopped(&said, &failed.join("; ")));
@@ -680,9 +690,11 @@ fn run_precise(place: &mut Place, done: String) -> Result<String, Failure> {
 }
 
 /// The compiler-grade indexers `--precise` runs, in the order of the set:
-/// each that a language claiming a file indexed has, once however many of
-/// them share it, with those languages. Each keeps an answer of its own, so
-/// a repository of two languages with indexers of their own is read by both.
+/// each that a language claiming a file indexed has, once for each name
+/// however many languages share it, with those languages, as TypeScript and
+/// JavaScript share one; Java and Kotlin run one program under two names,
+/// each a run of its own. Each keeps an answer of its own, so a repository
+/// of two languages with indexers of their own is read by both.
 fn indexers<'a>(
     languages: &'a Languages,
     snapshot: &Snapshot,
@@ -699,15 +711,32 @@ fn indexers<'a>(
         {
             continue;
         }
-        match found
-            .iter_mut()
-            .find(|(kept, _)| kept.program == indexer.program)
-        {
+        match found.iter_mut().find(|(kept, _)| kept.name == indexer.name) {
             Some((_, sharing)) => sharing.push(language),
             None => found.push((indexer, vec![language])),
         }
     }
     found
+}
+
+/// What was built before an indexer ran, in words, on a line of its own.
+fn shown_built(built: &precise::Built) -> String {
+    let rounds = match built.rounds {
+        1 => "1 round".to_owned(),
+        more => format!("{more} rounds"),
+    };
+    match &built.failed {
+        None if built.handed == 0 => String::new(),
+        None => format!(
+            "  {} built {} of the {} files it was handed for it, in {rounds}\n",
+            built.program, built.compiled, built.handed
+        ),
+        Some(why) => format!(
+            "  {} built nothing for it: {}\n",
+            built.program,
+            defuse(why, Shape::Line, 2 * PATH_SHOWN)
+        ),
+    }
 }
 
 /// The names of `languages`, in words: `TypeScript and JavaScript`.
@@ -755,7 +784,7 @@ fn run_links(path: Option<&std::ffi::OsStr>) -> Result<String, Failure> {
         .map_err(failed)?;
     let indexers: Vec<&str> = indexers(&place.languages, loaded.snapshot())
         .into_iter()
-        .map(|(indexer, _)| indexer.program)
+        .map(|(indexer, _)| indexer.name)
         .collect();
     Ok(shown_links(&loaded, &graph, &level, &links, &indexers))
 }

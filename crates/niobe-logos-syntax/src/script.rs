@@ -101,11 +101,13 @@ const NO_PACKAGE: &str = ".";
 /// `--pnpm-workspaces`) is never asked for, since it runs yarn or pnpm,
 /// which load plugins and hooks the repository holds.
 const SCIP_TYPESCRIPT: Indexer = Indexer {
+    name: "scip-typescript",
     program: "scip-typescript",
     directory: Directory::Root,
     arguments: scip_typescript_arguments,
     environment: |_| Vec::new(),
     files: |_| Vec::new(),
+    before: None,
 };
 
 /// TypeScript, `.ts`, `.tsx`, `.mts` and `.cts`, named as scip-typescript

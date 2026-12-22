@@ -416,6 +416,7 @@ const fn rule(rule: Rule) -> u8 {
         Rule::SelfAttribute => 9,
         Rule::ReExport => 10,
         Rule::ImportPath => 11,
+        Rule::JvmName => 12,
     }
 }
 

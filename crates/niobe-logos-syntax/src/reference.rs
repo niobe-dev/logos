@@ -133,11 +133,16 @@ pub enum Rule {
     /// file's folder, as a bundler finds it: what a compiler that does not
     /// read the file, such as a Vue component's, leaves unjoined.
     ImportPath,
+    /// A name another JVM language's compiler gives a declaration, read
+    /// from how Java compiled without that language's classes guesses it:
+    /// a Kotlin function called from Java, which javac names as a type of
+    /// the function's name.
+    JvmName,
 }
 
 impl Rule {
     /// Every rule, for a test to hold each label to [`Label::new`].
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::UseDeclaration,
         Self::ImportedName,
         Self::GlobImport,
@@ -150,6 +155,7 @@ impl Rule {
         Self::SelfAttribute,
         Self::ReExport,
         Self::ImportPath,
+        Self::JvmName,
     ];
 
     /// The words the rule is shown by.
@@ -168,6 +174,7 @@ impl Rule {
             Self::SelfAttribute => "self-attribute",
             Self::ReExport => "re-export",
             Self::ImportPath => "import-path",
+            Self::JvmName => "jvm-name",
         }
     }
 

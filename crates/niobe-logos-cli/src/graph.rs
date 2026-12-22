@@ -34,7 +34,7 @@ use std::path::Path;
 use niobe_logos_core::link::{Known, LinkKind, Route, Use};
 use niobe_logos_core::node::{Node, NodeError, NodeId, NodeKind, Tree, TreeError};
 use niobe_logos_core::symbol::Descriptor;
-use niobe_logos_core::{NonEmpty, RepoPath, Sha256, Symbol};
+use niobe_logos_core::{Label, NonEmpty, RepoPath, Sha256, Symbol};
 use niobe_logos_index::{Index, IndexError, Precise, Snapshot};
 use niobe_logos_scip::{Document, Occurrence, Role};
 use niobe_logos_syntax::{Candidate, FileItems, Item, Language, Languages, ReadFile, Root, Rule};
@@ -803,8 +803,13 @@ fn exact(
             continue;
         }
         match chosen(declared) {
-            Chosen::Reached { symbol, to, itself } => {
-                uses.push(joined(file, first, joining, (&symbol, itself), to));
+            Chosen::Reached {
+                symbol,
+                to,
+                itself,
+                by,
+            } => {
+                uses.push(joined(file, first, joining, (&symbol, itself), to, by));
             }
             Chosen::Unjoined => counts.unjoined = counts.unjoined.saturating_add(1),
             Chosen::Outside => {}
@@ -819,10 +824,20 @@ fn declaration(
     renamed: &impl Fn(&Symbol) -> Symbol,
     joining: &Joining<'_>,
 ) -> Declared {
-    let symbol = renamed(written);
     let guessed = joining
         .language
         .is_some_and(|language| language.guessed(written, &|one| joining.defined.contains(one)));
+    let meant = guessed
+        .then(|| joining.language?.meant(written, &|one| joining.known(one)))
+        .flatten();
+    let (symbol, by, guessed) = match meant {
+        Some((meant, rule)) => (meant, rule.label(), false),
+        None => (renamed(written), None, guessed),
+    };
+    let written = match by {
+        Some(_) => &symbol,
+        None => written,
+    };
     let aliased = match guessed {
         true => None,
         false => joining.aliases.reached(written, file.path),
@@ -852,6 +867,7 @@ fn declaration(
         itself,
         ours: !guessed && joining.parts.packages.contains(symbol.package()),
         symbol,
+        by,
     }
 }
 
@@ -913,6 +929,14 @@ struct Joining<'a> {
     defined: &'a HashSet<&'a Symbol>,
 }
 
+impl Joining<'_> {
+    /// Whether a compiler defines `symbol` or the tree holds a part of that
+    /// name.
+    fn known(&self, symbol: &Symbol) -> bool {
+        self.defined.contains(symbol) || self.parts.symbols.contains(symbol)
+    }
+}
+
 /// One declaration the compiler names where a name is written.
 struct Declared {
     /// Whether it adds to a declaration made elsewhere.
@@ -926,6 +950,8 @@ struct Declared {
     ours: bool,
     /// What it names, by the package the syntax tier names it by.
     symbol: Symbol,
+    /// The rule the language read a guess at its name by, where one did.
+    by: Option<Label>,
 }
 
 /// What a name written once is a use of.
@@ -936,6 +962,7 @@ enum Chosen {
         symbol: Symbol,
         to: NodeId,
         itself: bool,
+        by: Option<Label>,
     },
     /// One of the repository's own, which no part answers to.
     Unjoined,
@@ -964,8 +991,14 @@ fn chosen(declared: Vec<Declared>) -> Chosen {
             symbol,
             to: Some(to),
             itself,
+            by,
             ..
-        }) => Chosen::Reached { symbol, to, itself },
+        }) => Chosen::Reached {
+            symbol,
+            to,
+            itself,
+            by,
+        },
         Some(_) | None if unjoined => Chosen::Unjoined,
         Some(_) | None => Chosen::Outside,
     }
@@ -973,13 +1006,15 @@ fn chosen(declared: Vec<Declared>) -> Chosen {
 
 /// The use of `symbol`, reaching `to` — the declaration itself where
 /// `itself` says — written at `at` in `file`: from the narrowest part
-/// holding it, of the kind the text and the part reached say.
+/// holding it, of the kind the text and the part reached say: a best
+/// effort where a rule read the name from a guess.
 fn joined(
     file: &File<'_>,
     at: &Occurrence,
     joining: &Joining<'_>,
     (symbol, itself): (&Symbol, bool),
     to: NodeId,
+    by: Option<Label>,
 ) -> Use {
     let parts = joining.parts;
     let from = from(file, at, joining.tree);
@@ -1011,7 +1046,7 @@ fn joined(
         from,
         to,
         kind,
-        known: Known::Exact,
+        known: by.map_or(Known::Exact, Known::BestEffort),
         route,
     }
 }

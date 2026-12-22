@@ -18,7 +18,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use niobe_logos_cli::graph::{self, Compiled, File, Graph};
-use niobe_logos_core::{Known, LinkKind, NodeId, RepoPath, Sha256, Symbol};
+use niobe_logos_core::{Known, Label, LinkKind, NodeId, RepoPath, Sha256, Symbol};
 use niobe_logos_scip::Scip;
 use niobe_logos_syntax::{FileItems, Languages, Reading, Surroundings};
 
@@ -83,7 +83,11 @@ fn read(name: &str) -> Vec<Read> {
 }
 
 fn index(name: &str) -> Scip {
-    let bytes = fs::read(fixture(name).join("index.scip")).expect("the index is there");
+    index_in(name, "index.scip")
+}
+
+fn index_in(name: &str, file: &str) -> Scip {
+    let bytes = fs::read(fixture(name).join(file)).expect("the index is there");
     niobe_logos_scip::read(&bytes).expect("the index reads")
 }
 
@@ -97,15 +101,16 @@ fn files(read: &[Read]) -> Vec<File<'_>> {
         .collect()
 }
 
-/// What the compiler read of each file, as of the content the file has now
-/// unless `changed` names it, which reads as edited since.
+/// What the compilers read of each file, as of the content the file has
+/// now unless `changed` names it, which reads as edited since.
 fn compiled<'a>(
     read: &[Read],
-    scip: &'a Scip,
+    scips: &[&'a Scip],
     changed: &[&str],
 ) -> HashMap<RepoPath, Compiled<'a>> {
-    scip.documents()
+    scips
         .iter()
+        .flat_map(|scip| scip.documents())
         .filter_map(|document| {
             let file = read.iter().find(|file| &file.path == document.path())?;
             let content = match changed.contains(&file.path.as_str()) {
@@ -117,10 +122,10 @@ fn compiled<'a>(
         .collect()
 }
 
-fn graph_of(read: &[Read], scip: &Scip, changed: &[&str]) -> Graph {
+fn graph_of(read: &[Read], scips: &[&Scip], changed: &[&str]) -> Graph {
     graph::build(
         &files(read),
-        &compiled(read, scip, changed),
+        &compiled(read, scips, changed),
         &Languages::built_in(),
     )
     .expect("a graph")
@@ -189,7 +194,7 @@ const REPORT: &str = "src/main/java/com/example/report/Report.java";
 fn every_reference_joins_a_java_part_and_each_caller_is_the_readmes() {
     let read = read(CALLS);
     let scip = index(CALLS);
-    let graph = graph_of(&read, &scip, &[]);
+    let graph = graph_of(&read, &[&scip], &[]);
 
     let expected: BTreeMap<NodeId, BTreeSet<NodeId>> = table(CALLS, "Callers")
         .iter()
@@ -252,7 +257,7 @@ fn every_reference_joins_a_java_part_and_each_caller_is_the_readmes() {
 fn each_link_counts_the_uses_between_the_parts_under_its_ends() {
     let read = read(CALLS);
     let scip = index(CALLS);
-    let graph = graph_of(&read, &scip, &[]);
+    let graph = graph_of(&read, &[&scip], &[]);
 
     assert_eq!(
         links(&graph, EXAMPLE),
@@ -272,7 +277,7 @@ fn each_link_counts_the_uses_between_the_parts_under_its_ends() {
 fn a_java_file_changed_since_the_compiler_read_it_has_no_uses_until_it_is_read_again() {
     let read = read(CALLS);
     let scip = index(CALLS);
-    let graph = graph_of(&read, &scip, &[REPORT]);
+    let graph = graph_of(&read, &[&scip], &[REPORT]);
 
     let report = |id: &NodeId| match id {
         NodeId::Path(path) => path.as_str() == REPORT,
@@ -297,22 +302,26 @@ fn a_java_file_changed_since_the_compiler_read_it_has_no_uses_until_it_is_read_a
 }
 
 #[test]
-fn java_beside_kotlin_keeps_its_own_uses_and_drops_every_name_of_kotlins_as_a_guess() {
+fn java_beside_kotlin_joins_both_ways_and_a_guessed_kotlin_name_as_a_best_effort() {
     let read = read(MIXED);
-    let scip = index(MIXED);
-    let graph = graph_of(&read, &scip, &[]);
+    let java = index(MIXED);
+    let kotlin = index_in(MIXED, "kotlin.scip");
+    let graph = graph_of(&read, &[&java, &kotlin], &[]);
 
-    assert!(
-        read.iter()
-            .all(|file| file.path.as_str().ends_with(".java")),
-        "no Kotlin file is read"
-    );
-    let uses: BTreeSet<(NodeId, NodeId, LinkKind)> = graph
+    let mut uses: Vec<(NodeId, NodeId, LinkKind, Known)> = graph
         .uses()
         .iter()
-        .map(|one| (one.from.clone(), one.to.clone(), one.kind))
+        .map(|one| {
+            (
+                one.from.clone(),
+                one.to.clone(),
+                one.kind,
+                one.known.clone(),
+            )
+        })
         .collect();
-    let expected: BTreeSet<(NodeId, NodeId, LinkKind)> = table(MIXED, "Joined")
+    uses.sort();
+    let mut expected: Vec<(NodeId, NodeId, LinkKind, Known)> = table(MIXED, "Joined")
         .iter()
         .map(|row| {
             let kind = match row[2].as_str() {
@@ -320,24 +329,57 @@ fn java_beside_kotlin_keeps_its_own_uses_and_drops_every_name_of_kotlins_as_a_gu
                 "references" => LinkKind::References,
                 other => panic!("the README writes a kind of use: {other}"),
             };
-            (node(&row[0]), node(&row[1]), kind)
+            let known = match row[3].as_str() {
+                "exact" => Known::Exact,
+                label => Known::BestEffort(Label::new(label).expect("the README writes a label")),
+            };
+            (node(&row[0]), node(&row[1]), kind, known)
         })
         .collect();
+    expected.sort();
     assert_eq!(uses, expected);
-    assert_eq!(graph.counts().compiled, 2);
+    assert_eq!(graph.counts().compiled, 3);
     assert_eq!(
         graph.counts().unjoined,
         0,
-        "a name of Kotlin's is a guess, none of the project's own"
+        "`ShapeKt` is a guess, none of the project's own"
+    );
+    assert_eq!(
+        links(&graph, "src/main"),
+        links_written(MIXED, "Links under `src/main`")
     );
     assert_eq!(
         links(&graph, "src/main/java/com/example/app"),
         links_written(MIXED, "Links under `src/main/java/com/example/app`")
     );
-    assert!(
-        links(&graph, "src/main").is_empty(),
-        "no link reaches the Kotlin"
+}
+
+#[test]
+fn java_beside_kotlin_with_no_kotlin_index_joins_a_guessed_name_to_the_kotlin_part() {
+    let read = read(MIXED);
+    let java = index(MIXED);
+    let graph = graph_of(&read, &[&java], &[]);
+
+    let jvm = Known::BestEffort(Label::new("jvm-name").expect("a label"));
+    let reached: BTreeSet<NodeId> = graph
+        .uses()
+        .iter()
+        .filter(|one| one.known == jvm)
+        .map(|one| one.to.clone())
+        .collect();
+    assert_eq!(
+        reached,
+        [
+            "maven . . com/example/shapes/largest().",
+            "maven . . com/example/shapes/Square#inUnits().",
+            "maven . . com/example/shapes/Shape#area().",
+        ]
+        .into_iter()
+        .map(node)
+        .collect(),
+        "the parts the syntax tier reads stand for what the Kotlin analysis would name"
     );
+    assert_eq!(graph.counts().compiled, 2);
 }
 
 /// The rows of the README's table under `heading`, each cell's outer

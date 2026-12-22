@@ -737,10 +737,13 @@ fn javacalls() -> Scratch {
 /// A stand-in `scip-java` in the stand-ins' directory, which appends where
 /// it ran and its arguments to `mark`, and what the configuration it was
 /// handed, `$4`, holds to `configuration`, and copies the `javacalls`
-/// fixture's index to the file it was asked to write, `$6`.
+/// fixture's index to the file it was asked to write, `$6`; and a `javac`
+/// that builds nothing and succeeds, run before the Kotlin is indexed, so
+/// no `javac` the machine has is run.
 fn java_stand_in(scratch: &Scratch) -> PathBuf {
     let bin = scratch.cache("bin");
     fs::create_dir_all(&bin).expect("a directory is made");
+    write_executable(&bin.join("javac"), "#!/bin/sh\nexit 0\n");
     write_executable(
         &bin.join("scip-java"),
         &format!(
@@ -774,10 +777,17 @@ fn java_is_compiled_by_scip_java_at_the_root_given_the_java_files_indexed_and_no
     assert!(said.contains("compiled by scip-java 0.14.2"), "{said}");
     assert!(said.contains("7 of 7 Java files kept"), "{said}");
 
+    // The Kotlin file is indexed in a run of its own, with a configuration
+    // of its own.
     let marks = marks(&scratch);
-    let [mark] = marks.as_slice() else {
-        panic!("one run: {marks:?}");
+    let java: Vec<&String> = marks
+        .iter()
+        .filter(|mark| mark.contains("/scip-java.json "))
+        .collect();
+    let [mark] = java.as_slice() else {
+        panic!("one run for Java: {marks:?}");
     };
+    assert_eq!(marks.len(), 2, "and one for Kotlin: {marks:?}");
     let fields: Vec<&str> = mark.split('|').collect();
     assert_eq!(fields.first().copied(), scratch.repo().to_str());
     let arguments: Vec<&str> = fields.get(1).expect("its arguments").split(' ').collect();
@@ -815,9 +825,10 @@ fn java_is_compiled_by_scip_java_at_the_root_given_the_java_files_indexed_and_no
         .iter()
         .map(|source| format!("\"{source}\""))
         .collect();
-    assert_eq!(
-        configuration,
-        format!("{{\"sourceFiles\":[{}]}}\n", listed.join(","))
+    let java_configuration = format!("{{\"sourceFiles\":[{}]}}", listed.join(","));
+    assert!(
+        configuration.lines().any(|line| line == java_configuration),
+        "{configuration}"
     );
     let mut written: Vec<PathBuf> = common::files_under(&scratch.repo());
     written.sort();
@@ -840,6 +851,124 @@ fn java_is_compiled_by_scip_java_at_the_root_given_the_java_files_indexed_and_no
     );
     assert!(links.contains("App.java -> report  3 uses\n"), "{links}");
     assert!(links.contains("report -> shapes  11 uses\n"), "{links}");
+}
+
+/// The `javakotlin` fixture's sources: Java calling Kotlin and Kotlin
+/// calling Java.
+const MIXED_SOURCES: [&str; 3] = [
+    "src/main/java/com/example/app/App.java",
+    "src/main/java/com/example/app/Units.java",
+    "src/main/kotlin/com/example/shapes/Shape.kt",
+];
+
+/// A stand-in `javac` and `scip-java` in the stand-ins' directory. `javac`
+/// appends the files it was handed, `$18` after its `@`, to `javac`, and
+/// refuses `App.java` by an error line in the file `$17` names, as `javac`
+/// does, compiling the rest into `$4`. `scip-java` appends the
+/// configuration it was handed, `$4`, to `configuration`, and copies the
+/// fixture's Kotlin index or Java index to `$6` by the configuration's name.
+fn mixed_stand_ins(scratch: &Scratch) -> PathBuf {
+    let bin = scratch.cache("bin");
+    fs::create_dir_all(&bin).expect("a directory is made");
+    write_executable(
+        &bin.join("javac"),
+        &format!(
+            "#!/bin/sh
+list=\"${{18#@}}\"\ncat \"$list\" >> '{}'\n\
+             if grep -q App.java \"$list\"; then\n\
+             echo 'src/main/java/com/example/app/App.java:6: error: package com.example.shapes does not exist' > \"${{17}}\"\n\
+             exit 1\nfi\nmkdir -p \"$4/com/example/app\" && : > \"$4/com/example/app/Units.class\"\n",
+            scratch.cache("javac").display(),
+        ),
+    );
+    let fixture = fixture_of("javakotlin");
+    write_executable(
+        &bin.join("scip-java"),
+        &format!(
+            "#!/bin/sh
+cat \"$4\" >> '{}'\ncase \"$4\" in\n\
+             *scip-java-kotlin.json) cp '{}' \"$6\" ;;\n*) cp '{}' \"$6\" ;;\nesac\n",
+            scratch.cache("configuration").display(),
+            fixture.join("kotlin.scip").display(),
+            fixture.join("index.scip").display(),
+        ),
+    );
+    bin
+}
+
+#[test]
+fn kotlin_is_compiled_after_javac_builds_the_java_it_can_and_both_languages_join() {
+    let scratch = Scratch::new();
+    for path in MIXED_SOURCES {
+        scratch.write(
+            path,
+            &fs::read(fixture_of("javakotlin").join(path)).expect("the fixture is there"),
+        );
+    }
+    scratch.git(&["init", "-q"]);
+    scratch.commit_all();
+    let bin = mixed_stand_ins(&scratch);
+
+    let output = logos(&scratch, &bin, &["index", "--precise"]);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let said = text(&output.stdout);
+    assert!(said.contains("2 of 2 Java files kept"), "{said}");
+    assert!(said.contains("1 of 1 Kotlin files kept"), "{said}");
+    assert!(
+        said.contains("javac built 1 of the 2 files it was handed for it, in 2 rounds"),
+        "{said}"
+    );
+    assert_eq!(
+        fs::read_to_string(scratch.cache("javac")).expect("the stand-in was run"),
+        "\"src/main/java/com/example/app/App.java\"\n\
+         \"src/main/java/com/example/app/Units.java\"\n\
+         \"src/main/java/com/example/app/Units.java\"\n",
+        "every Java file first, then all but the one refused"
+    );
+    let configuration =
+        fs::read_to_string(scratch.cache("configuration")).expect("the stand-in read it");
+    assert!(
+        configuration.contains(
+            "{\"sourceFiles\":[\"src/main/kotlin/com/example/shapes/Shape.kt\"],\"classpath\":[\""
+        ),
+        "{configuration}"
+    );
+    assert!(
+        configuration.contains(
+            "{\"sourceFiles\":[\"src/main/java/com/example/app/App.java\",\"src/main/java/com/example/app/Units.java\"]}"
+        ),
+        "{configuration}"
+    );
+
+    let links = text(&logos(&scratch, &bin, &["links", "src/main"]).stdout);
+    assert!(
+        links.contains("java -> kotlin  8 uses, best effort (4 exact)\n"),
+        "{links}"
+    );
+    assert!(links.contains("kotlin -> java  3 uses\n"), "{links}");
+}
+
+#[test]
+fn javac_refusing_every_java_file_still_leaves_kotlin_compiled_and_says_so() {
+    let scratch = Scratch::new();
+    for path in ["src/main/java/com/example/app/App.java", MIXED_SOURCES[2]] {
+        scratch.write(
+            path,
+            &fs::read(fixture_of("javakotlin").join(path)).expect("the fixture is there"),
+        );
+    }
+    scratch.git(&["init", "-q"]);
+    scratch.commit_all();
+    let bin = mixed_stand_ins(&scratch);
+
+    let output = logos(&scratch, &bin, &["index", "--precise"]);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let said = text(&output.stdout);
+    assert!(
+        said.contains("javac built nothing for it: javac refused every file it was handed"),
+        "{said}"
+    );
+    assert!(said.contains("1 of 1 Kotlin files kept"), "{said}");
 }
 
 /// A repository holding the `cppcalls` fixture's files, committed.

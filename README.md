@@ -21,15 +21,17 @@ meant for any coding agent.
 
 ## Status
 
-**Early.** This build indexes a repository's Rust, Python, TypeScript, JavaScript, Go, Java, C,
-C++ and C# files, and the scripts of its Vue, Svelte and Astro components (`logos index`, with `--precise` for the compiler's view through `rust-analyzer` for
+**Early.** This build indexes a repository's Rust, Python, TypeScript, JavaScript, Go, Java, Kotlin,
+C, C++ and C# files, and the scripts of its Vue, Svelte and Astro components (`logos index`, with `--precise` for the compiler's view through `rust-analyzer` for
 Rust, `scip-python` for Python, `scip-typescript` for TypeScript and JavaScript, `scip-go` for Go,
-`scip-java` for Java, which compiles with the JDK's `javac` and runs no Maven or Gradle build, and
+`scip-java` for Java, which compiles with the JDK's `javac` and runs no Maven or Gradle build,
+`scip-java` again for Kotlin, its Kotlin analysis handed the classes `javac` built of the Java, and
 `scip-clang` for C and C++, handed a compile database Logos writes from the files' paths, never the
 repository's own, and `scip-dotnet` for C#, handed a project Logos writes from the files' paths,
 with no package restored; without it, the links are read from the text by each language's own
-rules, best effort — for Rust and Python; a TypeScript, JavaScript, Go, Java, C, C++ or C# file's
-links come from the compiler alone, but that an import written as a path from the file's folder,
+rules, best effort — for Rust and Python; a TypeScript, JavaScript, Go, Java, Kotlin, C, C++ or C#
+file's links come from the compiler alone, but that a Java call of a Kotlin function, which `javac`
+compiling without the Kotlin can only guess at, is joined to the function, best effort, and that an import written as a path from the file's folder,
 `./x` or `../x`, is joined to the file it names wherever the compiler did not join it, as it never
 does a component's, which no compiler Logos runs reads), says what the index covers, the code no language reads among it (`logos status`), and the
 links between the parts under a path (`logos links`), and keeps decisions as records on the part

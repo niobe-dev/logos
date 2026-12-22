@@ -36,13 +36,16 @@
 //! of Logos's own handed to it, naming as its sources the Java files
 //! indexed and no classpath, annotation processor or option. It compiles
 //! them with the JDK's `javac` and its own plugin alone — never a Kotlin
-//! file, which it would otherwise take too, nor a file git ignores — so it
+//! file, which it would otherwise take too and which the Kotlin reader has
+//! indexed in a run of its own, nor a file git ignores — so it
 //! runs no Maven, Gradle or sbt and no code of the repository's, and
 //! writes the classes into a temporary directory it removes. What does not
 //! compile without the project's dependencies is still indexed where javac
 //! can place it; a name it cannot resolve it names as though it were the
 //! repository's own, defining it nowhere, and [`Java::guessed`] tells it
-//! from one that is, so it joins nothing. It compiles the whole root in one
+//! from one that is, so it joins nothing — but a guess at a Kotlin
+//! function's name, which [`Java::meant`] reads as the function, joined as
+//! a best effort. It compiles the whole root in one
 //! `javac`, so two files declaring one class — as a project keeping two
 //! flavours of its sources does — are a duplicate javac refuses, the file
 //! it refuses left unindexed and its links to the syntax tier, which reads
@@ -60,7 +63,7 @@ use tree_sitter::{Node, Parser};
 use crate::grammar::{Grammar, JAVA};
 use crate::language::{Directory, Indexer, Invocation, Language, Reading, undefined};
 use crate::tokens::{comments_above, feed, last_row};
-use crate::{FileItems, Item, LARGEST, Manifest, Place, Span, Surroundings, SyntaxError};
+use crate::{FileItems, Item, LARGEST, Manifest, Place, Rule, Span, Surroundings, SyntaxError};
 
 /// The version of what [`Java`] reads a file into: an index keys every Java
 /// store by it, so raising it has every Java file read again.
@@ -81,12 +84,14 @@ const CONSTRUCTOR: &str = "<init>";
 const CONFIGURATION: &str = "scip-java.json";
 
 /// scip-java, compiling with `javac` alone the Java files indexed.
-const SCIP_JAVA: Indexer = Indexer {
+pub(crate) const SCIP_JAVA: Indexer = Indexer {
+    name: "scip-java",
     program: "scip-java",
     directory: Directory::Root,
     arguments: scip_java_arguments,
     environment: |_| Vec::new(),
     files: scip_java_configuration,
+    before: None,
 };
 
 /// The declarations that are types.
@@ -156,18 +161,95 @@ impl Language for Java {
     fn guessed(&self, symbol: &Symbol, defined: &dyn Fn(&Symbol) -> bool) -> bool {
         undefined(symbol, PACKAGE, defined)
     }
+
+    /// javac, compiling Java without the Kotlin beside it, guesses a
+    /// Kotlin function called from Java as a type of the function's name
+    /// under the class it is called on: `Square#inUnits#`,
+    /// ``Square#`<init>`#`` for a constructor, `ShapeKt#largest#` for a
+    /// top-level function, which the JVM sees as a static method of a class
+    /// named after its file. Such a guess stands for the first of these
+    /// that is known: the method of that name under the class, the method
+    /// under its companion object, and, under a class named `…Kt`, the
+    /// function of that name in the class's namespaces. The method meant is
+    /// the first of its name, since the guess does not say which overload.
+    fn meant(&self, symbol: &Symbol, known: &dyn Fn(&Symbol) -> bool) -> Option<(Symbol, Rule)> {
+        jvm_name(symbol, known).map(|meant| (meant, Rule::JvmName))
+    }
 }
+
+/// The function a guess of javac's at a Kotlin function's name stands for,
+/// as [`Java::meant`] reads it.
+fn jvm_name(symbol: &Symbol, known: &dyn Fn(&Symbol) -> bool) -> Option<Symbol> {
+    let descriptors = symbol.descriptors();
+    let Descriptor::Type(name) = descriptors.last() else {
+        return None;
+    };
+    let owner: Vec<Descriptor> = descriptors
+        .iter()
+        .take(descriptors.len().saturating_sub(1))
+        .cloned()
+        .collect();
+    let Some(Descriptor::Type(class)) = owner.last() else {
+        return None;
+    };
+    let method = Descriptor::Method {
+        name: name.clone(),
+        disambiguator: None,
+    };
+    let under = |mut descriptors: Vec<Descriptor>, added: &[Descriptor]| {
+        descriptors.extend_from_slice(added);
+        Symbol::new(
+            symbol.manager(),
+            symbol.package(),
+            NonEmpty::from_vec(descriptors)?,
+        )
+        .ok()
+    };
+    let companion = Descriptor::Type(Name::new(COMPANION).ok()?);
+    let mut candidates = vec![
+        under(owner.clone(), std::slice::from_ref(&method)),
+        under(owner.clone(), &[companion, method.clone()]),
+    ];
+    if class.as_str().len() > FILE_CLASS.len() && class.as_str().ends_with(FILE_CLASS) {
+        let namespaces = owner
+            .iter()
+            .take(owner.len().saturating_sub(1))
+            .cloned()
+            .collect();
+        candidates.push(under(namespaces, &[method]));
+    }
+    candidates
+        .into_iter()
+        .flatten()
+        .find(|candidate| known(candidate))
+}
+
+/// What Kotlin names a class's companion object that names it no other way.
+const COMPANION: &str = "Companion";
+
+/// What the class the JVM sees a Kotlin file's top-level functions in ends
+/// with, after the file's name.
+const FILE_CLASS: &str = "Kt";
 
 /// scip-java's arguments: the build tool that reads a configuration, the
 /// one written into the work directory, the index written where
 /// `invocation` says and the files it writes on the way into the work
 /// directory.
 fn scip_java_arguments(invocation: &Invocation<'_>) -> Vec<OsString> {
+    scip_java_arguments_with(invocation, CONFIGURATION)
+}
+
+/// scip-java's arguments, reading the configuration written into the work
+/// directory as `configuration`.
+pub(crate) fn scip_java_arguments_with(
+    invocation: &Invocation<'_>,
+    configuration: &str,
+) -> Vec<OsString> {
     vec![
         OsString::from("index"),
         OsString::from("--build-tool=scip"),
         OsString::from("--scip-config"),
-        invocation.work.join(CONFIGURATION).into_os_string(),
+        invocation.work.join(configuration).into_os_string(),
         OsString::from("--output"),
         invocation.written.as_os_str().to_owned(),
         OsString::from("--targetroot"),
