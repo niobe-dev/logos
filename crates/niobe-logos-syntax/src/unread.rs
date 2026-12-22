@@ -51,9 +51,6 @@ const KINDS: &[(&str, &[&str])] = &[
     ("Shell", &["sh", "bash", "zsh", "fish"]),
     ("PowerShell", &["ps1", "psm1"]),
     ("Batch", &["bat", "cmd"]),
-    ("Vue", &["vue"]),
-    ("Svelte", &["svelte"]),
-    ("Astro", &["astro"]),
     ("MDX", &["mdx"]),
     ("Handlebars", &["hbs", "handlebars"]),
     ("EJS", &["ejs"]),
@@ -105,7 +102,7 @@ mod tests {
     #[test]
     fn a_file_is_named_by_its_extension_in_any_case() {
         assert_eq!(of("app/src/Main.kt"), Some("Kotlin"));
-        assert_eq!(of("web/App.vue"), Some("Vue"));
+        assert_eq!(of("docs/Intro.MDX"), Some("MDX"));
         assert_eq!(of("analysis/fit.R"), Some("R"));
         assert_eq!(of("boot/start.S"), Some("Assembly"));
         assert_eq!(of("ios/Shapes.swift"), Some("Swift"));

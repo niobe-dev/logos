@@ -20,6 +20,7 @@
 //! effort, labelled with the rule that joined it, until a compiler's answer
 //! replaces it.
 
+mod components;
 mod cpp;
 mod csharp;
 mod described;
@@ -44,6 +45,7 @@ use std::ops::Range;
 use niobe_logos_core::symbol::SymbolError;
 use niobe_logos_core::{NodeKind, Sha256, Symbol};
 
+pub use components::{ASTRO_PARSER, Astro, SVELTE_PARSER, Svelte, VUE_PARSER, Vue};
 pub use cpp::{CPP_PARSER, Cpp};
 pub use csharp::{CSHARP_PARSER, CSharp};
 pub use described::{Described, Description, DescriptionError, Module};

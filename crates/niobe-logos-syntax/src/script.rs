@@ -35,12 +35,16 @@
 //! `}` or `>`, or how JSX text is spaced.
 //!
 //! What a file uses is not read, but for the lines its imports and
-//! re-exports are written on, each kept as an import naming no path, so a
-//! compiler's use found on one is read as the import it is, scip-typescript
-//! marking none: the compiler tier answers a TypeScript or JavaScript
-//! file's uses, scip-typescript run by `index --precise` over
-//! every project the repository lists, deepest first, so a file is compiled
-//! under the nearest `tsconfig.json` above it.
+//! re-exports are written on, each kept as an import, so a compiler's use
+//! found on one is read as the import it is, scip-typescript marking none:
+//! the compiler tier answers a TypeScript or JavaScript file's uses,
+//! scip-typescript run by `index --precise` over every project the
+//! repository lists, deepest first, so a file is compiled under the nearest
+//! `tsconfig.json` above it. An import written as a path from the file's
+//! folder (`./`, `../`) — a static `import`, an `export … from`, an
+//! `import()` or a `require()` — names that path too, which the graph joins
+//! to the file it names wherever no compiler can, as for a Vue, Svelte or
+//! Astro component, which scip-typescript does not read.
 
 use std::cmp::Reverse;
 use std::collections::BTreeSet;
@@ -53,7 +57,7 @@ use tree_sitter::{Node, Parser};
 
 use crate::grammar::{Grammar, SCRIPT};
 use crate::language::{Directory, Indexer, Invocation, Language, Reading};
-use crate::reference::Reference;
+use crate::reference::{Candidate, Path, Reference, Root, Rule};
 use crate::surroundings::is_field;
 use crate::tokens::{feed, last_row};
 use crate::{FileItems, Item, LARGEST, Manifest, Place, Span, Surroundings, SyntaxError};
@@ -62,10 +66,10 @@ use niobe_logos_core::link::LinkKind;
 /// The version of what [`TypeScript`] reads a file into: an index keys
 /// every TypeScript store by it, so raising it has every TypeScript file
 /// read again.
-pub const TYPESCRIPT_PARSER: &str = "typescript/2";
+pub const TYPESCRIPT_PARSER: &str = "typescript/3";
 
 /// The version of what [`JavaScript`] reads a file into.
-pub const JAVASCRIPT_PARSER: &str = "javascript/2";
+pub const JAVASCRIPT_PARSER: &str = "javascript/3";
 
 /// The package manager a TypeScript or JavaScript symbol names.
 const MANAGER: &str = "npm";
@@ -85,7 +89,7 @@ const TSCONFIG: Manifest = Manifest {
 };
 
 /// The files a TypeScript or JavaScript file is placed by.
-const MANIFESTS: &[Manifest] = &[PACKAGE_JSON, TSCONFIG];
+pub(crate) const MANIFESTS: &[Manifest] = &[PACKAGE_JSON, TSCONFIG];
 
 /// The package scip-typescript writes where no `package.json` names one:
 /// SCIP's spelling of an empty field.
@@ -194,7 +198,7 @@ impl Language for JavaScript {
 
 /// Which grammar a file is read with, by its name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Dialect {
+pub(crate) enum Dialect {
     TypeScript,
     Tsx,
     JavaScript,
@@ -238,7 +242,7 @@ fn no_package(_: &str) -> Option<String> {
 /// names one names, or in none from the first folder holding a
 /// `tsconfig.json`, or the root; as each folder from there down and its own
 /// name.
-fn place(path: &RepoPath, around: &Surroundings) -> Place {
+pub(crate) fn place(path: &RepoPath, around: &Surroundings) -> Place {
     let parts: Vec<&str> = path.parts().collect();
     for depth in (0..parts.len()).rev() {
         let folder = parts.get(..depth).unwrap_or_default().join("/");
@@ -301,14 +305,27 @@ fn scip_typescript_arguments(invocation: &Invocation<'_>) -> Vec<OsString> {
 }
 
 fn read(source: &str, place: &Place, reading: Reading) -> Result<FileItems, SyntaxError> {
-    if source.len() > LARGEST {
-        return Err(SyntaxError::TooLarge);
-    }
     let dialect = place
         .module()
         .last()
         .and_then(|name| Dialect::of(name))
         .unwrap_or(Dialect::TypeScript);
+    read_in(source, place, reading, dialect, &[])
+}
+
+/// What the script `source` holds, read with `dialect`'s grammar, from the
+/// `ranges` of it alone where any are given — a component's script blocks —
+/// so every line and byte is still counted from the file's top.
+pub(crate) fn read_in(
+    source: &str,
+    place: &Place,
+    reading: Reading,
+    dialect: Dialect,
+    ranges: &[tree_sitter::Range],
+) -> Result<FileItems, SyntaxError> {
+    if source.len() > LARGEST {
+        return Err(SyntaxError::TooLarge);
+    }
     let prefix = place
         .module()
         .iter()
@@ -326,6 +343,11 @@ fn read(source: &str, place: &Place, reading: Reading) -> Result<FileItems, Synt
     parser
         .set_language(&dialect.language())
         .map_err(|_| SyntaxError::Parser)?;
+    if !ranges.is_empty() {
+        parser
+            .set_included_ranges(ranges)
+            .map_err(|_| SyntaxError::Parser)?;
+    }
     let tree = parser.parse(source, None).ok_or(SyntaxError::Parser)?;
     let mut reader = Reader {
         grammar: &SCRIPT,
@@ -350,14 +372,17 @@ fn read(source: &str, place: &Place, reading: Reading) -> Result<FileItems, Synt
     file.duplicates = duplicates;
     file.unnamed = unnamed;
     if reading == Reading::Whole {
-        file.references = import_lines(root);
+        file.references = import_lines(root, source.as_bytes());
+        file.references
+            .extend(loaded_paths(root, source.as_bytes(), file.items()));
     }
     Ok(file)
 }
 
 /// Each line an `import` or a re-export at the module's top is written on,
-/// as an import naming no path: what it imports is the compiler's to say.
-fn import_lines(root: Node<'_>) -> Vec<Reference> {
+/// as an import: what it imports is the compiler's to say, but the first
+/// line of one written as a path from the file's folder names that path.
+fn import_lines(root: Node<'_>, source: &[u8]) -> Vec<Reference> {
     children(root)
         .into_iter()
         .filter(|node| {
@@ -365,14 +390,83 @@ fn import_lines(root: Node<'_>) -> Vec<Reference> {
                 || (node.kind() == "export_statement"
                     && node.child_by_field_name("source").is_some())
         })
-        .flat_map(|node| node.start_position().row..=last_row(node))
-        .map(|row| Reference {
-            from: None,
-            kind: LinkKind::Imports,
-            line: row.saturating_add(1),
-            candidates: Vec::new(),
+        .flat_map(|node| {
+            let first = node.start_position().row;
+            let path = node
+                .child_by_field_name("source")
+                .and_then(|written| relative_path(written, source));
+            (first..=last_row(node)).map(move |row| Reference {
+                from: None,
+                kind: LinkKind::Imports,
+                line: row.saturating_add(1),
+                candidates: if row == first {
+                    path.clone().into_iter().collect()
+                } else {
+                    Vec::new()
+                },
+            })
         })
         .collect()
+}
+
+/// Each `import("./…")` and `require("./…")` of a path from the file's
+/// folder, anywhere in it, as an import from the narrowest of `items`
+/// holding it.
+fn loaded_paths(root: Node<'_>, source: &[u8], items: &[Item]) -> Vec<Reference> {
+    let mut found = Vec::new();
+    let mut stack = vec![root];
+    while let Some(node) = stack.pop() {
+        if node.kind() == "call_expression"
+            && let Some(function) = node.child_by_field_name("function")
+            && (function.kind() == "import"
+                || (function.kind() == "identifier"
+                    && function.utf8_text(source).ok() == Some("require")))
+            && let Some(arguments) = node.child_by_field_name("arguments")
+            && let Some(first) = arguments.named_child(0)
+            && let Some(path) = relative_path(first, source)
+        {
+            let at = node.start_byte();
+            let from = items
+                .iter()
+                .filter(|item| item.span().bytes().contains(&at))
+                .min_by_key(|item| item.span().bytes().len())
+                .map(|item| item.symbol().clone());
+            found.push(Reference {
+                from,
+                kind: LinkKind::Imports,
+                line: node.start_position().row.saturating_add(1),
+                candidates: vec![path],
+            });
+        }
+        stack.extend(children(node).into_iter().rev());
+    }
+    found
+}
+
+/// The path a string literal writes from the file's folder, `./` or
+/// `../` first, as a candidate the graph joins to the file it names.
+fn relative_path(written: Node<'_>, source: &[u8]) -> Option<Candidate> {
+    if written.kind() != "string" {
+        return None;
+    }
+    let text = written.utf8_text(source).ok()?;
+    let inner = text.get(1..text.len().checked_sub(1)?)?;
+    if !(inner.starts_with("./") || inner.starts_with("../")) {
+        return None;
+    }
+    let path = inner.split(['?', '#']).next().unwrap_or_default();
+    let segments: Vec<String> = path
+        .split('/')
+        .filter(|segment| !segment.is_empty() && *segment != ".")
+        .map(str::to_owned)
+        .collect();
+    (!segments.is_empty()).then_some(Candidate {
+        path: Path {
+            root: Root::Folder,
+            segments,
+        },
+        rule: Rule::ImportPath,
+    })
 }
 
 /// What a declaration is to the reader.

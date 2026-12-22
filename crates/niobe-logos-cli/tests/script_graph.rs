@@ -18,7 +18,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use niobe_logos_cli::graph::{self, Compiled, File, Graph};
-use niobe_logos_core::{Known, LinkKind, NodeId, RepoPath, Sha256, Symbol};
+use niobe_logos_core::{Known, Label, LinkKind, NodeId, RepoPath, Sha256, Symbol};
 use niobe_logos_scip::Scip;
 use niobe_logos_syntax::{FileItems, Languages, Reading, Surroundings};
 
@@ -57,14 +57,22 @@ struct Read {
     items: FileItems,
 }
 
+/// The fixture's root and every `package.json` it lists with the name each
+/// holds.
+fn surroundings(name: &str) -> Surroundings {
+    let text = |path: &RepoPath| fs::read_to_string(fixture(name).join(path.as_str())).ok();
+    let mut around = Surroundings::new(name);
+    for (path, package) in Languages::built_in().read_manifests(&listing(name), text) {
+        around.add(&path, package);
+    }
+    around
+}
+
 fn read(name: &str) -> Vec<Read> {
     let languages = Languages::built_in();
     let listed = listing(name);
     let text = |path: &RepoPath| fs::read_to_string(fixture(name).join(path.as_str())).ok();
-    let mut around = Surroundings::new(name);
-    for (path, package) in languages.read_manifests(&listed, text) {
-        around.add(&path, package);
-    }
+    let around = surroundings(name);
     listed
         .iter()
         .filter_map(|path| {
@@ -258,9 +266,113 @@ fn a_typescript_file_changed_since_the_compiler_read_it_has_no_uses_until_it_is_
     assert_eq!(graph.counts().best_effort, 1);
     let text =
         graph::build(&files(&read), &HashMap::new(), &Languages::built_in()).expect("a graph");
+    let mut by_path: Vec<(String, String)> = text
+        .uses()
+        .iter()
+        .map(|one| {
+            assert_eq!(one.kind, LinkKind::Imports);
+            assert_eq!(
+                one.known,
+                Known::BestEffort(Label::new("import-path").expect("a label"))
+            );
+            (one.from.to_string(), one.to.to_string())
+        })
+        .collect();
+    by_path.sort();
+    assert_eq!(
+        by_path,
+        [
+            (
+                "packages/report/src/legacy.js",
+                "packages/report/src/report.ts"
+            ),
+            (
+                "packages/shapes/src/index.ts",
+                "packages/shapes/src/shape.ts"
+            ),
+            (
+                "packages/shapes/src/index.ts",
+                "packages/shapes/src/square.ts"
+            ),
+            (
+                "packages/shapes/src/square.ts",
+                "packages/shapes/src/shape.ts"
+            ),
+            ("scripts/run.ts", "packages/shapes/src/index.ts"),
+        ]
+        .map(|(from, to)| (from.to_owned(), to.to_owned())),
+        "with no compiler, only an import written as a path from the file's folder joins, to \
+         the file it names"
+    );
+}
+
+/// `source` read as the file at `written` in the `tscalls` fixture.
+fn read_written(written: &str, source: &str) -> Read {
+    let languages = Languages::built_in();
+    let path = RepoPath::new(written).expect("a path inside the fixture");
+    let language = languages.of(&path).expect("a language claims it");
+    let items = language
+        .read(
+            source,
+            &language.place(&path, &surroundings(CALLS)),
+            Reading::Whole,
+        )
+        .expect("a small source reads");
+    Read {
+        path,
+        content: Sha256::of(source.as_bytes()),
+        items,
+    }
+}
+
+#[test]
+fn a_component_no_compiler_reads_is_joined_by_the_path_it_is_imported_by_and_imports_by() {
+    let mut read = read(CALLS);
+    let run = read
+        .iter_mut()
+        .find(|file| file.path.as_str() == "scripts/run.ts")
+        .expect("the fixture holds scripts/run.ts");
+    let source = fs::read_to_string(fixture(CALLS).join("scripts/run.ts")).expect("it is there");
+    let lines = source.lines().count();
+    *run = read_written(
+        "scripts/run.ts",
+        &format!("{source}import Panel from \"./Panel.vue\";\n"),
+    );
+    read.push(read_written(
+        "scripts/Panel.vue",
+        "<template><p>{{ shown }}</p></template>\n<script setup lang=\"ts\">\nimport { total } from \"../packages/shapes/src/index\";\nfunction shown(): number {\n  return 1;\n}\n</script>\n",
+    ));
+    let scip = index(CALLS);
+    let graph = graph_of(&read, &scip, &[]);
+
+    let import_path = Known::BestEffort(Label::new("import-path").expect("a label"));
+    let joined: Vec<(String, String)> = graph
+        .uses()
+        .iter()
+        .filter(|one| one.known == import_path)
+        .map(|one| (one.from.to_string(), one.to.to_string()))
+        .collect();
+    assert_eq!(
+        joined,
+        [
+            ("scripts/run.ts", "scripts/Panel.vue"),
+            ("scripts/Panel.vue", "packages/shapes/src/index.ts"),
+        ]
+        .map(|(from, to)| (from.to_owned(), to.to_owned())),
+        "the compiled file's import of the component on line {}, and the component's own",
+        lines.saturating_add(1)
+    );
+    assert_eq!(
+        graph.uses().len(),
+        29 + 2,
+        "the compiler's 29, none of them joined again by path"
+    );
     assert!(
-        text.uses().is_empty(),
-        "no use of a TypeScript or JavaScript file is read from the text"
+        graph
+            .tree()
+            .get(&node("npm . . scripts/`Panel.vue`/shown()."))
+            .is_some(),
+        "the component's function is a part of it"
     );
 }
 

@@ -20,8 +20,8 @@ use std::path::Path;
 use niobe_logos_core::sha256::Hasher;
 use niobe_logos_core::{LinkKind, NodeKind, RepoPath, Symbol};
 use niobe_logos_syntax::{
-    FileItems, Item, JAVASCRIPT_PARSER, JavaScript, Language, Languages, Reading, Surroundings,
-    TYPESCRIPT_PARSER, TypeScript,
+    FileItems, Item, JAVASCRIPT_PARSER, JavaScript, Language, Languages, Reading, Root, Rule,
+    Surroundings, TYPESCRIPT_PARSER, TypeScript,
 };
 
 const FIXTURE: &str = "tests/fixtures/tsshapes";
@@ -248,11 +248,11 @@ fn each_line_range_maps_to_the_node_written_by_hand() {
 /// that stores them so.
 const STORED: [(&str, &str); 2] = [
     (
-        "typescript/2",
-        "sha256:b924e8ab44b58a4637951c85738cab32a7b3f44485c1aa55deda61d5fd236bf8",
+        "typescript/3",
+        "sha256:d4a1711bd5b5945593838695c3e5897d6d63bb3a360392f760c6d419630b75fc",
     ),
     (
-        "javascript/2",
+        "javascript/3",
         "sha256:68101ddfffc41fdb154eef8aeacea77d8ce8fdb4a86c6c6416d4db77b7590516",
     ),
 ];
@@ -555,21 +555,74 @@ fn line_breaks_inside_jsx_text_change_no_hash() {
     assert_ne!(at(&one), at(&changed));
 }
 
-#[test]
-fn each_line_of_an_import_or_a_re_export_at_the_top_is_read_as_an_import_naming_no_path() {
-    let read = read(
-        "import a from \"./a\";\nimport {\n  b,\n  c,\n} from \"./b\";\nexport { d } from \"./d\";\nexport * from \"./e\";\nexport const f = 1;\nnamespace N {\n  export import g = h.g;\n}\nconst i = require(\"./i\");\n",
-    );
-    let lines: Vec<usize> = read
+/// Each import a file holds, as the line it is on, whom it is written in
+/// and the path from the file's folder it names, segments joined by `/`.
+fn imports(items: &FileItems) -> Vec<(usize, Option<String>, Vec<String>)> {
+    items
         .references()
         .iter()
         .map(|reference| {
             assert_eq!(reference.kind(), LinkKind::Imports);
-            assert!(reference.candidates().is_empty());
-            reference.line()
+            let paths = reference
+                .candidates()
+                .iter()
+                .map(|candidate| {
+                    assert_eq!(candidate.rule(), Rule::ImportPath);
+                    assert_eq!(candidate.path().root(), &Root::Folder);
+                    candidate.path().segments().join("/")
+                })
+                .collect();
+            (
+                reference.line(),
+                reference.from().map(ToString::to_string),
+                paths,
+            )
         })
-        .collect();
-    assert_eq!(lines, [1, 2, 3, 4, 5, 6, 7]);
+        .collect()
+}
+
+#[test]
+fn each_line_of_an_import_or_a_re_export_at_the_top_is_read_as_an_import_its_first_naming_a_relative_path()
+ {
+    let read = read(
+        "import a from \"./a\";\nimport {\n  b,\n  c,\n} from \"../up/b.js\";\nexport { d } from \"./d?raw\";\nexport * from \"pkg\";\nexport const f = 1;\nnamespace N {\n  export import g = h.g;\n}\n",
+    );
+    let found = imports(&read);
+    let expected: Vec<(usize, Option<String>, Vec<String>)> = vec![
+        (1, None, vec!["a".to_owned()]),
+        (2, None, vec!["../up/b.js".to_owned()]),
+        (3, None, vec![]),
+        (4, None, vec![]),
+        (5, None, vec![]),
+        (6, None, vec!["d".to_owned()]),
+        (7, None, vec![]),
+    ];
+    assert_eq!(found, expected);
+}
+
+#[test]
+fn an_import_or_a_require_called_anywhere_names_its_relative_path_from_the_narrowest_part_holding_it()
+ {
+    let read = read(
+        "const i = require(\"./i\");\nexport function load() {\n  const run = () => import(\"./lazy/./j\");\n  return require(`./k`), require(\"l\"), run;\n}\n",
+    );
+    let load = item(&read, "load().").symbol().to_string();
+    let found = imports(&read);
+    let i = found
+        .iter()
+        .find(|(line, _, _)| *line == 1)
+        .expect("the require on line 1 is read");
+    assert_eq!(i.2, ["i"]);
+    assert_ne!(i.1.as_deref(), Some(load.as_str()));
+    assert!(
+        found.contains(&(3, Some(load), vec!["lazy/j".to_owned()])),
+        "{found:?}"
+    );
+    assert_eq!(
+        found.len(),
+        2,
+        "a template or a package names no path: {found:?}"
+    );
 }
 
 #[test]

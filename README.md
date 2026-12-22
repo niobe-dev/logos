@@ -22,14 +22,16 @@ meant for any coding agent.
 ## Status
 
 **Early.** This build indexes a repository's Rust, Python, TypeScript, JavaScript, Go, Java, C,
-C++ and C# files (`logos index`, with `--precise` for the compiler's view through `rust-analyzer` for
+C++ and C# files, and the scripts of its Vue, Svelte and Astro components (`logos index`, with `--precise` for the compiler's view through `rust-analyzer` for
 Rust, `scip-python` for Python, `scip-typescript` for TypeScript and JavaScript, `scip-go` for Go,
 `scip-java` for Java, which compiles with the JDK's `javac` and runs no Maven or Gradle build, and
 `scip-clang` for C and C++, handed a compile database Logos writes from the files' paths, never the
 repository's own, and `scip-dotnet` for C#, handed a project Logos writes from the files' paths,
 with no package restored; without it, the links are read from the text by each language's own
 rules, best effort — for Rust and Python; a TypeScript, JavaScript, Go, Java, C, C++ or C# file's
-links come from the compiler alone), says what the index covers, the code no language reads among it (`logos status`), and the
+links come from the compiler alone, but that an import written as a path from the file's folder,
+`./x` or `../x`, is joined to the file it names wherever the compiler did not join it, as it never
+does a component's, which no compiler Logos runs reads), says what the index covers, the code no language reads among it (`logos status`), and the
 links between the parts under a path (`logos links`), and keeps decisions as records on the part
 they are about (`logos decide`, `logos decisions`, `logos init`; the format is in
 [`docs/records.md`](docs/records.md)). It reads from git what kind of work changed each part, and

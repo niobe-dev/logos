@@ -169,6 +169,7 @@ impl Writer {
                     self.tag(1);
                     self.text(name);
                 }
+                Root::Folder => self.tag(2),
             }
             self.count(candidate.path.segments.len());
             candidate
@@ -334,6 +335,7 @@ impl Reader<'_> {
         match self.tag()? {
             0 => Ok(Root::This),
             1 => self.text().map(Root::Other),
+            2 => Ok(Root::Folder),
             _ => {
                 self.at = self.at.saturating_sub(1);
                 self.refused()
@@ -413,6 +415,7 @@ const fn rule(rule: Rule) -> u8 {
         Rule::EnclosingScope => 8,
         Rule::SelfAttribute => 9,
         Rule::ReExport => 10,
+        Rule::ImportPath => 11,
     }
 }
 

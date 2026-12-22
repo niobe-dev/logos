@@ -155,7 +155,7 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   (`file_named`) and which it names where they are declared as it names a use
   (`declared_outside_functions`), and resolves the uses of the files it read by its
   own rules (`Language::resolve`); `Languages` is the set a run reads in — Rust, Python,
-  TypeScript, JavaScript, Go, Java, C and C++, and C# built in, no two naming one parser, a file read in the first that claims it, and its uses resolved by
+  TypeScript, JavaScript, Vue, Svelte, Astro, Go, Java, C and C++, and C# built in, no two naming one parser, a file read in the first that claims it, and its uses resolved by
   that language alone (`Languages::resolve`), so no Rust rule joins a Python use — and nothing
   outside a language's own module names its extension, its reader or its indexer. A language
   the user adds joins the set after the built-in ones (`Languages::built_in_and`), refused
@@ -228,9 +228,20 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   public members' — neither `#private` nor `private` or `protected` — a binding's names and
   types and a function's parameters without its value, a namespace's own exports, and anything
   else exported as written; CommonJS's `module.exports` is not read. Its uses are not read from
-  the text, so its links come from the compiler tier alone; read whole, each line of an import or
-  a re-export at the top of a file is kept as an import naming no path, so a use the compiler
-  reads there is an import, since scip-typescript marks none. Its indexer, for both languages,
+  the text, so its links come from the compiler tier alone, but for its imports by path; read
+  whole, each line of an import or a re-export at the top of a file is kept as an import, so a use
+  the compiler reads there is an import, since scip-typescript marks none, the first line naming
+  the path written where it opens `./` or `../` (`Root::Folder`, `Rule::ImportPath`), its `?` or
+  `#` part cut, and so is each `import()` or `require()` of such a path, from the narrowest part
+  holding it. `components.rs` is `Vue` (`.vue`), `Svelte` (`.svelte`) and `Astro` (`.astro`),
+  each a parser of its own and placed and named as a TypeScript file of that name is: a Vue or
+  Svelte file's `<script>` blocks, found by a scan that passes over comments and a `<style>`'s
+  text, all read with one grammar — TSX's where a block's `lang` is `tsx`, TypeScript's where one
+  is `ts`, JavaScript's otherwise — through `set_included_ranges`, so a part's lines and bytes are
+  the file's own; a script with a `src`, one inside a Vue `<template>` or a Svelte
+  `<svelte:head>`, the template and an Astro file's `<script>` tags, which run in the browser,
+  not read; an Astro file's frontmatter read as TypeScript. No compiler reads these files,
+  scip-typescript among them, so their uses are the imports by path alone. Its indexer, for both languages,
   is scip-typescript, run once as `index --output <file> --no-progress-bar` and every folder
   holding a listed `tsconfig.json`, the deepest first, since it indexes a file under the first
   project holding it, each written `./<folder>` or `.` so none reads as an option; it is not
@@ -342,9 +353,10 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   `Directory.Packages.props` MSBuild would import from above the work directory turned off by the
   environment, which MSBuild reads as properties before importing any. A type a package defines
   or a file a source generator writes is not there. `unread.rs` names the kind of code a file no
-  language reads holds by its extension, case ignored — Kotlin, Swift, Vue, SQL and some forty
+  language reads holds by its extension, case ignored — Kotlin, Swift, MDX, SQL and some forty
   more — so the index can say what it left out: a file with no extension, a dotfile and one of a
-  kind the table does not name are counted as nothing. `grammar.rs` is the node
+  kind the table does not name are counted as nothing; a Vue, Svelte or Astro file is read, and
+  so counted by no kind. `grammar.rs` is the node
   kinds the reader acts on, per grammar — a `Grammar` borrows its tables, so a described
   language's is made from its description — and the kinds a hash marks where they start and end
   (`marked`): Python's blocks and statements, since indentation is no token, so a statement
@@ -374,7 +386,7 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   scope, an import followed through four more at most and sixteen scopes looked through at most,
   so no file makes a use cost more. `reference.rs` is that use, its paths and the `Rule` that gave
   each, which a joined use is labelled with — Python's own among them: `import-statement`,
-  `enclosing-scope`, `self-attribute` and `re-export`. `resolve.rs` joins the uses of a set of
+  `enclosing-scope`, `self-attribute` and `re-export`, and TypeScript's `import-path`. `resolve.rs` joins the uses of a set of
   Rust files to the
   parts they reach by name — a call among functions, a type among types and modules, an import
   among both, a path opening with another crate's library name in that package, and
@@ -408,7 +420,10 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   surface rules on small sources — a reformat, a `;` left out, a trailing comma, a line broken in
   JSX text, a statement moved into or out of a block, an overload or decorator added — thousands
   of seeded random sources in three dialects to reading into well-formed parts, and hundreds of
-  seeded respacings, a `;` left out among them, to hashing as the source did; `tests/go.rs` holds
+  seeded respacings, a `;` left out among them, to hashing as the source did, and the paths an
+  import, an `import()` and a `require()` name; `tests/components.rs` reads a Vue, a Svelte and an
+  Astro component for the scripts read and those passed over, their lines counted from the file's
+  top and their imports by path, and each `lang` for the grammar it picks; `tests/go.rs` holds
   the `tests/fixtures/goshapes/` repository — a module at the root and one nested in it, a method
   written in another file than its type, a test file of the package and one of an external test
   package, a grouped `type ( … )`, generics and `func _()` — to its README's tables, worked out by
@@ -646,6 +661,11 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   the compiler's, exact, for each file whose content is what its SCIP document was read from, and
   the syntax tier's, best effort, for every other — each compiler use's kind and way read from the
   path the file writes on its line, an import where the syntax tier read an import on the line,
+  and an import written as a path from the file's folder (`imported_paths`) joined, best effort
+  under `import-path` and direct, to the file it names — itself, a `.ts` or `.tsx` written as the
+  `.js` it compiles to, with one of `TRIED`'s extensions after it, or a folder's `index` — from a
+  file whose content is not what the compiler read, or to one the compiler never read, a
+  component among them, and never where the compiler read both,
   a call where it reaches a function named as written and nothing writes the way, a `const`
   holding an arrow function among them; a name written once is one use, however many
   declarations the compiler names there — the first of them that adds to none
@@ -800,7 +820,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   a method of a `partial` class's part edited since unjoined rather than joined to its other part.
   `tests/script_graph.rs` builds the graph for the `tscalls` fixture and holds its callers and
   links to that README, a file edited since the compiler read it left with no use, since no use of
-  TypeScript or JavaScript is read from the text, and for the `tsmerge` fixture, one use for each
+  TypeScript or JavaScript is read from the text but an import by path, a component no compiler
+  reads joined by the path it is imported by and imports by, and for the `tsmerge` fixture, one use for each
   name written, of the declaration that is not an addition, to that README.
   `tests/language.rs` hands the indexer a toy language beside Rust, read through the `Language`
   interface alone — claimed, parsed, in the tree, decided on and read through its history — and

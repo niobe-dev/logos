@@ -237,6 +237,8 @@ impl Index {
         let name = match candidate.path().root() {
             Root::This => Some(package),
             Root::Other(library) => self.libraries.get(library).map(String::as_str),
+            // A file's path is the graph's to join, whatever language it is in.
+            Root::Folder => None,
         };
         let Some(found) = name.and_then(|name| self.packages.get(name)) else {
             return Reach::None;

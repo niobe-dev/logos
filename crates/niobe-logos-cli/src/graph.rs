@@ -37,7 +37,7 @@ use niobe_logos_core::symbol::Descriptor;
 use niobe_logos_core::{NonEmpty, RepoPath, Sha256, Symbol};
 use niobe_logos_index::{Index, IndexError, Precise, Snapshot};
 use niobe_logos_scip::{Document, Occurrence, Role};
-use niobe_logos_syntax::{Candidate, FileItems, Item, Language, Languages, ReadFile, Root};
+use niobe_logos_syntax::{Candidate, FileItems, Item, Language, Languages, ReadFile, Root, Rule};
 
 /// What the index holds of a repository, read back to build its graph from.
 #[derive(Debug, Clone)]
@@ -326,7 +326,114 @@ pub fn build(
                 .map(|resolved| resolved.used().clone()),
         );
     }
+    uses.extend(imported_paths(files, compiled, &parts));
     Ok(Graph { tree, uses, counts })
+}
+
+/// The extensions a bundler tries, in order, after a path written without
+/// one: the script files first, then the components no compiler reads.
+const TRIED: [&str; 11] = [
+    "ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs", "vue", "svelte", "astro",
+];
+
+/// Each import written as a path from the importing file's folder, joined
+/// to the file it names, best effort, wherever the compiler did not join
+/// it: from a file it did not read as it is now, or to one it never read,
+/// such as a component.
+fn imported_paths(
+    files: &[File<'_>],
+    compiled: &HashMap<RepoPath, Compiled<'_>>,
+    parts: &Parts,
+) -> Vec<Use> {
+    let present: HashSet<&RepoPath> = files.iter().map(|file| file.path).collect();
+    let Some(label) = Rule::ImportPath.label() else {
+        return Vec::new();
+    };
+    let mut joined = Vec::new();
+    for file in files {
+        let read = compiled
+            .get(file.path)
+            .is_some_and(|read| read.content == file.content);
+        for reference in file.items.references() {
+            let Some(target) = reference
+                .candidates()
+                .iter()
+                .filter(|candidate| matches!(candidate.path().root(), Root::Folder))
+                .find_map(|candidate| named_file(file.path, candidate.path().segments(), &present))
+            else {
+                continue;
+            };
+            if read && compiled.contains_key(&target) {
+                continue;
+            }
+            let from = reference.from().map_or_else(
+                || NodeId::Path(file.path.clone()),
+                |symbol| NodeId::Symbol(Box::new(symbol.clone())),
+            );
+            let to = NodeId::Path(target);
+            if parts.holds(&from, &to) {
+                joined.push(Use {
+                    from,
+                    to,
+                    kind: reference.kind(),
+                    known: Known::BestEffort(label.clone()),
+                    route: Route::Direct,
+                });
+            }
+        }
+    }
+    joined
+}
+
+/// The file of `present` a path written from `importer`'s folder names: the
+/// file itself, a `.ts` one written as the `.js` it compiles to, the file
+/// with one of [`TRIED`] after it, or the `index` file of the folder it is.
+fn named_file(
+    importer: &RepoPath,
+    segments: &[String],
+    present: &HashSet<&RepoPath>,
+) -> Option<RepoPath> {
+    let mut names: Vec<String> = importer
+        .parent()
+        .map(|folder| folder.parts().map(str::to_owned).collect())
+        .unwrap_or_default();
+    for segment in segments {
+        if segment == ".." {
+            names.pop()?;
+        } else {
+            names.push(segment.clone());
+        }
+    }
+    let written = names.join("/");
+    let found = |path: &str| {
+        RepoPath::new(path)
+            .ok()
+            .filter(|path| present.contains(path))
+    };
+    let compiled_from = written.rsplit_once('.').and_then(|(stem, extension)| {
+        let instead: &[&str] = match extension {
+            "js" => &["ts", "tsx"],
+            "jsx" => &["tsx"],
+            "mjs" => &["mts"],
+            "cjs" => &["cts"],
+            _ => &[],
+        };
+        instead
+            .iter()
+            .find_map(|extension| found(&format!("{stem}.{extension}")))
+    });
+    found(&written)
+        .or(compiled_from)
+        .or_else(|| {
+            TRIED
+                .iter()
+                .find_map(|extension| found(&format!("{written}.{extension}")))
+        })
+        .or_else(|| {
+            TRIED
+                .iter()
+                .find_map(|extension| found(&format!("{written}/index.{extension}")))
+        })
 }
 
 /// The folders, files and parts of `files`, and the symbols of the parts
@@ -475,6 +582,7 @@ impl Parts {
         let package = match root {
             Root::This => package,
             Root::Other(library) => self.libraries.get(library)?,
+            Root::Folder => return None,
         };
         self.modules.get(&(package.to_owned(), names.to_vec()))
     }
@@ -1033,5 +1141,61 @@ fn holder<'a>(tree: &'a Tree, id: &NodeId) -> Option<&'a NodeId> {
             NodeKind::Folder => return None,
             NodeKind::Type | NodeKind::Function => at = tree.get(at.parent()?)?,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use niobe_logos_core::RepoPath;
+
+    use super::named_file;
+
+    fn path(text: &str) -> RepoPath {
+        RepoPath::new(text).unwrap_or_else(|error| panic!("`{text}` is a path: {error}"))
+    }
+
+    /// The file `written`, a path from `src/app/main.ts`'s folder, names
+    /// among a listing that holds what a TypeScript project would.
+    fn named(written: &str) -> Option<String> {
+        let listed = [
+            "src/app/view.ts",
+            "src/app/view.vue",
+            "src/app/widget.tsx",
+            "src/app/legacy.js",
+            "src/lib/index.ts",
+            "src/lib/format.mts",
+            "src/Counter.vue",
+            "top.ts",
+        ]
+        .map(path);
+        let present: HashSet<&RepoPath> = listed.iter().collect();
+        let segments: Vec<String> = written.split('/').map(str::to_owned).collect();
+        named_file(&path("src/app/main.ts"), &segments, &present)
+            .map(|found| found.as_str().to_owned())
+    }
+
+    #[test]
+    fn a_path_written_from_the_importers_folder_names_the_file_as_a_bundler_finds_it() {
+        assert_eq!(named("view.vue").as_deref(), Some("src/app/view.vue"));
+        assert_eq!(named("view").as_deref(), Some("src/app/view.ts"));
+        assert_eq!(named("view.js").as_deref(), Some("src/app/view.ts"));
+        assert_eq!(named("widget.js").as_deref(), Some("src/app/widget.tsx"));
+        assert_eq!(named("legacy.js").as_deref(), Some("src/app/legacy.js"));
+        assert_eq!(named("../lib").as_deref(), Some("src/lib/index.ts"));
+        assert_eq!(
+            named("../lib/format.mjs").as_deref(),
+            Some("src/lib/format.mts")
+        );
+        assert_eq!(named("../Counter.vue").as_deref(), Some("src/Counter.vue"));
+        assert_eq!(named("../../top").as_deref(), Some("top.ts"));
+    }
+
+    #[test]
+    fn a_path_climbing_above_the_root_or_naming_no_file_listed_names_none() {
+        assert_eq!(named("../../../top"), None);
+        assert_eq!(named("missing"), None);
+        assert_eq!(named("../lib/index.css"), None);
     }
 }

@@ -408,7 +408,7 @@ fn a_graph_says_which_code_no_language_reads_and_leaves_it_out_when_there_is_non
     drop(server);
     scratch.write("app/Main.kt", b"fun main() {}\n");
     scratch.write("app/Util.kt", b"fun util() {}\n");
-    scratch.write("web/App.vue", b"<template></template>\n");
+    scratch.write("jobs/Run.scala", b"object Run\n");
     scratch.commit_all();
 
     let mut server = Server::start(&scratch, "serve");
@@ -416,7 +416,7 @@ fn a_graph_says_which_code_no_language_reads_and_leaves_it_out_when_there_is_non
 
     assert_eq!(
         read["result"]["tier"]["unread"],
-        json!([{ "kind": "Kotlin", "files": 2 }, { "kind": "Vue", "files": 1 }])
+        json!([{ "kind": "Kotlin", "files": 2 }, { "kind": "Scala", "files": 1 }])
     );
 }
 

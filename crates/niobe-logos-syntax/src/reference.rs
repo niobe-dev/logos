@@ -93,6 +93,10 @@ pub enum Root {
     This,
     /// Another crate, by the name a path writes it with.
     Other(String),
+    /// The folder of the file the use is written in: a module's import
+    /// written from `./` or `../`, its segments the folders and the file
+    /// as written, `..` among them, which names a file rather than a part.
+    Folder,
 }
 
 /// The rule a path was worked out by from the text, which is what a guessed
@@ -125,11 +129,15 @@ pub enum Rule {
     /// A name a module imports under its own name, reached through that
     /// module as a Python `__init__.py` re-exports it.
     ReExport,
+    /// The file a module's import names by its path from the importing
+    /// file's folder, as a bundler finds it: what a compiler that does not
+    /// read the file, such as a Vue component's, leaves unjoined.
+    ImportPath,
 }
 
 impl Rule {
     /// Every rule, for a test to hold each label to [`Label::new`].
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::UseDeclaration,
         Self::ImportedName,
         Self::GlobImport,
@@ -141,6 +149,7 @@ impl Rule {
         Self::EnclosingScope,
         Self::SelfAttribute,
         Self::ReExport,
+        Self::ImportPath,
     ];
 
     /// The words the rule is shown by.
@@ -158,6 +167,7 @@ impl Rule {
             Self::EnclosingScope => "enclosing-scope",
             Self::SelfAttribute => "self-attribute",
             Self::ReExport => "re-export",
+            Self::ImportPath => "import-path",
         }
     }
 
