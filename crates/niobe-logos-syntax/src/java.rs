@@ -284,7 +284,7 @@ fn package_of(root: Node<'_>, source: &[u8]) -> Vec<String> {
 }
 
 struct Reader<'a> {
-    grammar: &'a Grammar,
+    grammar: &'a Grammar<'a>,
     source: &'a [u8],
     items: Vec<Item>,
     seen: BTreeSet<Symbol>,

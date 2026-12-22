@@ -317,7 +317,7 @@ fn text<'s>(source: &'s [u8], node: Node<'_>) -> Option<&'s str> {
 }
 
 struct Reader<'a> {
-    grammar: &'a Grammar,
+    grammar: &'a Grammar<'a>,
     source: &'a [u8],
     /// The anonymous namespace of the file, where its path makes a name.
     anonymous: Option<Name>,

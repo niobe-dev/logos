@@ -35,12 +35,16 @@ they are about (`logos decide`, `logos decisions`, `logos init`; the format is i
 [`docs/records.md`](docs/records.md)). It reads from git what kind of work changed each part, and
 how many lines, following renames and moved functions (`logos history`). An agent reaches the same through an MCP server
 (`logos mcp`, which `logos init` registers for Claude Code and Codex) and a program through
-`logos serve`; both are described in [`docs/mcp.md`](docs/mcp.md). `logos --help` lists every
-command.
+`logos serve`; both are described in [`docs/mcp.md`](docs/mcp.md). A language Logos is not built
+with is added without rebuilding it: a description and the WebAssembly build of its tree-sitter
+grammar, placed in `~/.config/logos/languages/`, have its files' functions, types and namespaces
+read as parts (`logos languages` lists them); the format is in
+[`docs/languages.md`](docs/languages.md). `logos --help` lists every command.
 
 ## Building
 
-Rust 1.90 or later.
+Rust 1.95 or later, and `cmake`, which the WebAssembly runtime's build runs to write its C
+headers.
 
 ```sh
 cargo build --release

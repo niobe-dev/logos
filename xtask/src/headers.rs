@@ -57,11 +57,15 @@ pub fn rule_for(path: &str) -> Option<Rule> {
     // An index a SCIP indexer wrote is bytes of a protocol buffer, which
     // have nowhere for a comment.
     let is_recorded_index = is_fixture && name.ends_with(".scip");
+    // A grammar's WebAssembly is bytes as its project published them, and
+    // the licence it came with is kept as its authors wrote it.
+    let is_published = is_fixture && (name.ends_with(".wasm") || name.starts_with("LICENSE-"));
     let is_schema = path.starts_with("schema/") && name.ends_with(".schema.json");
     if (path == name && EXEMPT_AT_ROOT.contains(&name))
         || is_recorded_text
         || is_recorded_json
         || is_recorded_index
+        || is_published
         || is_schema
     {
         return Some(Rule::Exempt);
@@ -80,6 +84,7 @@ pub fn rule_for(path: &str) -> Option<Rule> {
             | "kt" | "c" | "h" | "cc" | "cpp" | "hpp" | "cs",
         ) => Some(Rule::LineComment("// ")),
         Some("toml" | "yml" | "yaml" | "py") => Some(Rule::LineComment("# ")),
+        Some("lua") => Some(Rule::LineComment("-- ")),
         Some("md") if is_agent_definition => Some(Rule::Frontmatter),
         Some("md") => Some(Rule::HtmlComment),
         Some("sh") => Some(Rule::Script),
@@ -211,6 +216,19 @@ mod tests {
         assert_eq!(
             rule_for("crates/niobe-logos-scip/tests/fixtures/calls/index.scip"),
             Some(Rule::Exempt)
+        );
+        assert_eq!(
+            rule_for("crates/niobe-logos-syntax/tests/fixtures/lua/tree-sitter-lua.wasm"),
+            Some(Rule::Exempt)
+        );
+        assert_eq!(
+            rule_for("crates/niobe-logos-syntax/tests/fixtures/lua/LICENSE-tree-sitter-lua"),
+            Some(Rule::Exempt)
+        );
+        assert_eq!(rule_for("crates/niobe-logos-syntax/src/grammar.wasm"), None);
+        assert_eq!(
+            rule_for("crates/niobe-logos-syntax/tests/fixtures/lua/shapes.lua"),
+            Some(Rule::LineComment("-- "))
         );
         assert_eq!(
             rule_for("crates/niobe-logos-cli/tests/snapshots/empty-80x24.txt"),

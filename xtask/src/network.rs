@@ -132,6 +132,101 @@ pub(crate) const ALLOWED_CRATES: &[&str] = &[
     "quote",
     "syn",
     "unicode-ident",
+    // tree-sitter's `wasm` feature, which runs the WebAssembly build of a
+    // grammar a user adds: wasmtime, with only its `cranelift`, `gc` and
+    // `gc-null` features — no WASI, so a grammar reaches no file, socket or
+    // clock, and no cache, so nothing compiled is written anywhere. Its C API
+    // (`wasmtime-c-api-impl`) is what tree-sitter's C calls; that crate's
+    // build script runs `cmake` to write the API's headers and runs nothing
+    // else. Under wasmtime: the cranelift code generator and `regalloc2`,
+    // the pulley interpreter, `wasmparser`, `wasm-encoder` and `wasmprinter`
+    // for modules, `object` and `gimli` for the code it emits and its unwind
+    // tables, `postcard` and `cobs` to lay compiled code out in memory,
+    // `mach2` for traps on macOS and `memfd` for memory on Linux, and
+    // `target-lexicon` for the machine. The rest are libraries in memory:
+    // errors (`anyhow`, `thiserror`), logging facades with nothing
+    // subscribed (`log`, `tracing`), hashes (`sha2` with `digest`,
+    // `block-buffer`, `crypto-common`, `generic-array`, `typenum`,
+    // `cpufeatures`; `crc32fast`; `rustc-hash`; `fnv`), collections and
+    // iterators (`bumpalo`, `allocator-api2`, `either`, `itertools`),
+    // `libm`, `leb128fmt`, `semver`, `once_cell`, `pin-project-lite` and
+    // `cfg-if`; `termcolor` and `winapi-util` colour what `wasmprinter`
+    // prints, which nothing here asks it to. Build-time only: `heck`,
+    // `version_check`, `async-trait` and `pulley-macros`, and cranelift's own
+    // code generators (`cranelift-isle`, `cranelift-codegen-meta`,
+    // `cranelift-srcgen`, `cranelift-assembler-x64-meta`), which write Rust
+    // into the build directory. `arbitrary` is a derive for fuzzing that
+    // nothing here calls.
+    "allocator-api2",
+    "anyhow",
+    "arbitrary",
+    "async-trait",
+    "block-buffer",
+    "bumpalo",
+    "cfg-if",
+    "cobs",
+    "cpufeatures",
+    "cranelift-assembler-x64",
+    "cranelift-assembler-x64-meta",
+    "cranelift-bforest",
+    "cranelift-bitset",
+    "cranelift-codegen",
+    "cranelift-codegen-meta",
+    "cranelift-codegen-shared",
+    "cranelift-control",
+    "cranelift-entity",
+    "cranelift-frontend",
+    "cranelift-isle",
+    "cranelift-native",
+    "cranelift-srcgen",
+    "crc32fast",
+    "crypto-common",
+    "digest",
+    "either",
+    "fnv",
+    "generic-array",
+    "gimli",
+    "heck",
+    "itertools",
+    "leb128fmt",
+    "libm",
+    "log",
+    "mach2",
+    "memfd",
+    "object",
+    "once_cell",
+    "pin-project-lite",
+    "postcard",
+    "pulley-interpreter",
+    "pulley-macros",
+    "regalloc2",
+    "rustc-hash",
+    "semver",
+    "sha2",
+    "target-lexicon",
+    "termcolor",
+    "thiserror",
+    "thiserror-impl",
+    "tracing",
+    "tracing-core",
+    "typenum",
+    "version_check",
+    "wasm-encoder",
+    "wasmparser",
+    "wasmprinter",
+    "wasmtime",
+    "wasmtime-c-api-impl",
+    "wasmtime-environ",
+    "wasmtime-internal-c-api-macros",
+    "wasmtime-internal-component-util",
+    "wasmtime-internal-core",
+    "wasmtime-internal-cranelift",
+    "wasmtime-internal-fiber",
+    "wasmtime-internal-jit-debug",
+    "wasmtime-internal-jit-icache-coherence",
+    "wasmtime-internal-unwinder",
+    "wasmtime-internal-versioned-export-macros",
+    "winapi-util",
 ];
 
 /// The crates in `tree`, the output of `cargo tree --prefix none --format

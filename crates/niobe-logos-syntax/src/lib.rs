@@ -22,6 +22,7 @@
 
 mod cpp;
 mod csharp;
+mod described;
 mod go;
 mod grammar;
 mod java;
@@ -45,9 +46,12 @@ use niobe_logos_core::{NodeKind, Sha256, Symbol};
 
 pub use cpp::{CPP_PARSER, Cpp};
 pub use csharp::{CSHARP_PARSER, CSharp};
+pub use described::{Described, Description, DescriptionError, Module};
 pub use go::{GO_PARSER, Go};
 pub use java::{JAVA_PARSER, Java};
-pub use language::{Directory, Indexer, Invocation, Language, Languages, LanguagesError, Reading};
+pub use language::{
+    Directory, Indexer, Invocation, Language, Languages, LanguagesError, Reading, Refused,
+};
 pub use layout::{Place, place};
 pub use python::{PYTHON_PARSER, Python, module_name};
 pub use reference::{Candidate, Path, Reference, Root, Rule};
@@ -416,6 +420,8 @@ pub enum SyntaxError {
     Name(SymbolError),
     /// A language's reader said parts no tree can hold, and why.
     Parts(&'static str),
+    /// A language's grammar, read at run time, could not be compiled.
+    Grammar,
 }
 
 impl fmt::Display for SyntaxError {
@@ -425,6 +431,7 @@ impl fmt::Display for SyntaxError {
             Self::Parser => f.write_str("the parser gave no tree"),
             Self::Name(error) => write!(f, "a name cannot be written in a symbol: {error}"),
             Self::Parts(why) => write!(f, "the parts read cannot be kept: {why}"),
+            Self::Grammar => f.write_str("the language's grammar could not be compiled"),
         }
     }
 }

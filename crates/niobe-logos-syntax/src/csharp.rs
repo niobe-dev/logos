@@ -270,7 +270,7 @@ fn joined_text(source: &[u8], node: Node<'_>) -> Option<String> {
 }
 
 struct Reader<'a> {
-    grammar: &'a Grammar,
+    grammar: &'a Grammar<'a>,
     source: &'a [u8],
     items: Vec<Item>,
     seen: BTreeSet<Symbol>,

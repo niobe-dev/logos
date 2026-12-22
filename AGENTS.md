@@ -157,7 +157,19 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   own rules (`Language::resolve`); `Languages` is the set a run reads in — Rust, Python,
   TypeScript, JavaScript, Go, Java, C and C++, and C# built in, no two naming one parser, a file read in the first that claims it, and its uses resolved by
   that language alone (`Languages::resolve`), so no Rust rule joins a Python use — and nothing
-  outside a language's own module names its extension, its reader or its indexer.
+  outside a language's own module names its extension, its reader or its indexer. A language
+  the user adds joins the set after the built-in ones (`Languages::built_in_and`), refused
+  (`Refused`) where it claims an extension a language before it claims, so it never takes a
+  file from one. `described.rs` is such a language (`Described`), read from a description
+  (`described/description.rs`, `Description`: name, extensions, the grammar's file, the node
+  kinds that are parts and what the hashes leave out, every key read once and an unknown one
+  refused at its line) and the WebAssembly build of its tree-sitter grammar, compiled by
+  tree-sitter's `wasm` runtime the first time a file of it is read, once a process, each thread
+  parsing with a store of its own kept for its next file; a part is named under its file's path
+  as one namespace, or none (`Module`), and under the parts holding it, by its name field's
+  text, with spans and hashes as Python's; it reads no uses and has no indexer, and its parser
+  is the reader's version and a digest of the description and the grammar, so a change to either
+  reads its files again.
   `rust.rs` is `Rust`, that language, and reads it — `read_rust` with the uses of names a file makes, `read_rust_parts`
   without them, for a commit's versions of a file, where the uses are most of the time and memory
   a reading takes and nothing places a change by them — and names each part as rust-analyzer's SCIP index does, so the compiler's answer joins it by name: a module, a type,
@@ -333,7 +345,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   language reads holds by its extension, case ignored — Kotlin, Swift, Vue, SQL and some forty
   more — so the index can say what it left out: a file with no extension, a dotfile and one of a
   kind the table does not name are counted as nothing. `grammar.rs` is the node
-  kinds the reader acts on, per grammar, and the kinds a hash marks where they start and end
+  kinds the reader acts on, per grammar — a `Grammar` borrows its tables, so a described
+  language's is made from its description — and the kinds a hash marks where they start and end
   (`marked`): Python's blocks and statements, since indentation is no token, so a statement
   moved out of its block changes the hash, and none of Rust's; TypeScript's and JavaScript's
   statements and members, so that a `;` left out, which a line break stands for, hashes as one
@@ -420,7 +433,12 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   `#if`, operators, an explicit implementation, an `extension` block, a generic and a type of its
   name, a partial class written twice and a namespace in a namespace — to its README's tables, worked out by hand and checked against scip-dotnet's index,
   its naming, hashing and surface rules on small sources, and seeded random sources and
-  respacings as Go's are; `tests/readme/`
+  respacings as Go's are; `tests/described.rs` reads Lua, a language Logos is not built with,
+  from `tests/fixtures/lua/` — tree-sitter-lua's published WebAssembly and a description of it —
+  each part named, spanned and held as its README says, hashes that comments and spacing leave
+  alone, the files it claims, a description or grammar changed naming another parser, what is not
+  a grammar said on loading, threads reading at once, a description refused at the key and line
+  it cannot be read at, and a language claiming a built-in one's files left out; `tests/readme/`
   reads a fixture README's tables for it and `tests/fixture.rs`.
   `tests/trees.rs` reads thousands of seeded random sources and every Rust file of this
   repository, each placed by `place` and read back from its store as it was, a use in one crate
@@ -578,7 +596,7 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   out, to its schema, through a checker of the part of JSON Schema those files use, written there,
   which fails on a keyword it does not read.
 - **`crates/niobe-logos-cli/`** — the `logos` binary. `main.rs` reads what a run was asked for off
-  its first argument: `--version`, `--help`, `index` (with `--precise`), `status`, `links` (with
+  its first argument: `--version`, `--help`, `index` (with `--precise`), `status`, `languages`, `links` (with
   a path), `decide`, `decisions` (with a path or a symbol), `history` (with a path or a symbol), `init` (with `--user`), `mcp`, `serve`, and a refusal of everything else,
   an unknown argument shown through `printable.rs`, since a terminal acts on what it is sent.
   `index` builds the index of the repository the working directory is in, and `status` says what
@@ -586,7 +604,14 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   and why, and the code no language reads by its kind, the most first (`unread`) — both
   from the index in the cache directory `cache.rs` names: `LOGOS_CACHE_DIR`, else
   `$XDG_CACHE_HOME/logos`, else the platform's own, an absolute path only, refused where it lies
-  inside the repository. `indexing.rs` asks git for the files, the commit and what lies over it at
+  inside the repository. Every run reads its languages as the built-in set and those the user
+  added: `languages.rs` names the config directory — `LOGOS_CONFIG_DIR`, else
+  `$XDG_CONFIG_HOME/logos`, else `~/.config/logos` on every platform, never a repository's — and
+  reads each `.toml` in its `languages` directory, 64 at most by name, as a description of a
+  mebibyte at most, and the grammar it names beside it, 64 MiB at most, each through the
+  repository crate's `Root`, so a link, a FIFO or a device is refused; `index` says how many were
+  not read, and `languages` lists those built in and those added, each grammar compiled there so
+  one that cannot be is said, with why every other file was not read. `indexing.rs` asks git for the files, the commit and what lies over it at
   once, reads each manifest a language names that git lists, a mebibyte at most, for the package
   it names, which places the files below it and is kept with the snapshot, then reads each file it lists that a language of the set claims: one whose size, times and inode are as the last
   snapshot saw them, and which was last written more than two seconds before that snapshot was
@@ -783,6 +808,11 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   uses of the files it claims and no others, and a TypeScript and JavaScript repository of two
   packages, each file in the tree under the package its nearest `package.json` names and a
   method's history read commit by commit.
+  `tests/added.rs` adds Lua, from the syntax crate's `lua` fixture, in a config directory: the
+  same binary that counted its file unread reads it, a decision lands on one of its functions,
+  `languages` lists it, a description it cannot read, a grammar missing or not WebAssembly and a
+  language claiming Rust's files are each said with why while the rest are read, and a
+  description reached through a link is not read.
   `tests/cli.rs` runs the binary; `tests/index.rs` indexes scratch repositories with the
   real `git` — built twice, from nothing and in a shuffled order answering the same, one file
   saved parsed alone, a file saved a moment before indexing read again, a file put back taken from
@@ -944,6 +974,7 @@ Every file that can carry a comment starts with the SPDX header, followed by a b
   `go.mod`:
   the same two lines with `//`.
 - TOML, YAML, Python, `.gitignore`, `.gitattributes`: the same two lines with `#`.
+- Lua (`.lua`): the same two lines with `--`.
 - Shell scripts (`.sh`): the same two lines with `#`, directly under the `#!` line.
 - Markdown: the two lines inside a leading `<!-- … -->` block.
 - A skill or agent definition under `.claude/` (`*.md`): the same block directly under the YAML
@@ -952,7 +983,9 @@ Every file that can carry a comment starts with the SPDX header, followed by a b
 
 Exempt, because the format has no comments or the bytes are compared exactly: `LICENSE`,
 `CLAUDE.md`, `Cargo.lock`, recorded text and JSON under a crate's `tests/fixtures/` or
-`tests/snapshots/`, and a published JSON Schema under `schema/`. The list lives in
+`tests/snapshots/`, a grammar's WebAssembly (`.wasm`) and a licence a third party's file came with
+(`LICENSE-…`) under `tests/fixtures/`, kept as published, and a published JSON Schema under
+`schema/`. The list lives in
 `xtask/src/headers.rs`; a file type with neither a rule nor an exemption fails the check, so a new
 kind of file forces a decision. Run `cargo xtask headers`.
 

@@ -228,6 +228,36 @@ impl Languages {
         }
     }
 
+    /// The languages this build reads, and after them each of `described`
+    /// that claims no file one before it claims, in the order given; with
+    /// why each other is refused. A described language never takes a file
+    /// from a built-in one, nor from one described before it.
+    #[must_use]
+    pub fn built_in_and(described: Vec<crate::Described>) -> (Self, Vec<Refused>) {
+        let mut all = Self::built_in().all;
+        let mut refused = Vec::new();
+        for language in described {
+            let taken = language
+                .description()
+                .extensions()
+                .iter()
+                .find_map(|extension| {
+                    let probe = RepoPath::new(&format!("probe.{extension}")).ok()?;
+                    let by = all.iter().find(|one| one.claims(&probe))?;
+                    Some((extension.clone(), by.name().to_owned()))
+                });
+            match taken {
+                Some((extension, by)) => refused.push(Refused {
+                    language: language.name().to_owned(),
+                    extension,
+                    by,
+                }),
+                None => all.push(Box::new(language)),
+            }
+        }
+        (Self { all }, refused)
+    }
+
     /// `all`, each file read by the first of them that claims it.
     ///
     /// # Errors
@@ -325,6 +355,28 @@ impl fmt::Debug for Languages {
         f.debug_list()
             .entries(self.all.iter().map(|language| language.parser()))
             .finish()
+    }
+}
+
+/// A described language left out of a set, since a language before it
+/// claims files it would.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refused {
+    /// The language left out.
+    pub language: String,
+    /// The extension, without its dot, another claims.
+    pub extension: String,
+    /// The language that claims it.
+    pub by: String,
+}
+
+impl fmt::Display for Refused {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{} claims `.{}`, which {} reads",
+            self.language, self.extension, self.by
+        )
     }
 }
 

@@ -12,7 +12,7 @@ short version; the long one is `AGENTS.md` (how the code is laid out and how to 
 
 ## Getting started
 
-You need Rust 1.90 or later.
+You need Rust 1.95 or later, and `cmake`, which the WebAssembly runtime's build runs.
 
 ```sh
 cargo build --release

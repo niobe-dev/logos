@@ -12,6 +12,7 @@ pub mod freshness;
 pub mod graph;
 pub mod history;
 pub mod indexing;
+pub mod languages;
 pub mod lines;
 pub mod precise;
 pub mod store;

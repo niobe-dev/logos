@@ -21,7 +21,7 @@ use std::process::ExitCode;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use niobe_logos_cli::graph::{self, Graph, Loaded};
-use niobe_logos_cli::{cache, history, indexing, precise};
+use niobe_logos_cli::{cache, history, indexing, languages, precise};
 use niobe_logos_core::printable::{Shape, defuse, defuse_bytes};
 use niobe_logos_core::{Link, NodeId, RepoPath};
 use niobe_logos_index::{Index, Snapshot, Unread};
@@ -72,6 +72,10 @@ commands:
              .NET SDK from a project written from the files' paths, with no
              package restored and none of the repository's projects or
              build files read. Each runs only when asked for here
+  languages  list the languages read: those built in, and those added in the
+             user's config directory, each as a description and the
+             WebAssembly build of its tree-sitter grammar, with every file
+             there that is not read and why
   status     say what the index covers: the commit, the files read, the files
              lying over the commit and the files not read
   links [<path>]
@@ -128,6 +132,12 @@ clang, and scip-dotnet for C#, which compiles it with the .NET SDK. A link from
 a Rust or Python file changed since its compiler last ran, or never compiled, is
 read from the text alone, and says best effort; a TypeScript, JavaScript, Go,
 Java, C, C++ or C# file's links come from its compiler alone.
+
+A language Logos is not built with is added in the user's config directory
+(LOGOS_CONFIG_DIR, else XDG_CONFIG_HOME, else ~/.config, under logos/languages):
+a description and the WebAssembly build of its tree-sitter grammar, whose
+files' parts are then read, with no uses and no compiler. A repository cannot
+add one.
 ";
 
 /// What a run was asked for, read off its arguments.
@@ -140,6 +150,8 @@ enum Request {
         precise: bool,
     },
     Status,
+    /// The languages read, built in and added.
+    Languages,
     /// The links under a path, the root where none is given.
     Links(Option<OsString>),
     /// A decision to record.
@@ -187,6 +199,7 @@ fn request(mut args: impl Iterator<Item = OsString>) -> Request {
         (Some("index"), None) => Request::Index { precise: false },
         (Some("index"), Some(flag)) if flag == "--precise" => Request::Index { precise: true },
         (Some("status"), None) => Request::Status,
+        (Some("languages"), None) => Request::Languages,
         (Some("links"), path) => Request::Links(path),
         (Some("decisions"), path) => Request::Decisions(path),
         (Some("history"), path) => Request::History(path),
@@ -196,8 +209,8 @@ fn request(mut args: impl Iterator<Item = OsString>) -> Request {
         (Some("serve"), None) => Request::Serve,
         (
             Some(
-                "--version" | "-V" | "--help" | "-h" | "index" | "status" | "init" | "mcp"
-                | "serve",
+                "--version" | "-V" | "--help" | "-h" | "index" | "status" | "languages" | "init"
+                | "mcp" | "serve",
             ),
             Some(extra),
         ) => Request::Unknown(extra),
@@ -214,6 +227,7 @@ fn main() -> ExitCode {
         Request::Help => (write!(io::stdout().lock(), "{HELP}"), ExitCode::SUCCESS),
         Request::Index { precise } => answered(run_index(precise)),
         Request::Status => answered(run_status()),
+        Request::Languages => answered(Ok(run_languages())),
         Request::Links(path) => answered(run_links(path.as_deref())),
         Request::Decide(asked) => answered(deciding::run_decide(&asked)),
         Request::Decisions(part) => answered(deciding::run_decisions(part.as_deref())),
@@ -297,6 +311,9 @@ struct Place {
     cache: PathBuf,
     index: Index,
     languages: Languages,
+    /// The files in the user's languages directory not read as a
+    /// language, and the languages left out of the set.
+    refused_languages: usize,
 }
 
 fn place() -> Result<Place, Failure> {
@@ -307,13 +324,125 @@ fn place() -> Result<Place, Failure> {
     let cache = cache::of_this_process().map_err(failed)?;
     cache::outside(&cache, &root).map_err(failed)?;
     let index = Index::open(&cache).map_err(failed)?;
+    let added = added_languages();
+    let refused_languages = added.refused.len();
+    let (languages, left_out) = Languages::built_in_and(
+        added
+            .described
+            .into_iter()
+            .map(|(_, language)| language)
+            .collect(),
+    );
     Ok(Place {
         git,
         root,
         cache,
         index,
-        languages: Languages::built_in(),
+        languages,
+        refused_languages: refused_languages.saturating_add(left_out.len()),
     })
+}
+
+/// The languages the user added, and the files in their directory that
+/// were not read as one; where there is no config directory, none, and
+/// why.
+fn added_languages() -> languages::Read {
+    match languages::of_this_process() {
+        Ok(config) => languages::read(&config.join(languages::LANGUAGES)),
+        Err(error) => languages::Read {
+            described: Vec::new(),
+            refused: vec![(String::new(), error.to_string())],
+        },
+    }
+}
+
+/// A language the user added, as `languages` lists it.
+struct Added {
+    file: String,
+    name: String,
+    extensions: String,
+    grammar: String,
+    compiled_in: u128,
+}
+
+/// Every language read, built in and added, each added one's grammar
+/// compiled so that one that cannot be is said here rather than on every
+/// file of it; and every file in the user's directory not read, and why.
+fn run_languages() -> String {
+    let directory = languages::of_this_process().map(|config| config.join(languages::LANGUAGES));
+    let added = added_languages();
+    let mut out = format!(
+        "built in   {}\n",
+        Languages::built_in()
+            .iter()
+            .map(Language::name)
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    match &directory {
+        Ok(directory) => out.push_str(&format!("added in   {}\n", shown(directory))),
+        Err(_) => out.push_str("added in   no directory\n"),
+    }
+    let mut refused: Vec<(String, String)> = added.refused;
+    let mut rows: Vec<Added> = Vec::new();
+    let mut compiled = Vec::new();
+    for (file, language) in added.described {
+        let started = Instant::now();
+        let description = language.description();
+        match language.load() {
+            Ok(()) => {
+                let extensions: Vec<String> = description
+                    .extensions()
+                    .iter()
+                    .map(|extension| format!(".{extension}"))
+                    .collect();
+                rows.push(Added {
+                    file,
+                    name: description.name().to_owned(),
+                    extensions: extensions.join(" "),
+                    grammar: description.grammar().to_owned(),
+                    compiled_in: started.elapsed().as_millis(),
+                });
+                compiled.push(language);
+            }
+            Err(why) => refused.push((
+                file,
+                format!(
+                    "its grammar {} cannot be compiled: {why}",
+                    description.grammar()
+                ),
+            )),
+        }
+    }
+    let (_, left_out) = Languages::built_in_and(compiled);
+    for row in &rows {
+        match left_out.iter().find(|refusal| refusal.language == row.name) {
+            Some(refusal) => refused.push((row.file.clone(), refusal.to_string())),
+            None => out.push_str(&format!(
+                "  {}  {}  {}, grammar {}, compiled in {} ms\n",
+                defuse(&row.name, Shape::Line, PATH_SHOWN),
+                defuse(&row.extensions, Shape::Line, PATH_SHOWN),
+                defuse(&row.file, Shape::Line, PATH_SHOWN),
+                defuse(&row.grammar, Shape::Line, PATH_SHOWN),
+                row.compiled_in
+            )),
+        }
+    }
+    if rows.is_empty() && refused.is_empty() {
+        out.push_str("  none\n");
+    }
+    for (file, why) in refused {
+        let file = match file.is_empty() {
+            true => "the directory".to_owned(),
+            false => file,
+        };
+        out.push_str(&format!(
+            "  not read: {}: {}\n",
+            defuse(&file, Shape::Line, PATH_SHOWN),
+            defuse(&why, Shape::Line, 2 * PATH_SHOWN)
+        ));
+    }
+    out
 }
 
 fn now() -> i64 {
@@ -355,7 +484,7 @@ fn index_syntax(place: &mut Place, started: Instant) -> Result<String, Failure> 
         None => "no commit yet".to_owned(),
     };
     Ok(format!(
-        "indexed {}\n  {} of {} listed: {} parsed, {} found in the index, {} unchanged, {} not read\n{}  {commit}, {} of the files lying over it\n  index {}, {} ms\n",
+        "indexed {}\n  {} of {} listed: {} parsed, {} found in the index, {} unchanged, {} not read\n{}{}  {commit}, {} of the files lying over it\n  index {}, {} ms\n",
         shown(&place.root),
         claimed(
             report
@@ -371,6 +500,11 @@ fn index_syntax(place: &mut Place, started: Instant) -> Result<String, Failure> 
         match report.unread.is_empty() {
             true => String::new(),
             false => format!("  unread: {}\n", unread_counted(&report.unread)),
+        },
+        match place.refused_languages {
+            0 => String::new(),
+            refused =>
+                format!("  {refused} of the languages added not read: `logos languages` says why\n"),
         },
         report.overlaid,
         shown(place.index.path()),

@@ -230,7 +230,7 @@ struct Scope {
 }
 
 struct Reader<'a> {
-    grammar: &'a Grammar,
+    grammar: &'a Grammar<'a>,
     source: &'a [u8],
     package: &'a str,
     items: Vec<Item>,

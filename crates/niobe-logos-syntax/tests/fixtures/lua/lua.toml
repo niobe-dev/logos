@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) Viacheslav Shynkarenko
+
+# Lua, read with tree-sitter-lua's WebAssembly build.
+name = "Lua"
+extensions = ["lua"]
+grammar = "tree-sitter-lua.wasm"
+
+[parts]
+function_declaration = "function"

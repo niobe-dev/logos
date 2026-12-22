@@ -256,7 +256,7 @@ fn is_external_test(root: Node<'_>, source: &[u8]) -> bool {
 }
 
 struct Reader<'a> {
-    grammar: &'a Grammar,
+    grammar: &'a Grammar<'a>,
     source: &'a [u8],
     package: &'a str,
     prefix: Vec<Descriptor>,

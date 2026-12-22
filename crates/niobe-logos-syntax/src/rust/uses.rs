@@ -97,7 +97,7 @@ pub(super) fn read(
 }
 
 struct Reading<'a> {
-    grammar: &'a Grammar,
+    grammar: &'a Grammar<'a>,
     source: &'a [u8],
     owners: &'a HashMap<usize, Symbol>,
     scopes: Vec<Scope>,

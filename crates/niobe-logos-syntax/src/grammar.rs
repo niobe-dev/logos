@@ -21,37 +21,37 @@ pub(crate) enum Shape {
 
 /// The node kinds of one tree-sitter grammar that the reader acts on.
 #[derive(Debug)]
-pub(crate) struct Grammar {
+pub(crate) struct Grammar<'a> {
     /// Each item kind and what it is.
-    pub(crate) items: &'static [(&'static str, Shape)],
+    pub(crate) items: &'a [(&'a str, Shape)],
     /// The kinds that are comments, left out of every hash.
-    pub(crate) comments: &'static [&'static str],
+    pub(crate) comments: &'a [&'a str],
     /// The kind of an attribute written above an item.
-    pub(crate) attribute: &'static str,
+    pub(crate) attribute: &'a str,
     /// The kind that marks an item public.
-    pub(crate) visibility: &'static str,
+    pub(crate) visibility: &'a str,
     /// The separator a formatter adds or takes away before a closer.
-    pub(crate) separator: &'static [u8],
+    pub(crate) separator: &'a [u8],
     /// The closers a separator directly before changes nothing, so a
     /// reformat that adds one leaves every hash as it was.
-    pub(crate) quiet_before: &'static [&'static [u8]],
+    pub(crate) quiet_before: &'a [&'a [u8]],
     /// The kinds whose bounds are hashed as well as their tokens, since the
     /// language writes them with indentation rather than with a token, or
     /// with a token it may leave out.
-    pub(crate) marked: &'static [&'static str],
+    pub(crate) marked: &'a [&'a str],
     /// A token left out of every hash, the bounds of the statements it
     /// ends being marked instead: JavaScript's `;`, which a line break
     /// stands for wherever it may be left out. Empty where none is.
-    pub(crate) dropped: &'static [u8],
+    pub(crate) dropped: &'a [u8],
     /// The kinds a dropped token is kept in, where it separates what a
     /// mark does not: the three clauses of a `for`.
-    pub(crate) dropped_kept_in: &'static [&'static str],
+    pub(crate) dropped_kept_in: &'a [&'a str],
     /// The kinds whose text is hashed with its runs of spacing taken as
     /// one space and none at either end, as JSX lays its text out.
-    pub(crate) spaced: &'static [&'static str],
+    pub(crate) spaced: &'a [&'a str],
 }
 
-impl Grammar {
+impl Grammar<'_> {
     /// What `kind` is, where it is an item.
     pub(crate) fn shape(&self, kind: &str) -> Option<Shape> {
         self.items
@@ -85,7 +85,7 @@ impl Grammar {
 }
 
 /// tree-sitter-rust's kinds.
-pub(crate) const RUST: Grammar = Grammar {
+pub(crate) const RUST: Grammar<'static> = Grammar {
     items: &[
         ("mod_item", Shape::Namespace),
         ("struct_item", Shape::Type),
@@ -110,7 +110,7 @@ pub(crate) const RUST: Grammar = Grammar {
 };
 
 /// tree-sitter-python's kinds.
-pub(crate) const PYTHON: Grammar = Grammar {
+pub(crate) const PYTHON: Grammar<'static> = Grammar {
     items: &[
         ("class_definition", Shape::Type),
         ("function_definition", Shape::Function),
@@ -167,7 +167,7 @@ pub(crate) const PYTHON: Grammar = Grammar {
 /// tree-sitter-typescript's kinds, for TypeScript and TSX, and
 /// tree-sitter-javascript's, which they extend. The reader names the parts
 /// itself (`script.rs`), so no kind is an item here.
-pub(crate) const SCRIPT: Grammar = Grammar {
+pub(crate) const SCRIPT: Grammar<'static> = Grammar {
     items: &[],
     comments: &["comment", "html_comment", "hash_bang_line"],
     attribute: "decorator",
@@ -213,7 +213,7 @@ pub(crate) const SCRIPT: Grammar = Grammar {
 
 /// tree-sitter-go's kinds. The reader names the parts itself (`go.rs`), so
 /// no kind is an item here.
-pub(crate) const GO: Grammar = Grammar {
+pub(crate) const GO: Grammar<'static> = Grammar {
     items: &[],
     comments: &["comment"],
     attribute: "",
@@ -274,7 +274,7 @@ pub(crate) const GO: Grammar = Grammar {
     spaced: &[],
 };
 
-pub(crate) const JAVA: Grammar = Grammar {
+pub(crate) const JAVA: Grammar<'static> = Grammar {
     items: &[],
     comments: &["line_comment", "block_comment"],
     attribute: "",
@@ -295,7 +295,7 @@ pub(crate) const JAVA: Grammar = Grammar {
 /// C's and C++'s, read with tree-sitter-c for a `.c` file and tree-sitter-cpp
 /// for every other, which extends it and names the nodes the two share alike.
 /// The reader names the parts itself, so no node is an item here.
-pub(crate) const CPP: Grammar = Grammar {
+pub(crate) const CPP: Grammar<'static> = Grammar {
     items: &[],
     comments: &["comment"],
     attribute: "",
@@ -313,7 +313,7 @@ pub(crate) const CPP: Grammar = Grammar {
 };
 
 /// C#'s. The reader names the parts itself, so no node is an item here.
-pub(crate) const CSHARP: Grammar = Grammar {
+pub(crate) const CSHARP: Grammar<'static> = Grammar {
     items: &[],
     // A `///` comment is a node of its own, which a `<summary>` written
     // over lines runs on in.

@@ -1,0 +1,267 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) Viacheslav Shynkarenko
+
+//! A language Logos was not built with, read from a description and the
+//! WebAssembly build of its grammar: tree-sitter-lua's, as its project
+//! publishes it, in `tests/fixtures/lua`.
+
+#![allow(
+    clippy::expect_used,
+    reason = "test helpers: a failed expectation is the test failing"
+)]
+
+use niobe_logos_core::RepoPath;
+use niobe_logos_syntax::{
+    Described, Description, FileItems, Language, Languages, Reading, Surroundings, SyntaxError,
+};
+
+const DESCRIPTION: &str = include_str!("fixtures/lua/lua.toml");
+const GRAMMAR: &[u8] = include_bytes!("fixtures/lua/tree-sitter-lua.wasm");
+const SHAPES: &str = include_str!("fixtures/lua/shapes.lua");
+
+fn lua() -> Described {
+    Described::new(
+        Description::parse(DESCRIPTION).expect("the fixture's description reads"),
+        GRAMMAR.to_vec(),
+    )
+}
+
+fn path(written: &str) -> RepoPath {
+    RepoPath::new(written).expect("the test writes a plain path")
+}
+
+fn read(language: &Described, written: &str, source: &str) -> FileItems {
+    let place = language.place(&path(written), &Surroundings::new("repo"));
+    language
+        .read(source, &place, Reading::Whole)
+        .expect("a small Lua file reads")
+}
+
+/// Each part as `name lines first–last, parent`.
+fn parts(file: &FileItems) -> Vec<String> {
+    file.items()
+        .iter()
+        .map(|item| {
+            format!(
+                "{} {}–{} in {}",
+                item.symbol(),
+                item.span().first_line(),
+                item.span().last_line(),
+                item.parent()
+                    .map_or("the file".to_owned(), ToString::to_string),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn each_part_the_description_names_is_read_under_its_file_and_what_holds_it() {
+    let file = read(&lua(), "geo/shapes.lua", SHAPES);
+    assert_eq!(
+        parts(&file),
+        [
+            ". repo . `geo/shapes`/`M.area`(). 7–11 in the file",
+            ". repo . `geo/shapes`/`M:scale`(). 13–18 in the file",
+            ". repo . `geo/shapes`/`M:scale`().clamp(). 14–16 in . repo . `geo/shapes`/`M:scale`().",
+            ". repo . `geo/shapes`/helper(). 20–22 in the file",
+        ]
+    );
+    assert_eq!(
+        file.duplicates()
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>(),
+        [". repo . `geo/shapes`/`M.area`()."],
+        "the second `M.area` is a duplicate of the first",
+    );
+    let area = file.items().first().expect("`M.area` is read");
+    assert_eq!(area.signature(), "function M.area(side)");
+}
+
+#[test]
+fn comments_and_spacing_change_no_hash_and_a_body_changes_only_its_own() {
+    let language = lua();
+    let before = read(&language, "shapes.lua", SHAPES);
+    let spaced = SHAPES
+        .replace("return side * side", "return side*side -- squared")
+        .replace(
+            "function M.area(side)\n  return side",
+            "function M.area( side )\n\n  return side",
+        );
+    let after = read(&language, "shapes.lua", &spaced);
+    let hashes = |file: &FileItems| {
+        file.items()
+            .iter()
+            .map(|item| (*item.signature_hash(), item.body_hash().copied()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(hashes(&before), hashes(&after));
+    assert_eq!(before.surface(), after.surface());
+    let changed = read(
+        &language,
+        "shapes.lua",
+        &SHAPES.replace("return 1", "return 2"),
+    );
+    let (before, changed) = (hashes(&before), hashes(&changed));
+    assert_eq!(before.get(..3), changed.get(..3));
+    let (helper, helper_changed) = (before.get(3), changed.get(3));
+    assert_eq!(helper.map(|h| &h.0), helper_changed.map(|h| &h.0));
+    assert_ne!(helper.map(|h| &h.1), helper_changed.map(|h| &h.1));
+}
+
+#[test]
+fn only_a_file_ending_in_one_of_its_extensions_is_claimed_case_ignored() {
+    let language = lua();
+    assert!(language.claims(&path("init.lua")));
+    assert!(language.claims(&path("lib/Init.LUA")));
+    assert!(!language.claims(&path(".lua")));
+    assert!(!language.claims(&path("lua")));
+    assert!(!language.claims(&path("init.lua.orig")));
+}
+
+#[test]
+fn a_module_of_none_names_every_files_parts_alike() {
+    let none = DESCRIPTION.replace("[parts]", "module = \"none\"\n\n[parts]");
+    let language = Described::new(
+        Description::parse(&none).expect("the description reads"),
+        GRAMMAR.to_vec(),
+    );
+    let file = read(&language, "geo/shapes.lua", SHAPES);
+    assert_eq!(
+        file.items().last().map(|item| item.symbol().to_string()),
+        Some(". repo . helper().".to_owned())
+    );
+}
+
+#[test]
+fn its_parser_names_the_description_and_grammar_so_a_change_to_either_reads_files_again() {
+    let first = lua();
+    let renamed = Described::new(
+        Description::parse(&DESCRIPTION.replace("name = \"Lua\"", "name = \"Lua 5.4\""))
+            .expect("the description reads"),
+        GRAMMAR.to_vec(),
+    );
+    let mut grammar = GRAMMAR.to_vec();
+    grammar.push(0);
+    let regrown = Described::new(
+        Description::parse(DESCRIPTION).expect("the description reads"),
+        grammar,
+    );
+    assert!(first.parser().starts_with("wasm/1/"));
+    assert_ne!(first.parser(), renamed.parser());
+    assert_ne!(first.parser(), regrown.parser());
+    assert_eq!(first.parser(), lua().parser());
+}
+
+#[test]
+fn what_is_not_a_grammar_is_said_on_loading_and_reads_no_file() {
+    let language = Described::new(
+        Description::parse(DESCRIPTION).expect("the description reads"),
+        b"\0asm but no module".to_vec(),
+    );
+    assert!(language.load().is_err());
+    let place = language.place(&path("a.lua"), &Surroundings::new("repo"));
+    assert_eq!(
+        language
+            .read("return 1\n", &place, Reading::Whole)
+            .map(|_| ()),
+        Err(SyntaxError::Grammar)
+    );
+    let misnamed = Described::new(
+        Description::parse(&DESCRIPTION.replace(
+            "grammar = \"tree-sitter-lua.wasm\"",
+            "grammar = \"tree-sitter-lua.wasm\"\ngrammar_name = \"luau\"",
+        ))
+        .expect("the description reads"),
+        GRAMMAR.to_vec(),
+    );
+    assert!(misnamed.load().is_err(), "the grammar exports no `luau`");
+}
+
+#[test]
+fn threads_reading_at_once_each_read_what_one_reads_alone() {
+    let language = lua();
+    let alone = parts(&read(&language, "shapes.lua", SHAPES));
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..8)
+            .map(|_| scope.spawn(|| parts(&read(&language, "shapes.lua", SHAPES))))
+            .collect();
+        for handle in handles {
+            assert_eq!(handle.join().expect("no reader panics"), alone);
+        }
+    });
+}
+
+#[test]
+fn a_description_is_refused_at_the_key_and_line_that_cannot_be_read() {
+    let refused = |text: &str| {
+        Description::parse(text)
+            .map(|_| ())
+            .expect_err("the description is refused")
+            .to_string()
+    };
+    let base = "name = \"Lua\"\nextensions = [\"lua\"]\ngrammar = \"tree-sitter-lua.wasm\"\n";
+    assert_eq!(
+        refused(&format!(
+            "{base}colour = \"red\"\n[parts]\nf = \"function\"\n"
+        )),
+        "line 4: `colour` is no key of a description"
+    );
+    assert_eq!(refused(base), "`parts` is missing: it is a table");
+    assert_eq!(
+        refused(&(base.replace("[\"lua\"]", "[\".lua\"]") + "[parts]\nf = \"function\"\n")),
+        "line 2: `extensions` `.lua` is written without its dot"
+    );
+    assert_eq!(
+        refused(
+            &(base.replace("tree-sitter-lua.wasm", "../lua.wasm") + "[parts]\nf = \"function\"\n")
+        ),
+        "line 3: `grammar` is the name of a `.wasm` file in the description's directory"
+    );
+    assert_eq!(
+        refused(&format!("{base}[parts]\nf = \"method\"\n")),
+        "line 5: `parts.f` is `namespace`, `type` or `function`"
+    );
+    assert_eq!(
+        refused(&format!(
+            "{base}module = \"folders\"\n[parts]\nf = \"function\"\n"
+        )),
+        "line 4: `module` is `path` or `none`"
+    );
+    assert_eq!(
+        refused(&format!(
+            "{base}[parts]\nf = \"function\"\n[syntax]\ncomment = [\"c\"]\n"
+        )),
+        "line 7: `syntax.comment` is no key of a description"
+    );
+    assert!(refused("name = ").starts_with("line 1: "));
+}
+
+#[test]
+fn a_described_language_claiming_a_built_in_ones_files_is_refused_beside_the_rest() {
+    let rusty = Described::new(
+        Description::parse(&DESCRIPTION.replace("[\"lua\"]", "[\"lua\", \"rs\"]"))
+            .expect("the description reads"),
+        GRAMMAR.to_vec(),
+    );
+    let (languages, refused) = Languages::built_in_and(vec![rusty, lua()]);
+    assert_eq!(
+        refused
+            .iter()
+            .map(|refusal| refusal.to_string())
+            .collect::<Vec<_>>(),
+        ["Lua claims `.rs`, which Rust reads"]
+    );
+    assert_eq!(
+        languages.of(&path("init.lua")).map(Language::name),
+        Some("Lua")
+    );
+    let (_, twice) = Languages::built_in_and(vec![lua(), lua()]);
+    assert_eq!(
+        twice
+            .iter()
+            .map(|refusal| refusal.to_string())
+            .collect::<Vec<_>>(),
+        ["Lua claims `.lua`, which Lua reads"]
+    );
+}

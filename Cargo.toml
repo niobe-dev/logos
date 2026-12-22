@@ -18,7 +18,7 @@ members = [
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.90"
+rust-version = "1.95"
 license = "Apache-2.0"
 repository = "https://github.com/niobe-dev/logos"
 authors = ["Viacheslav Shynkarenko"]
@@ -31,7 +31,10 @@ niobe-logos-index = { path = "crates/niobe-logos-index", version = "0.1.0" }
 niobe-logos-scip = { path = "crates/niobe-logos-scip", version = "0.1.0" }
 niobe-logos-records = { path = "crates/niobe-logos-records", version = "0.1.0" }
 niobe-logos-proto = { path = "crates/niobe-logos-proto", version = "0.1.0" }
-tree-sitter = "0.27"
+# `wasm` runs the WebAssembly build of a grammar a user adds, so a language
+# is added without rebuilding Logos (`niobe-logos-syntax`'s `described.rs`).
+# It brings wasmtime, which needs Rust 1.95 and `cmake` to build.
+tree-sitter = { version = "0.27", features = ["wasm"] }
 # The JSON an agent and Logos exchange: shapes derived in `niobe-logos-proto`,
 # and an object's keys kept in the order they were read, so a settings file
 # `logos init` adds to is written back as it was laid out.
