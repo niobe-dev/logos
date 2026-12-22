@@ -278,6 +278,7 @@ impl Languages {
                 Box::new(crate::java::Java),
                 Box::new(crate::kotlin::Kotlin),
                 Box::new(crate::swift::Swift),
+                Box::new(crate::objc::ObjectiveC),
                 Box::new(crate::cpp::Cpp),
                 Box::new(crate::csharp::CSharp),
             ],

@@ -5,12 +5,13 @@
 //! leaves out is said rather than left to be guessed from the files it
 //! holds. A file is named by its extension alone, never by its content, and
 //! only where no language claims it: once a language reads a kind, its
-//! files are that language's and none is counted here.
+//! files are that language's and none is counted here. The one kind told by
+//! content is MATLAB's, whose `.m` Objective-C claims and refuses where the
+//! text is not its own, which the index counts beside these.
 //!
 //! The kinds are those a sample of 1,287 public repositories held — other
 //! languages, the components and templates written beside them, the schemas
-//! two languages share, styles and shell. An extension two kinds share is
-//! named by both, as `Objective-C or MATLAB`.
+//! two languages share, styles and shell.
 
 use niobe_logos_core::RepoPath;
 
@@ -20,7 +21,6 @@ const KINDS: &[(&str, &[&str])] = &[
     ("Scala", &["scala"]),
     ("Groovy", &["groovy", "gradle"]),
     ("Clojure", &["clj", "cljs", "cljc"]),
-    ("Objective-C or MATLAB", &["m"]),
     ("Objective-C++", &["mm"]),
     ("CUDA", &["cu", "cuh"]),
     ("F#", &["fs", "fsi", "fsx"]),

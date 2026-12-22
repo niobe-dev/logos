@@ -3,7 +3,7 @@
 
 //! Reading a file four times as long, and resolving its uses, takes about
 //! four times as long, in Rust, Python, TypeScript, JavaScript, Go, Java,
-//! Kotlin, Swift, C, C++ and C#, for
+//! Kotlin, Swift, Objective-C, C, C++ and C#, for
 //! each shape of file that a reader going back over what it read would
 //! take sixteen times as long on.
 //!
@@ -21,8 +21,8 @@ use std::time::{Duration, Instant};
 
 use niobe_logos_core::RepoPath;
 use niobe_logos_syntax::{
-    CSharp, Cpp, Go, Java, JavaScript, Kotlin, Language, Python, ReadFile, Reading, Surroundings,
-    Swift, TypeScript, read_rust, resolve,
+    CSharp, Cpp, Go, Java, JavaScript, Kotlin, Language, ObjectiveC, Python, ReadFile, Reading,
+    Surroundings, Swift, TypeScript, read_rust, resolve,
 };
 
 /// How many items the shorter file of each pair holds.
@@ -914,6 +914,70 @@ fn many_swift_extensions_of_long_dotted_names_read_in_linear_time() {
     assert_linear_swift("swift long extensions", |count| {
         let names: Vec<String> = (0..count / 100).map(|at| format!("T{at}")).collect();
         format!("extension {} {{ func f() {{}} }}\n", names.join(".")).repeat(100)
+    });
+}
+
+fn read_objc_file(source: &str) {
+    read_script_file(&ObjectiveC, "M.m", source);
+}
+
+fn assert_linear_objc(shape: &str, write: impl Fn(usize) -> String) {
+    assert_linear_in(shape, read_objc_file, write);
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn many_objc_implementations_methods_and_protocols_read_in_linear_time() {
+    assert_linear_objc("objc declarations", |count| {
+        let declarations: String = (0..count)
+            .map(|at| {
+                format!(
+                    "/// Doc {at}.\n@interface C{at} ()\n@property int p;\n- (void)hidden;\n@end\n\
+                     @implementation C{at} {{\n    int _x;\n}}\n\
+                     - (id)initWithX:(int)x y:(int)y {{ return self; }}\n\
+                     + (C{at} *)make {{ return nil; }}\n- (int)m:(int)a :(int)b {{ return a + {at}; }}\n@end\n\
+                     @implementation C{at} (Cat)\n- (void)extra {{}}\n@end\n\
+                     @protocol P{at} <NSObject>\n- (int)k;\n@optional\n- (void)l:(int)v;\n@end\n\
+                     static int f{at}(int a) {{ return a; }}\nint g{at}(void) {{ return {at}; }}\n"
+                )
+            })
+            .collect();
+        format!("#import <Foundation/Foundation.h>\n\n{declarations}")
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn an_objc_class_of_many_methods_and_one_selector_written_many_times_reads_in_linear_time() {
+    assert_linear_objc("objc members", |count| {
+        let members: String = (0..count)
+            .map(|at| {
+                format!(
+                    "// Said.\n- (void)f:(int)a{at} {{}}\n- (void)g{at}:(int)x by:(int)y {{}}\n\
+                     + (void)f:(int)b {{}}\n"
+                )
+            })
+            .collect();
+        format!(
+            "#import \"A.h\"\n@implementation A {{\n{}}}\n{members}@end\n",
+            "    int _v;\n".repeat(count)
+        )
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn many_objc_comments_above_one_method_and_deep_brackets_read_in_linear_time() {
+    assert_linear_objc("objc comments and deep nesting", |count| {
+        format!(
+            "#import \"A.h\"\n@implementation A\n{}- (int)deep {{ return {}0{}; }}\n\
+             - (void)blocks {{ {}{} }}\n@end\n",
+            "// Said.\n".repeat(count),
+            "(".repeat(count),
+            ")".repeat(count),
+            "^{ ".repeat(count / 10),
+            "}; ".repeat(count / 10)
+        )
     });
 }
 

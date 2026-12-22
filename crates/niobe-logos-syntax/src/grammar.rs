@@ -327,6 +327,10 @@ pub(crate) const CPP: Grammar<'static> = Grammar {
     spaced: &[],
 };
 
+/// Objective-C's, which is C's with its own declarations: every statement
+/// and member ends with a token or a block, as C's do.
+pub(crate) const OBJC: Grammar<'static> = CPP;
+
 /// C#'s. The reader names the parts itself, so no node is an item here.
 pub(crate) const CSHARP: Grammar<'static> = Grammar {
     items: &[],

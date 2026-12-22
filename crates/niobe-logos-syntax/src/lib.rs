@@ -32,6 +32,7 @@ mod java;
 mod kotlin;
 mod language;
 mod layout;
+mod objc;
 mod python;
 mod reference;
 mod resolve;
@@ -61,6 +62,7 @@ pub use language::{
     WorkFile,
 };
 pub use layout::{Place, place};
+pub use objc::{MATLAB, OBJC_PARSER, ObjectiveC, objective_c};
 pub use python::{PYTHON_PARSER, Python, module_name};
 pub use reference::{Candidate, Path, Reference, Root, Rule};
 pub use resolve::{ReadFile, Resolution, Resolved, resolve};
@@ -431,6 +433,9 @@ pub enum SyntaxError {
     Parts(&'static str),
     /// A language's grammar, read at run time, could not be compiled.
     Grammar,
+    /// The file holds code of the kind named, another language's that its
+    /// path does not tell from this one's, as a `.m` file of MATLAB does.
+    Holds(&'static str),
 }
 
 impl fmt::Display for SyntaxError {
@@ -441,6 +446,7 @@ impl fmt::Display for SyntaxError {
             Self::Name(error) => write!(f, "a name cannot be written in a symbol: {error}"),
             Self::Parts(why) => write!(f, "the parts read cannot be kept: {why}"),
             Self::Grammar => f.write_str("the language's grammar could not be compiled"),
+            Self::Holds(kind) => write!(f, "the file holds {kind}"),
         }
     }
 }

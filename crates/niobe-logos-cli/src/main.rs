@@ -124,7 +124,7 @@ the repository; removing it loses nothing, and rust-analyzer's build is kept
 there too. Private records are kept in the user's data directory (LOGOS_DATA_DIR,
 else XDG_DATA_HOME, else ~/Library/Application Support on macOS and
 ~/.local/share elsewhere). Rust, Python, TypeScript, JavaScript, Go, Java,
-Kotlin, Swift, C, C++ and C# files are read; `index --precise` runs rust-analyzer for
+Kotlin, Swift, Objective-C, C, C++ and C# files are read; `index --precise` runs rust-analyzer for
 Rust, which builds the code, scip-python for Python, scip-typescript for
 TypeScript and JavaScript and scip-go for Go, which read it and run none of it,
 scip-java for Java, which compiles it with javac alone, scip-java for Kotlin
@@ -134,7 +134,8 @@ which compiles it with the .NET SDK. A link from a Rust or Python file changed
 since its compiler last ran, or never compiled, is read from the text alone,
 and says best effort; a TypeScript, JavaScript, Go, Java, Kotlin, C, C++ or C#
 file's links come from its compiler alone, a Java call of a Kotlin function
-joined as a best effort; Swift's parts are read with no compiler and no links.
+joined as a best effort; Swift's and Objective-C's parts are read with no
+compiler and no links, and a .m file of MATLAB is counted as unread.
 
 A language Logos is not built with is added in the user's config directory
 (LOGOS_CONFIG_DIR, else XDG_CONFIG_HOME, else ~/.config, under logos/languages):

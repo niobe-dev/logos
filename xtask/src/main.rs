@@ -21,10 +21,11 @@ use headers::Rule;
 
 /// The size budget for the release `logos` binary. Most of it is the
 /// grammars' parse tables, which are data no optimisation level shrinks:
-/// Kotlin's alone is some six of these megabytes. A language built in is
-/// worth its tables, measured in the commit that adds it; the budget is
-/// where that is decided rather than drifted into.
-const MAX_BINARY_BYTES: u64 = 40 * 1024 * 1024;
+/// Kotlin's alone is some six of these megabytes, Swift's four and
+/// Objective-C's five. A language built in is worth its tables, measured in
+/// the commit that adds it; the budget is where that is decided rather than
+/// drifted into.
+const MAX_BINARY_BYTES: u64 = 48 * 1024 * 1024;
 
 /// Which workspace crates each workspace crate is allowed to depend on, in
 /// normal, build and dev edges alike.
@@ -84,7 +85,7 @@ tasks:
               repository or marks a gap with FIXME, HACK or XXX
     version   report what a release would be; --check that the manifest agrees with itself;
               <patch|minor|major|X.Y.Z> to move the workspace to that version
-    size      build --release and check the `logos` binary against the 40 MiB budget"
+    size      build --release and check the `logos` binary against the 48 MiB budget"
             );
             return ExitCode::FAILURE;
         }

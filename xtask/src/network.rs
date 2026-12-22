@@ -61,6 +61,7 @@ pub(crate) const ALLOWED_CRATES: &[&str] = &[
     "tree-sitter-go",
     "tree-sitter-java",
     "tree-sitter-kotlin-sg",
+    "tree-sitter-objc",
     "tree-sitter-javascript",
     "tree-sitter-python",
     "tree-sitter-rust",

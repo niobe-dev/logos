@@ -159,7 +159,7 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   (`file_named`) and which it names where they are declared as it names a use
   (`declared_outside_functions`), and resolves the uses of the files it read by its
   own rules (`Language::resolve`); `Languages` is the set a run reads in — Rust, Python,
-  TypeScript, JavaScript, Vue, Svelte, Astro, Go, Java, Kotlin, Swift, C and C++, and C# built in, no two naming one parser, a file read in the first that claims it, and its uses resolved by
+  TypeScript, JavaScript, Vue, Svelte, Astro, Go, Java, Kotlin, Swift, Objective-C, C and C++, and C# built in, no two naming one parser, a file read in the first that claims it, and its uses resolved by
   that language alone (`Languages::resolve`), so no Rust rule joins a Python use — and nothing
   outside a language's own module names its extension, its reader or its indexer. A language
   the user adds joins the set after the built-in ones (`Languages::built_in_and`), refused
@@ -328,7 +328,21 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   wraps in an error, as it does after a broken line, read all the same. Its surface is what is
   not `private` or `fileprivate` (`private(set)` hides a setter alone), bodies and values left
   out. It reads no uses. The grammar reads an operator with no space on either side into the
-  name around it (`a*b` as one name), so that respacing changes a body's hash. `cpp.rs` is `Cpp`, C and C++ read as one
+  name around it (`a*b` as one name), so that respacing changes a body's hash. `objc.rs` is
+  `ObjectiveC`, `.m` files read with the `tree-sitter-objc` grammar on the syntax tier alone, for
+  the same want of an indexer: a `.m` file with no line opening with a preprocessor directive or an
+  Objective-C keyword (`objective_c`) is refused as MATLAB (`SyntaxError::Holds`), which the index
+  counts with the code no language reads rather than as skipped or as Objective-C's; every file in
+  the package `.` under the manager `objc`, its path its module; a class a type where it is
+  implemented and a protocol where it is declared, a method named by its selector
+  (`` `moveTo:by:`(). ``, `area().`), a class and an instance method of one selector a duplicate,
+  a protocol's methods parts where declared; an `@interface` and what it declares no part, a
+  category's implementation no part, its methods under the class and held by the file; a C
+  function by its name, a `static` one under the file's anonymous namespace as `cpp.rs` names it
+  (`cpp::function_name` finds it); properties, instance variables, C types and locals no parts.
+  A type's body is its members, from the first to its `@end`. Its surface is each function that
+  is not `static` and each interface, implementation and protocol, bodies left out. A header is
+  read by `cpp.rs`, which does not read an `@interface`; a `.mm` file by none. `cpp.rs` is `Cpp`, C and C++ read as one
   language (`.c` with tree-sitter's C grammar; `.h`, `.cc`, `.cpp`, `.cxx`, `.hpp` and the other
   C++ extensions, in any case, with its C++ grammar, which reads a C header with fewer errors than
   C's own) and named in the form scip-clang 0.4.3 writes, in the package `.` of the manager `.`: a
@@ -389,8 +403,9 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   `Directory.Packages.props` MSBuild would import from above the work directory turned off by the
   environment, which MSBuild reads as properties before importing any. A type a package defines
   or a file a source generator writes is not there. `unread.rs` names the kind of code a file no
-  language reads holds by its extension, case ignored — a Kotlin script, Objective-C, MDX, SQL and some forty
-  more — so the index can say what it left out: a file with no extension, a dotfile and one of a
+  language reads holds by its extension, case ignored — a Kotlin script, Objective-C++, MDX, SQL and some forty
+  more — so the index can say what it left out, beside the files a language refused as another
+  kind (`SyntaxError::Holds`, MATLAB's `.m`): a file with no extension, a dotfile and one of a
   kind the table does not name are counted as nothing; a Vue, Svelte or Astro file is read, and
   so counted by no kind. `grammar.rs` is the node
   kinds the reader acts on, per grammar — a `Grammar` borrows its tables, so a described
@@ -487,7 +502,11 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   apart by their labels, members parted by `;`, extensions of a type and of a nested one, locals
   as no parts — to its README's tables, worked out by hand, its hashing and surface rules,
   declarations the grammar wraps in an error, an unspaced operator read into a name, and seeded
-  random sources and respacings as Go's are;
+  random sources and respacings as Go's are; `tests/objc.rs` holds the
+  `tests/fixtures/objcshapes/` project — a class's implementation, its instance variables and a
+  category, protocols with optional methods, C functions and a `static` one — to its README's
+  tables, worked out by hand, MATLAB refused and Objective-C read by their text, selectors, its
+  hashing and surface rules, and seeded random sources and respacings as Go's are;
   `tests/cpp.rs` holds the `tests/fixtures/cppshapes/` repository — a C
   file and header, a C++ header and source: definitions in and outside their classes, overloads,
   a template and its specialization, an anonymous namespace and `static` functions, a `typedef`'d
@@ -1050,8 +1069,8 @@ Every file that can carry a comment starts with the SPDX header, followed by a b
 ```
 
 - Rust (`.rs`): `//` comments, before any `//!` doc comment or `#![…]` attribute.
-- TypeScript, JavaScript, Go, Java, Kotlin, Swift, C, C++ and C# (`.ts`, `.tsx`, `.mts`, `.cts`,
-  `.js`, `.jsx`, `.mjs`, `.cjs`, `.go`, `.java`, `.kt`, `.swift`, `.c`, `.h`, `.cc`, `.cpp`, `.hpp`, `.cs`) and a
+- TypeScript, JavaScript, Go, Java, Kotlin, Swift, Objective-C, C, C++ and C# (`.ts`, `.tsx`,
+  `.mts`, `.cts`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.go`, `.java`, `.kt`, `.swift`, `.m`, `.c`, `.h`, `.cc`, `.cpp`, `.hpp`, `.cs`) and a
   `go.mod`:
   the same two lines with `//`.
 - TOML, YAML, Python, `.gitignore`, `.gitattributes`: the same two lines with `#`.
@@ -1115,7 +1134,9 @@ Where tests live:
   nesting and a long package — the comments and the one-line bodies apart, since the grammar's
   recovery of a one-line body costs time with every comment before it — and in Swift many
   declarations, a class of many overloads, properties and cases, locals, comments and
-  duplicates, deep nesting and many extensions of long dotted names, and in
+  duplicates, deep nesting and many extensions of long dotted names, and in Objective-C many
+  implementations, methods and protocols, a class of many methods, deep nesting and comments piled
+  above one method, and in
   C and C++ many classes, methods, overloads and definitions outside their classes, many C
   functions and comments above one, and `#ifdef`s and namespaces nested deep, and in C# many
   types, members and overloads, a class of many overloads and comments above one member, and

@@ -256,6 +256,40 @@ fn index_and_status_name_the_code_no_language_reads_by_its_kind_the_most_first()
 }
 
 #[test]
+fn a_dot_m_file_of_matlab_is_counted_as_unread_matlab_and_one_of_objective_c_is_read() {
+    let scratch = repository();
+    for (path, text) in [
+        (
+            "ios/Square.m",
+            "#import \"Square.h\"\n\n@implementation Square\n- (int)area { return 1; }\n@end\n",
+        ),
+        (
+            "analysis/fit.m",
+            "function y = fit(x)\n% Fits x.\n    y = x .^ 2;\nend\n",
+        ),
+        ("analysis/plot_all.m", "% A script.\nplot(1:10)\n"),
+    ] {
+        scratch.write(path, text.as_bytes());
+    }
+    scratch.commit_all();
+    let cache = scratch.cache("c");
+
+    let first = text(&logos(&scratch, &cache, &["index"]).stdout);
+    let again = text(&logos(&scratch, &cache, &["index"]).stdout);
+    let status = text(&logos(&scratch, &cache, &["status"]).stdout);
+
+    for indexed in [&first, &again] {
+        assert!(indexed.contains("1 Objective-C files"), "{indexed}");
+        assert!(
+            indexed.contains("\n  unread: 2 MATLAB files\n"),
+            "{indexed}"
+        );
+        assert!(indexed.contains(", 0 not read\n"), "{indexed}");
+    }
+    assert!(status.contains("\nunread     2 MATLAB files\n"), "{status}");
+}
+
+#[test]
 fn a_repository_holding_only_code_a_language_reads_says_nothing_is_unread() {
     let scratch = repository();
     let cache = scratch.cache("c");

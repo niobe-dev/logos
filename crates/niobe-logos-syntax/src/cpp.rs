@@ -896,7 +896,7 @@ fn is_declared_defined(node: Node<'_>) -> bool {
 /// The node a function's name is written as: the declarator of the
 /// innermost function declarator whose declarator is a name, so that a
 /// function returning a pointer to a function is named, not its return.
-fn function_name(node: Node<'_>) -> Option<Node<'_>> {
+pub(crate) fn function_name(node: Node<'_>) -> Option<Node<'_>> {
     let mut at = node.child_by_field_name("declarator")?;
     let mut found = None;
     loop {

@@ -22,7 +22,7 @@ meant for any coding agent.
 ## Status
 
 **Early.** This build indexes a repository's Rust, Python, TypeScript, JavaScript, Go, Java, Kotlin,
-Swift, C, C++ and C# files, and the scripts of its Vue, Svelte and Astro components (`logos index`, with `--precise` for the compiler's view through `rust-analyzer` for
+Swift, Objective-C, C, C++ and C# files, and the scripts of its Vue, Svelte and Astro components (`logos index`, with `--precise` for the compiler's view through `rust-analyzer` for
 Rust, `scip-python` for Python, `scip-typescript` for TypeScript and JavaScript, `scip-go` for Go,
 `scip-java` for Java, which compiles with the JDK's `javac` and runs no Maven or Gradle build,
 `scip-java` again for Kotlin, its Kotlin analysis handed the classes `javac` built of the Java, and
@@ -33,8 +33,9 @@ rules, best effort — for Rust and Python; a TypeScript, JavaScript, Go, Java, 
 file's links come from the compiler alone, but that a Java call of a Kotlin function, which `javac`
 compiling without the Kotlin can only guess at, is joined to the function, best effort, and that an import written as a path from the file's folder,
 `./x` or `../x`, is joined to the file it names wherever the compiler did not join it, as it never
-does a component's, which no compiler Logos runs reads; Swift's parts are read and hashed, but no
-indexer for it runs without Xcode and the repository's build, so its files make no links), says what the index covers, the code no language reads among it (`logos status`), and the
+does a component's, which no compiler Logos runs reads; Swift's and Objective-C's parts are read and
+hashed, but no indexer for either runs without Xcode and the repository's build, so their files make
+no links, and a `.m` file of MATLAB is told from Objective-C by its text), says what the index covers, the code no language reads among it (`logos status`), and the
 links between the parts under a path (`logos links`), and keeps decisions as records on the part
 they are about (`logos decide`, `logos decisions`, `logos init`; the format is in
 [`docs/records.md`](docs/records.md)). It reads from git what kind of work changed each part, and

@@ -20,7 +20,9 @@ use niobe_logos_index::{
     Index, IndexError, Indexed, PackageFile, Skipped, Snapshot, Stat, Store, Unread,
 };
 use niobe_logos_repo::{Git, GitError, Limits, Root};
-use niobe_logos_syntax::{FileItems, Language, Languages, Place, Reading, Surroundings};
+use niobe_logos_syntax::{
+    FileItems, Language, Languages, Place, Reading, Surroundings, SyntaxError,
+};
 
 /// How long after a file's modification time the index must have looked at
 /// it for an unchanged stat to be trusted: a file written again within the
@@ -152,13 +154,14 @@ pub fn index(
                 (language.name().to_owned(), count)
             })
             .collect(),
-        unread: unread(&listed.paths, languages),
         ..Report::default()
     };
     let (unchanged, looked) = by_stat(root, &claimed, earlier.as_ref());
     report.unchanged = unchanged.len();
     let read = parallel(&looked, |looked| read(&reader, looked));
     let outcome = parse_new(index, read)?;
+    refused(&mut report, &outcome.held);
+    report.unread = unread(&listed.paths, languages, &outcome.held);
     report.reused = outcome.reused;
     report.parsed = outcome.stores.len();
     report.skipped = outcome.skipped.len();
@@ -185,19 +188,35 @@ pub fn index(
     Ok(report)
 }
 
-/// The files of `paths` no language of `languages` claims, counted by the
-/// kind of code each holds where it is one Logos names, the most first and
-/// kinds of as many files in the order of their names.
-fn unread(paths: &[RepoPath], languages: &Languages) -> Vec<Unread> {
+/// Takes the files `held` out of the language that claimed them, which
+/// read none of them.
+fn refused(report: &mut Report, held: &[Held]) {
+    report.claimed = report.claimed.saturating_sub(held.len());
+    for file in held {
+        if let Some((_, files)) = report
+            .by_language
+            .iter_mut()
+            .find(|(name, _)| *name == file.language)
+        {
+            *files = files.saturating_sub(1);
+        }
+    }
+}
+
+/// The files of `paths` no language of `languages` claims, and those
+/// `held` holding another kind than the language that claimed them reads,
+/// counted by the kind of code each holds where it is one Logos names, the
+/// most first and kinds of as many files in the order of their names.
+fn unread(paths: &[RepoPath], languages: &Languages, held: &[Held]) -> Vec<Unread> {
     let mut counted: BTreeMap<&'static str, usize> = BTreeMap::new();
-    for path in paths {
-        if languages.of(path).is_some() {
-            continue;
-        }
-        if let Some(kind) = niobe_logos_syntax::unread::kind(path) {
-            let files = counted.entry(kind).or_default();
-            *files = files.saturating_add(1);
-        }
+    let kinds = paths
+        .iter()
+        .filter(|path| languages.of(path).is_none())
+        .filter_map(niobe_logos_syntax::unread::kind)
+        .chain(held.iter().map(|file| file.kind));
+    for kind in kinds {
+        let files = counted.entry(kind).or_default();
+        *files = files.saturating_add(1);
     }
     let mut unread: Vec<Unread> = counted
         .into_iter()
@@ -329,7 +348,17 @@ struct Outcome {
     files: Vec<Indexed>,
     stores: Vec<Store>,
     skipped: Vec<Skipped>,
+    held: Vec<Held>,
     reused: usize,
+}
+
+/// A file the language that claimed it found to hold another kind of code,
+/// as a `.m` file of MATLAB is to Objective-C.
+struct Held {
+    /// The language that claimed it, by its name.
+    language: String,
+    /// The kind of code it holds.
+    kind: &'static str,
 }
 
 /// Finds each file's store, kept already or made by one parse per content,
@@ -339,6 +368,7 @@ fn parse_new(index: &Index, read: Vec<Read<'_>>) -> Result<Outcome, IndexingErro
         files: Vec::new(),
         stores: Vec::new(),
         skipped: Vec::new(),
+        held: Vec::new(),
         reused: 0,
     };
     let mut kept: HashMap<(Sha256, &str, String), bool> = HashMap::new();
@@ -406,6 +436,10 @@ fn parse_new(index: &Index, read: Vec<Read<'_>>) -> Result<Outcome, IndexingErro
                 }
                 outcome.files.push(indexed(file, content, stat));
             }
+            Err(SyntaxError::Holds(kind)) => outcome.held.push(Held {
+                language: file.language.name().to_owned(),
+                kind,
+            }),
             Err(error) => outcome.skipped.push(Skipped {
                 path: file.path.clone(),
                 why: error.to_string(),
