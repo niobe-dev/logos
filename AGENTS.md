@@ -151,7 +151,7 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   elsewhere (`adds_to_another`) and which it guessed at for a name it could not resolve
   (`guessed`), and resolves the uses of the files it read by its
   own rules (`Language::resolve`); `Languages` is the set a run reads in — Rust, Python,
-  TypeScript, JavaScript, Go and Java built in, no two naming one parser, a file read in the first that claims it, and its uses resolved by
+  TypeScript, JavaScript, Go, Java and C and C++ built in, no two naming one parser, a file read in the first that claims it, and its uses resolved by
   that language alone (`Languages::resolve`), so no Rust rule joins a Python use — and nothing
   outside a language's own module names its extension, its reader or its indexer.
   `rust.rs` is `Rust`, that language, and reads it — `read_rust` with the uses of names a file makes, `read_rust_parts`
@@ -265,8 +265,22 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   which `guessed` tells by its being defined nowhere and no member of a type defined — an enum's
   `values()` and a record's accessors are such members — so it joins nothing and is not counted
   unjoined. One `javac` compiles the whole root, so of two files declaring one class the one
-  javac refuses as a duplicate is left unindexed. `unread.rs` names the kind of code a file no
-  language reads holds by its extension, case ignored — Kotlin, C or C++, Vue, SQL and some forty
+  javac refuses as a duplicate is left unindexed. `cpp.rs` is `Cpp`, C and C++ read as one
+  language (`.c` with tree-sitter's C grammar; `.h`, `.cc`, `.cpp`, `.cxx`, `.hpp` and the other
+  C++ extensions, in any case, with its C++ grammar, which reads a C header with fewer errors than
+  C's own) and named in the form scip-clang 0.4.3 writes, in the package `.` of the manager `.`: a
+  namespace no part but a prefix, as a namespace reopened in many files would otherwise hold parts
+  of every one; a class, struct, union or enum with a body, a `typedef` and a `using` a type; a
+  function with a body, or a method declared `= 0`, `= default` or `= delete`, a method, the second
+  of one name in one scope `(+1)`; a definition outside its class named by the names it is
+  qualified with, a namespace where the file opens one of that name and a type otherwise, held by
+  the file; a `static` function outside a class and an anonymous namespace's parts under
+  `` `$anonymous_namespace_<path>`/ ``, so the file's path is its module and two files' helpers of
+  one name are two parts; a prototype, a variable, a field, a macro and a specialization's members
+  no part, a specialization itself its template's duplicate. scip-clang names a function by a hash
+  of its type the text cannot give, so its uses are not read from the text and it has no
+  compiler-grade indexer yet. `unread.rs` names the kind of code a file no
+  language reads holds by its extension, case ignored — Kotlin, Swift, Vue, SQL and some forty
   more — so the index can say what it left out: a file with no extension, a dotfile and one of a
   kind the table does not name are counted as nothing. `grammar.rs` is the node
   kinds the reader acts on, per grammar, and the kinds a hash marks where they start and end
@@ -344,7 +358,13 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   a local class in a method and in a lambda and one in an anonymous class, a test and a file of the
   unnamed package — to its README's tables, worked out by hand and checked against scip-java's
   index, its hashing and surface rules on small sources, and seeded random sources and
-  respacings as Go's are; `tests/readme/` reads a fixture README's tables for it and `tests/fixture.rs`.
+  respacings as Go's are; `tests/cpp.rs` holds the `tests/fixtures/cppshapes/` repository — a C
+  file and header, a C++ header and source: definitions in and outside their classes, overloads,
+  a template and its specialization, an anonymous namespace and `static` functions, a `typedef`'d
+  anonymous struct — to its README's tables, worked out by hand and checked against scip-clang's
+  index, which grammar reads which file, its naming, hashing and surface rules on small sources,
+  and seeded random sources, read as C and as C++, and respacings as Go's are; `tests/readme/`
+  reads a fixture README's tables for it and `tests/fixture.rs`.
   `tests/trees.rs` reads thousands of seeded random sources and every Rust file of this
   repository, each placed by `place` and read back from its store as it was, a use in one crate
   reaching a part of another among them, and, ignored, the tree `LOGOS_READ_DIR` names,
@@ -828,8 +848,9 @@ Every file that can carry a comment starts with the SPDX header, followed by a b
 ```
 
 - Rust (`.rs`): `//` comments, before any `//!` doc comment or `#![…]` attribute.
-- TypeScript, JavaScript, Go and Java (`.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs`,
-  `.cjs`, `.go`, `.java`) and a `go.mod`: the same two lines with `//`.
+- TypeScript, JavaScript, Go, Java, Kotlin, C and C++ (`.ts`, `.tsx`, `.mts`, `.cts`, `.js`,
+  `.jsx`, `.mjs`, `.cjs`, `.go`, `.java`, `.kt`, `.c`, `.h`, `.cc`, `.cpp`, `.hpp`) and a `go.mod`:
+  the same two lines with `//`.
 - TOML, YAML, Python, `.gitignore`, `.gitattributes`: the same two lines with `#`.
 - Shell scripts (`.sh`): the same two lines with `#`, directly under the `#!` line.
 - Markdown: the two lines inside a leading `<!-- … -->` block.
@@ -883,7 +904,9 @@ Where tests live:
   comments piled above one function and one name declared many times, and deep brackets and a
   receiver of many pointers, and in Java many classes, methods and overloads, a class of many
   overloads, fields and constants, many local classes and comments above one method, deep
-  brackets and local classes nested deep, and a package of many names over many classes — at one size and four times it, the fastest of eleven readings of each, the
+  brackets and local classes nested deep, and a package of many names over many classes, and in
+  C and C++ many classes, methods, overloads and definitions outside their classes, many C
+  functions and comments above one, and `#ifdef`s and namespaces nested deep — at one size and four times it, the fastest of eleven readings of each, the
   tests taking turns on a lock, and holds the ratio under the 8 that a reader going back over
   what it read would pass. `niobe-logos-cli/tests/index_budget.rs` holds indexing to absolute
   budgets, the fastest of three cold runs and the median of eleven after a save; `cargo xtask ci`

@@ -20,6 +20,7 @@
 //! effort, labelled with the rule that joined it, until a compiler's answer
 //! replaces it.
 
+mod cpp;
 mod go;
 mod grammar;
 mod java;
@@ -41,6 +42,7 @@ use std::ops::Range;
 use niobe_logos_core::symbol::SymbolError;
 use niobe_logos_core::{NodeKind, Sha256, Symbol};
 
+pub use cpp::{CPP_PARSER, Cpp};
 pub use go::{GO_PARSER, Go};
 pub use java::{JAVA_PARSER, Java};
 pub use language::{Indexer, Invocation, Language, Languages, LanguagesError, Reading};

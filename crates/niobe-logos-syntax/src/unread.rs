@@ -20,14 +20,6 @@ const KINDS: &[(&str, &[&str])] = &[
     ("Scala", &["scala"]),
     ("Groovy", &["groovy", "gradle"]),
     ("Clojure", &["clj", "cljs", "cljc"]),
-    ("C", &["c"]),
-    ("C or C++", &["h"]),
-    (
-        "C++",
-        &[
-            "cc", "cpp", "cxx", "c++", "hpp", "hh", "hxx", "ipp", "inl", "tcc",
-        ],
-    ),
     ("Objective-C or MATLAB", &["m"]),
     ("Objective-C++", &["mm"]),
     ("Swift", &["swift"]),
@@ -117,7 +109,7 @@ mod tests {
         assert_eq!(of("web/App.vue"), Some("Vue"));
         assert_eq!(of("analysis/fit.R"), Some("R"));
         assert_eq!(of("boot/start.S"), Some("Assembly"));
-        assert_eq!(of("native/shapes.h"), Some("C or C++"));
+        assert_eq!(of("ios/Shapes.swift"), Some("Swift"));
     }
 
     #[test]

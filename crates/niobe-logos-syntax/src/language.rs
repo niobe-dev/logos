@@ -145,6 +145,7 @@ impl Languages {
                 Box::new(crate::script::JavaScript),
                 Box::new(crate::go::Go),
                 Box::new(crate::java::Java),
+                Box::new(crate::cpp::Cpp),
             ],
         }
     }

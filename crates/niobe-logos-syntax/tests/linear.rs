@@ -2,8 +2,8 @@
 // Copyright (c) Viacheslav Shynkarenko
 
 //! Reading a file four times as long, and resolving its uses, takes about
-//! four times as long, in Rust, Python, TypeScript, JavaScript, Go and
-//! Java, for
+//! four times as long, in Rust, Python, TypeScript, JavaScript, Go, Java,
+//! C and C++, for
 //! each shape of file that a reader going back over what it read would
 //! take sixteen times as long on.
 //!
@@ -21,8 +21,8 @@ use std::time::{Duration, Instant};
 
 use niobe_logos_core::RepoPath;
 use niobe_logos_syntax::{
-    Go, Java, JavaScript, Language, Python, ReadFile, Reading, Surroundings, TypeScript, read_rust,
-    resolve,
+    Cpp, Go, Java, JavaScript, Language, Python, ReadFile, Reading, Surroundings, TypeScript,
+    read_rust, resolve,
 };
 
 /// How many items the shorter file of each pair holds.
@@ -733,6 +733,67 @@ fn a_java_package_of_many_names_over_many_classes_reads_in_linear_time() {
             "package {};\n\n{}",
             names.join("."),
             "class A { void f() {} }\n".repeat(count)
+        )
+    });
+}
+
+fn read_c_file(source: &str) {
+    read_script_file(&Cpp, "m.c", source);
+}
+
+fn read_cpp_file(source: &str) {
+    read_script_file(&Cpp, "m.cpp", source);
+}
+
+fn read_header_file(source: &str) {
+    read_script_file(&Cpp, "m.h", source);
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn many_cpp_classes_overloads_and_definitions_outside_them_read_in_linear_time() {
+    assert_linear_in("c++ declarations", read_cpp_file, |count| {
+        let classes: String = (0..count)
+            .map(|at| {
+                format!(
+                    "/// Doc {at}.\ntemplate <typename T>\nclass C{at} : public B {{\npublic:\n\
+                     \tC{at}() = default;\n\tvirtual int m(int x) const = 0;\n\
+                     \tint f(int x) {{ return x + {at}; }}\n\tint f(long x);\n}};\n\
+                     template <typename T> int C{at}<T>::f(long x) {{ return 1; }}\n\
+                     static int helper{at}() {{ return {at}; }}\n\
+                     typedef struct {{ int a; }} t{at};\nusing u{at} = int;\n"
+                )
+            })
+            .collect();
+        format!("namespace m {{\n{classes}}}\n")
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn a_c_file_of_many_functions_and_comments_above_one_reads_in_linear_time() {
+    assert_linear_in("c functions and comments", read_c_file, |count| {
+        format!(
+            "{}int last(void) {{ return 0; }}\n{}",
+            "/* Said. */\n".repeat(count),
+            "static int f(int a) { return a; }\nint g(struct s *p) { return p->x; }\n"
+                .repeat(count)
+        )
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn a_header_of_deeply_nested_conditions_and_namespaces_reads_in_linear_time() {
+    assert_linear_in("c++ deep nesting", read_header_file, |count| {
+        format!(
+            "{}int f() {{ return {}0{}; }}\n{}{}namespace a {{ int g() {{ return 1; }} }}\n{}",
+            "#ifdef A\n".repeat(count),
+            "(".repeat(count),
+            ")".repeat(count),
+            "#endif\n".repeat(count),
+            "namespace n { ".repeat(count / 10),
+            "} ".repeat(count / 10)
         )
     });
 }

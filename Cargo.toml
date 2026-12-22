@@ -41,6 +41,8 @@ serde_json = { version = "1", default-features = false, features = ["std", "pres
 # `process` to end the process group git is started in. Its `net` feature
 # stays off, and `cargo xtask layering` refuses it.
 rustix = { version = "1.1", default-features = false, features = ["fs", "process", "std"] }
+tree-sitter-c = "0.24"
+tree-sitter-cpp = "0.23"
 tree-sitter-go = "0.25"
 tree-sitter-java = "0.23"
 tree-sitter-javascript = "0.25"

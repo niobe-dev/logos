@@ -291,3 +291,23 @@ pub(crate) const JAVA: Grammar = Grammar {
     dropped_kept_in: &[],
     spaced: &[],
 };
+
+/// C's and C++'s, read with tree-sitter-c for a `.c` file and tree-sitter-cpp
+/// for every other, which extends it and names the nodes the two share alike.
+/// The reader names the parts itself, so no node is an item here.
+pub(crate) const CPP: Grammar = Grammar {
+    items: &[],
+    comments: &["comment"],
+    attribute: "",
+    visibility: "",
+    separator: b",",
+    // A trailing comma means nothing before the `}` that closes a braced
+    // initialiser or an enum's enumerators; C and C++ allow one nowhere
+    // else.
+    quiet_before: &[b"}"],
+    // Both end every statement with a token and open every block with one.
+    marked: &[],
+    dropped: b"",
+    dropped_kept_in: &[],
+    spaced: &[],
+};
