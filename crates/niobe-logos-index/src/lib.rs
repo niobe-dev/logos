@@ -108,6 +108,24 @@ pub struct Snapshot {
     /// the schema language, the most first, and read as no language's code;
     /// `None` where the snapshot was saved before they were counted.
     pub generated: Option<Vec<Generated>>,
+    /// Each file listed that a generator wrote from a schema, in path
+    /// order once read back, with the schema it names; none where the
+    /// snapshot was saved before they were kept.
+    pub generated_files: Vec<GeneratedFile>,
+}
+
+/// One file a generator wrote from a schema, which no reader reads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GeneratedFile {
+    /// Where it is.
+    pub path: RepoPath,
+    /// The SHA-256 of its bytes, so that what a compiler read of it is
+    /// kept only while it holds them.
+    pub content: Sha256,
+    /// The schema its first comments name it generated from, as written
+    /// there, from the root the generator was run in rather than the
+    /// repository's; `None` where they name none.
+    pub schema: Option<RepoPath>,
 }
 
 /// How many files listed a generator wrote from one schema language.
@@ -174,7 +192,7 @@ pub const FILE: &str = "index.sqlite";
 
 /// The version of the tables below. An index of another version is
 /// emptied and laid out again, since it is a cache.
-const SCHEMA: i64 = 6;
+const SCHEMA: i64 = 7;
 
 /// How long a writer waits for another to finish before giving up.
 const BUSY: Duration = Duration::from_secs(30);
@@ -226,6 +244,13 @@ const TABLES: &str = "
         source TEXT NOT NULL,
         files INTEGER NOT NULL,
         PRIMARY KEY (repository, source)
+    ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS generated_files (
+        repository INTEGER NOT NULL REFERENCES repositories (id) ON DELETE CASCADE,
+        path TEXT NOT NULL,
+        content BLOB NOT NULL,
+        schema TEXT,
+        PRIMARY KEY (repository, path)
     ) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS skipped (
         repository INTEGER NOT NULL REFERENCES repositories (id) ON DELETE CASCADE,
@@ -302,6 +327,10 @@ const FROM_BEFORE_GENERATED: &str = "
     ALTER TABLE repositories ADD COLUMN generated_counted INTEGER NOT NULL DEFAULT 0;
 ";
 
+/// The layout before each generated file was kept with the schema it
+/// names: everything is kept, and the table is laid out beside the rest.
+const BEFORE_GENERATED_FILES: i64 = 6;
+
 const FROM_BEFORE_INDEXERS: &str = "
     ALTER TABLE precise_files RENAME TO precise_files_before;
     ALTER TABLE precise RENAME TO precise_before;
@@ -323,6 +352,7 @@ const DROP: &str = "
     DROP TABLE IF EXISTS precise_files;
     DROP TABLE IF EXISTS precise;
     DROP TABLE IF EXISTS unread;
+    DROP TABLE IF EXISTS generated_files;
     DROP TABLE IF EXISTS generated;
     DROP TABLE IF EXISTS skipped;
     DROP TABLE IF EXISTS manifests;
@@ -398,9 +428,10 @@ impl Index {
         let carried = version == BEFORE_INDEXERS;
         let uncounted = carried || version == BEFORE_UNREAD;
         let ungenerated = uncounted || version == BEFORE_GENERATED;
+        let kept = ungenerated || version == BEFORE_GENERATED_FILES || version == SCHEMA;
         if carried {
             transaction.execute_batch(FROM_BEFORE_INDEXERS)?;
-        } else if version != SCHEMA && !ungenerated {
+        } else if !kept {
             transaction.execute_batch(DROP)?;
         }
         if uncounted {
@@ -479,7 +510,40 @@ impl Index {
             manifests: self.manifests(id)?,
             unread: counted.then(|| self.unread(id)).transpose()?,
             generated: generated.then(|| self.generated(id)).transpose()?,
+            generated_files: self.generated_files(id)?,
         }))
+    }
+
+    fn generated_files(&self, id: i64) -> Result<Vec<GeneratedFile>, IndexError> {
+        let read = |what: &dyn fmt::Display| self.failed("read the generated files", what);
+        let mut statement = self
+            .connection
+            .prepare(
+                "SELECT path, content, schema FROM generated_files
+                 WHERE repository = ?1 ORDER BY path",
+            )
+            .map_err(|error| read(&error))?;
+        let rows = statement
+            .query_map(params![id], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, Vec<u8>>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                ))
+            })
+            .map_err(|error| read(&error))?;
+        let mut files = Vec::new();
+        for row in rows {
+            let (path, content, schema) = row.map_err(|error| read(&error))?;
+            files.push(GeneratedFile {
+                path: RepoPath::new(&path).map_err(|_| self.corrupt("a path"))?,
+                content: sha256(&content).ok_or_else(|| self.corrupt("a content hash"))?,
+                schema: schema
+                    .map(|schema| RepoPath::new(&schema).map_err(|_| self.corrupt("a schema")))
+                    .transpose()?,
+            });
+        }
+        Ok(files)
     }
 
     fn unread(&self, id: i64) -> Result<Vec<Unread>, IndexError> {
@@ -960,6 +1024,22 @@ fn write(
     for counted in snapshot.generated.iter().flatten() {
         let files = i64::try_from(counted.files).unwrap_or(i64::MAX);
         generated.execute(params![id, counted.from, files])?;
+    }
+    transaction.execute(
+        "DELETE FROM generated_files WHERE repository = ?1",
+        params![id],
+    )?;
+    let mut generated_file = transaction.prepare(
+        "INSERT OR REPLACE INTO generated_files (repository, path, content, schema)
+         VALUES (?1, ?2, ?3, ?4)",
+    )?;
+    for file in &snapshot.generated_files {
+        generated_file.execute(params![
+            id,
+            file.path.as_str(),
+            file.content.bytes().as_slice(),
+            file.schema.as_ref().map(RepoPath::as_str)
+        ])?;
     }
     Ok(())
 }

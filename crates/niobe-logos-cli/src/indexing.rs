@@ -17,7 +17,8 @@ use std::thread;
 
 use niobe_logos_core::{CommitId, RepoPath, Sha256};
 use niobe_logos_index::{
-    Generated, Index, IndexError, Indexed, PackageFile, Skipped, Snapshot, Stat, Store, Unread,
+    Generated, GeneratedFile, Index, IndexError, Indexed, PackageFile, Skipped, Snapshot, Stat,
+    Store, Unread,
 };
 use niobe_logos_repo::{Git, GitError, Limits, Root};
 use niobe_logos_syntax::{
@@ -188,6 +189,7 @@ pub fn index(
         manifests,
         unread: Some(report.unread.clone()),
         generated: Some(report.generated.clone()),
+        generated_files: generated_files(&reader, &listed.paths),
     };
     index
         .save(root, &snapshot, &outcome.stores)
@@ -236,6 +238,36 @@ fn unread(paths: &[RepoPath], languages: &Languages, held: &[Held]) -> Vec<Unrea
         .collect();
     unread.sort_by(|a, b| b.files.cmp(&a.files).then_with(|| a.kind.cmp(&b.kind)));
     unread
+}
+
+/// Each file of `paths` a generator wrote from a schema, read through
+/// `reader` no further than the largest file read, with the schema its
+/// first comments name, in path order: one that cannot be read is left
+/// out, since no compiler's reading of it can be checked against it.
+fn generated_files(reader: &Root, paths: &[RepoPath]) -> Vec<GeneratedFile> {
+    let most = u64::try_from(niobe_logos_syntax::LARGEST).unwrap_or(u64::MAX);
+    let generated: Vec<&RepoPath> = paths
+        .iter()
+        .filter(|path| niobe_logos_syntax::generated::source(path).is_some())
+        .collect();
+    let mut files: Vec<GeneratedFile> = parallel(&generated, |path| {
+        let bytes = reader.read(path, most).ok()?;
+        let head = bytes
+            .get(..niobe_logos_syntax::generated::HEAD)
+            .unwrap_or(&bytes);
+        let schema = niobe_logos_syntax::generated::schema_named(&String::from_utf8_lossy(head))
+            .and_then(|written| RepoPath::new(written).ok());
+        Some(GeneratedFile {
+            path: (*path).clone(),
+            content: Sha256::of(&bytes),
+            schema,
+        })
+    })
+    .into_iter()
+    .flatten()
+    .collect();
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+    files
 }
 
 /// The files of `paths` a generator wrote from a schema, counted by the

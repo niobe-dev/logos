@@ -43,7 +43,9 @@ no links, and a `.m` file of MATLAB is told from Objective-C by its text; PHP's 
 hashed too, named as `scip-php` would name them, which Logos does not run, since it loads the
 repository's code through Composer's autoloader, so PHP files make no links either; a schema's messages, services and RPCs, or its types and fields,
 are read and hashed as parts of their own, the one place two services in different languages both
-write down what passes between them, and make no links yet, as are the tables and their columns, the
+write down what passes between them, and make no links of their own — a use the compiler resolves
+into code protoc's plugins generated from a Protobuf schema the repository holds is joined, best
+effort, to the message, service or RPC the generator named it after — as are the tables and their columns, the
 views, types, routines, indexes and triggers a SQL file's `CREATE` statements make, in any of the
 common dialects, read by their statements rather than by a grammar, and a Prisma schema's models,
 views, types and enums and their fields, and an MDX page's sections, its imports and the

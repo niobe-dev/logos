@@ -136,14 +136,17 @@ since its compiler last ran, or never compiled, is read from the text alone,
 and says best effort; a TypeScript, JavaScript, Go, Java, Kotlin, C, C++ or C#
 file's links come from its compiler alone, a Java call of a Kotlin function
 joined as a best effort; Swift's, Objective-C's, PHP's, SQL's and Prisma's parts and the
-schemas' are read with no compiler and no links, an MDX page's imports and the
-components its sections use are joined by path as a best effort, an HTTP
+schemas' are read with no compiler and make no links of their own, an MDX
+page's imports and the components its sections use are joined by path as a
+best effort, an HTTP
 request a script or a Feign client writes is joined as a best effort to the
 Python, script, Go, Rust, Java or Kotlin handler serving its method and path,
 a Java or Kotlin native method is joined as a best effort to the function
 its JNI name names, a file generated from a
 schema (.pb.go, _pb2.py, __generated__/) is counted as the schema's and not
-read, and a .m file of MATLAB is counted as unread.
+read, a use its compiler resolves into one generated from a Protobuf schema
+the repository holds joined as a best effort to the schema's part, and a .m
+file of MATLAB is counted as unread.
 
 A language Logos is not built with is added in the user's config directory
 (LOGOS_CONFIG_DIR, else XDG_CONFIG_HOME, else ~/.config, under logos/languages):
@@ -692,10 +695,20 @@ fn run_precise(place: &mut Place, done: String) -> Result<String, Failure> {
             .save_precise(&place.root, &kept)
             .map_err(|error| stopped(&said, &error.to_string()))?;
         let skipped = scip.skipped();
+        let generated = kept
+            .files
+            .iter()
+            .filter(|file| {
+                after
+                    .generated_files
+                    .binary_search_by(|one| one.path.cmp(&file.path))
+                    .is_ok()
+            })
+            .count();
         said.push_str(&format!(
-            "compiled by {}\n  {} of {} {} files kept, at {}\n  {} documents, {} symbols and {} ranges it wrote not read\n",
+            "compiled by {}\n  {} of {} {} files kept{}, at {}\n  {} documents, {} symbols and {} ranges it wrote not read\n",
             defuse(&kept.tool, Shape::Line, PATH_SHOWN),
-            kept.files.len(),
+            kept.files.len().saturating_sub(generated),
             after
                 .files
                 .iter()
@@ -704,6 +717,10 @@ fn run_precise(place: &mut Place, done: String) -> Result<String, Failure> {
                     .any(|language| file.parser == language.parser()))
                 .count(),
             named(languages),
+            match generated {
+                0 => String::new(),
+                generated => format!(", and {generated} generated from a schema"),
+            },
             precise::commit(kept.head.as_ref()),
             skipped.documents,
             skipped.symbols,

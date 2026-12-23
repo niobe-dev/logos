@@ -478,6 +478,7 @@ const fn rule(rule: Rule) -> u8 {
         Rule::JvmName => 12,
         Rule::HttpPath => 13,
         Rule::JniName => 14,
+        Rule::GeneratedFrom => 15,
     }
 }
 

@@ -529,7 +529,12 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   `GPBMetadata/` or `__generated__/`, `models_gen.go` — and the schema language it was written
   from, so the index counts it as the schema's and reads it as no language's, since its parts are
   the schema's own; a generator whose files are named as hand-written code is — protoc's Java and
-  C#, gqlgen's `generated.go` — is not named, and its files are read. `grammar.rs` is the node
+  C#, gqlgen's `generated.go` — is not named, and its files are read; it also reads, from a
+  generated file's first four kibibytes (`HEAD`), the schema its comments name it written from
+  (`schema_named`: protoc's `source:`, connect-go's `Source:`, protobuf-es's `@generated from
+  file`, before a relative `.proto` path with no `..`), and the name of the schema a file is
+  likely written from where they name none (`stem`: its name less a generator's ending and a second
+  plugin's `_grpc` or `_vtproto`). `grammar.rs` is the node
   kinds the reader acts on, per grammar — a `Grammar` borrows its tables, so a described
   language's is made from its description — and the kinds a hash marks where they start and end
   (`marked`): Python's blocks and statements, since indentation is no token, so a statement
@@ -563,8 +568,9 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   so no file makes a use cost more. `reference.rs` is that use, its paths and the `Rule` that gave
   each, which a joined use is labelled with — Python's own among them: `import-statement`,
   `enclosing-scope`, `self-attribute` and `re-export`, TypeScript's `import-path`, and
-  `http-path`, a request joined to a handler by its route, and `jni-name`, a Java or Kotlin
-  method joined to the function implementing it by the name JNI finds it by. `resolve.rs` joins the uses of a set of
+  `http-path`, a request joined to a handler by its route, `jni-name`, a Java or Kotlin
+  method joined to the function implementing it by the name JNI finds it by, and
+  `generated-from`, a use of generated code joined to the schema part it was written from. `resolve.rs` joins the uses of a set of
   Rust files to the
   parts they reach by name — a call among functions, a type among types and modules, an import
   among both, a path opening with another crate's library name in that package, and
@@ -752,7 +758,9 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   manifest listed with the package it names (`PackageFile`, read back alone by `manifests_of`),
   and how many files of each kind of code no language reads it holds (`Unread`, `None` for a
   snapshot an index laid out before they were counted kept, which says so), and how many files a
-  generator wrote from each schema language (`Generated`, `None` the same way) —
+  generator wrote from each schema language (`Generated`, `None` the same way), and each such
+  file with its bytes' SHA-256 and the schema it names (`GeneratedFile`, none for a snapshot an
+  index laid out before they were kept) —
   replaced in one transaction, which writes only the rows that differ, so a writer killed on the
   way or another saving at once leaves the old snapshot or the new, and refused where it names a file whose store is kept
   nowhere. Beside each snapshot, what each compiler-grade indexer last found (`Precise`), keyed by
@@ -859,7 +867,9 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   snapshot saw them, and which was last written more than two seconds before that snapshot was
   taken — a file saved within the same tick as it looks the same — is taken as it was, without
   being opened; any other is read and hashed, and parsed only where no store of those bytes,
-  that parser and that place is kept, the reading and the parsing spread over the machine's processors. Nothing
+  that parser and that place is kept, the reading and the parsing spread over the machine's processors;
+  and each file a generator wrote is read to the same bound, hashed and kept with the schema its
+  first comments name (`generated_files`), one that cannot be read left out. Nothing
   is answered from git hooks or a process left running: the index is as new as the last `logos
   index`. `index --precise` runs `precise.rs` after it: the indexer of each language that has one and
   claimed a file indexed, in the set's order, run once for all the languages sharing it
@@ -876,7 +886,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   runs its build scripts and macros: nothing a repository holds asks for it, and nothing on the
   way to an answer runs it. What it wrote is read as a regular file to the SCIP reader's bound;
   each document is kept, with only the symbols of the packages its definitions are in, for a file
-  whose content was the same before the first ran and after the last, the syntax tier's index
+  whose content was the same before the first ran and after the last, a generated file among
+  them, whose documents are said apart as `generated from a schema`, the syntax tier's index
   brought up to date once for all, and the file it wrote removed once read. Each indexer's answer
   is kept under its own name, so one that fails leaves another's: a run that fails, an index cut
   short or one too large is said after what the syntax tier and every other indexer did, which
@@ -909,7 +920,19 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   `_3` and `_0xxxx`, `$` of a nested class among them, a Kotlin function at a file's top in the
   class `FileKt`), every overload of the name where the function's name holds arguments after
   `__`, which are not read, a method whether or not it is declared `native`, which is not read,
-  and a function `RegisterNatives` hands the JVM not at all,
+  and a function `RegisterNatives` hands the JVM not at all, and, where `build_with` is handed the
+  snapshot's generated files, each compiler use of a symbol a Protobuf-generated file defines
+  whose bytes are those the compiler read joined, best effort under `generated-from`, to the part
+  of the schema it was written from that the generator named it after (`graph/generated.rs`): the
+  schema named by its comments, found among the schemas read by that path's end, or else the one
+  of its stem's name, the one sharing the most directories with the generated file of several
+  and none of two sharing as many; the part the generated name opens with at a word's start —
+  `_` or a capital — looked up by name word by word, the longest first, the part nested under it
+  after `_`, after `New`, `Register`, `Unimplemented`, `Unsafe` or `add_` where a plugin writes
+  them before a service, and a member of an RPC's name, or of its lower-camel spelling, that RPC;
+  the use the part itself, a call where it is an RPC, only where the name names it whole, and the
+  schema file where no part's name says; a schema the repository does not hold leaving the use
+  unjoined,
   a call where it reaches a function named as written and nothing writes the way, a `const`
   holding an arrow function among them; a name written once is one use, however many
   declarations the compiler names there — the first of them that adds to none
@@ -1080,6 +1103,12 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   handler serving its method and path, a Feign client's among them, with a request made twice, a
   part serving what it requests, handlers whose parameters line up, requests too vague or
   crossing to name one and a Go test file's stand-in, on small sources.
+  `tests/generated_graph.rs` reads the scip crate's `gogen` fixture as indexing reads it, a server
+  and a client using protoc-gen-go's and protoc-gen-connect-go's code, and holds each use joined
+  to its README's schema part — a message, a nested message, an enum, a service and an RPC by a
+  client's method and a procedure's constant — a file naming no schema joined by its stem, one
+  naming a schema not held left unjoined, a generated file changed since the compiler read it
+  joining nothing, and what `precise::kept` keeps of a generated file.
   `tests/jni_graph.rs` holds a Java class's and a Kotlin file's methods joined to the C and Rust
   functions JNI names their implementations by — an overload, an escaped `_`, a nested class, a
   Kotlin function at the file's top — and none to a function of another package, `JNI_OnLoad`

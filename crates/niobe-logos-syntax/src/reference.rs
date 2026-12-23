@@ -145,11 +145,14 @@ pub enum Rule {
     /// language implements it with by the name JNI looks it up by,
     /// `Java_shapes_Native_area`.
     JniName,
+    /// A use of code a generator wrote from a schema, reaching the part of
+    /// the schema the generator named it after, or the schema itself.
+    GeneratedFrom,
 }
 
 impl Rule {
     /// Every rule, for a test to hold each label to [`Label::new`].
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::UseDeclaration,
         Self::ImportedName,
         Self::GlobImport,
@@ -165,6 +168,7 @@ impl Rule {
         Self::JvmName,
         Self::HttpPath,
         Self::JniName,
+        Self::GeneratedFrom,
     ];
 
     /// The words the rule is shown by.
@@ -186,6 +190,7 @@ impl Rule {
             Self::JvmName => "jvm-name",
             Self::HttpPath => "http-path",
             Self::JniName => "jni-name",
+            Self::GeneratedFrom => "generated-from",
         }
     }
 

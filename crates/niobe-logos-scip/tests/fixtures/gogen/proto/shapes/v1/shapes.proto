@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) Viacheslav Shynkarenko
+
+syntax = "proto3";
+
+package shapes.v1;
+
+// Shape is a named outline.
+message Shape {
+  message Corner {
+    int32 x = 1;
+  }
+  string name = 1;
+  Kind kind = 2;
+}
+
+enum Kind {
+  KIND_UNSPECIFIED = 0;
+  KIND_ROUND = 1;
+}
+
+message AreaRequest {
+  Shape shape = 1;
+}
+
+message AreaResponse {
+  double area = 1;
+}
+
+service ShapeService {
+  rpc Area(AreaRequest) returns (AreaResponse);
+  rpc AreaStream(AreaRequest) returns (stream AreaResponse);
+}

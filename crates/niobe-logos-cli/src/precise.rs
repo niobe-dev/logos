@@ -364,7 +364,9 @@ fn read_written(written: &Path, program: &'static str) -> Result<Vec<u8>, Precis
 
 /// What is kept of `scip`: each document of a file both snapshots hold with
 /// one content — `before` taken as the indexer started, `after` once it
-/// ended — so a file changed while it ran is left to the syntax tier. A
+/// ended — so a file changed while it ran is left to the syntax tier, a
+/// file a generator wrote among them, whose definitions say which uses
+/// are of the code generated from a schema. A
 /// document keeps only the symbols of the repository's own packages, those
 /// its definitions are in.
 #[must_use]
@@ -387,12 +389,20 @@ pub fn kept(
         })
         .collect();
     let content = |snapshot: &Snapshot, path: &RepoPath| {
-        snapshot
+        let read = snapshot
             .files
             .binary_search_by(|file| file.path.cmp(path))
             .ok()
             .and_then(|at| snapshot.files.get(at))
-            .map(|file| file.content)
+            .map(|file| file.content);
+        read.or_else(|| {
+            snapshot
+                .generated_files
+                .binary_search_by(|file| file.path.cmp(path))
+                .ok()
+                .and_then(|at| snapshot.generated_files.get(at))
+                .map(|file| file.content)
+        })
     };
     let mut files: Vec<PreciseFile> = scip
         .documents()

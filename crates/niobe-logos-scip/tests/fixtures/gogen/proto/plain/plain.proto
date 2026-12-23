@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) Viacheslav Shynkarenko
+
+syntax = "proto3";
+
+package plain;
+
+message Note {
+  string text = 1;
+}

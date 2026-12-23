@@ -35,12 +35,13 @@ use niobe_logos_core::link::{Known, LinkKind, Route, Use};
 use niobe_logos_core::node::{Node, NodeError, NodeId, NodeKind, Tree, TreeError};
 use niobe_logos_core::symbol::Descriptor;
 use niobe_logos_core::{Label, NonEmpty, RepoPath, Sha256, Symbol};
-use niobe_logos_index::{Index, IndexError, Precise, Snapshot};
+use niobe_logos_index::{GeneratedFile, Index, IndexError, Precise, Snapshot};
 use niobe_logos_scip::{Document, Occurrence, Role};
 use niobe_logos_syntax::{
     Candidate, Endpoint, FileItems, Item, Language, Languages, ReadFile, Root, Rule,
 };
 
+mod generated;
 mod jni;
 
 /// What the index holds of a repository, read back to build its graph from.
@@ -119,7 +120,7 @@ impl Loaded {
                 )
             })
             .collect();
-        build(&files, &compiled, languages)
+        build_with(&files, &compiled, languages, &self.snapshot.generated_files)
     }
 }
 
@@ -178,15 +179,23 @@ pub fn load(index: &Index, root: &Path) -> Result<Option<Loaded>, IndexError> {
     }))
 }
 
-/// The content of the file at `path` in `snapshot`, whose files are in path
-/// order.
+/// The content of the file at `path` in `snapshot`, read or generated,
+/// whose files are each in path order.
 fn content_now(snapshot: &Snapshot, path: &RepoPath) -> Option<Sha256> {
-    snapshot
+    let read = snapshot
         .files
         .binary_search_by(|file| file.path.cmp(path))
         .ok()
         .and_then(|at| snapshot.files.get(at))
-        .map(|file| file.content)
+        .map(|file| file.content);
+    read.or_else(|| {
+        snapshot
+            .generated_files
+            .binary_search_by(|file| file.path.cmp(path))
+            .ok()
+            .and_then(|at| snapshot.generated_files.get(at))
+            .map(|file| file.content)
+    })
 }
 
 /// One file the syntax tier read.
@@ -285,12 +294,26 @@ pub fn build(
     compiled: &HashMap<RepoPath, Compiled<'_>>,
     languages: &Languages,
 ) -> Result<Graph, GraphError> {
+    build_with(files, compiled, languages, &[])
+}
+
+/// The graph of `files` as [`build`] makes it, a use of what one of the
+/// files a generator wrote, `generated`, defines being one of the schema it
+/// was written from, best effort, where `compiled` holds what the compiler
+/// read of the file with the content it has now.
+pub fn build_with(
+    files: &[File<'_>],
+    compiled: &HashMap<RepoPath, Compiled<'_>>,
+    languages: &Languages,
+    generated: &[GeneratedFile],
+) -> Result<Graph, GraphError> {
     let mut counts = Counts::default();
     let (nodes, parts) = nodes(files, &mut counts)?;
     let tree = Tree::new(nodes).map_err(GraphError::Tree)?;
     let parts = Parts::of(files, parts);
     let defined = defined(compiled);
     let aliases = Aliases::of(files, compiled, languages, &tree);
+    let schemas = generated::Schemas::of(files, compiled, generated, &tree);
     let mut uses = Vec::new();
     let mut guessed: BTreeSet<&RepoPath> = BTreeSet::new();
     for file in files {
@@ -300,6 +323,7 @@ pub fn build(
                 let joining = Joining {
                     parts: &parts,
                     aliases: &aliases,
+                    schemas: &schemas,
                     tree: &tree,
                     language: languages.of(file.path),
                     defined: &defined,
@@ -940,6 +964,17 @@ fn exact(
             {
                 continue;
             }
+            if let Some((to, itself, by)) = joining.schemas.reached(written) {
+                declared.push(Declared {
+                    adds: false,
+                    to: Some(to),
+                    itself,
+                    ours: true,
+                    symbol: written.clone(),
+                    by: Some(by),
+                });
+                continue;
+            }
             declared.push(declaration(file, written, &renamed, joining));
         }
         if declared.is_empty() {
@@ -1067,6 +1102,7 @@ fn placed(tree: &Tree, path: &RepoPath, symbol: &Symbol) -> Option<NodeId> {
 struct Joining<'a> {
     parts: &'a Parts,
     aliases: &'a Aliases,
+    schemas: &'a generated::Schemas,
     tree: &'a Tree,
     language: Option<&'a dyn Language>,
     defined: &'a HashSet<&'a Symbol>,
@@ -1332,6 +1368,35 @@ mod tests {
 
     fn path(text: &str) -> RepoPath {
         RepoPath::new(text).unwrap_or_else(|error| panic!("`{text}` is a path: {error}"))
+    }
+
+    #[test]
+    fn a_generated_files_content_now_is_the_one_its_snapshot_kept() {
+        let content = niobe_logos_core::Sha256::of(b"package shapesv1\n");
+        let snapshot = niobe_logos_index::Snapshot {
+            head: None,
+            taken: 0,
+            listed: 1,
+            files: Vec::new(),
+            skipped: Vec::new(),
+            manifests: Vec::new(),
+            unread: None,
+            generated: None,
+            generated_files: vec![niobe_logos_index::GeneratedFile {
+                path: path("gen/shapes.pb.go"),
+                content,
+                schema: None,
+            }],
+        };
+
+        assert_eq!(
+            super::content_now(&snapshot, &path("gen/shapes.pb.go")),
+            Some(content)
+        );
+        assert_eq!(
+            super::content_now(&snapshot, &path("gen/other.pb.go")),
+            None
+        );
     }
 
     /// The file `written`, a path from `src/app/main.ts`'s folder, names
