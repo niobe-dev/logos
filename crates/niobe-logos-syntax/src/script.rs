@@ -46,6 +46,7 @@
 //! to the file it names wherever no compiler can, as for a Vue, Svelte or
 //! Astro component, which scip-typescript does not read.
 
+use std::borrow::Cow;
 use std::cmp::Reverse;
 use std::collections::BTreeSet;
 use std::ffi::OsString;
@@ -56,7 +57,7 @@ use niobe_logos_core::{NodeKind, NonEmpty, RepoPath, Sha256, Symbol};
 use tree_sitter::{Node, Parser};
 
 use crate::grammar::{Grammar, SCRIPT};
-use crate::language::{Directory, Indexer, Invocation, Language, Reading};
+use crate::language::{Arguments, Directory, Indexer, Invocation, Language, Reading};
 use crate::reference::{Candidate, Path, Reference, Root, Rule};
 use crate::surroundings::is_field;
 use crate::tokens::{feed, last_row};
@@ -101,10 +102,10 @@ const NO_PACKAGE: &str = ".";
 /// `--pnpm-workspaces`) is never asked for, since it runs yarn or pnpm,
 /// which load plugins and hooks the repository holds.
 const SCIP_TYPESCRIPT: Indexer = Indexer {
-    name: "scip-typescript",
-    program: "scip-typescript",
+    name: Cow::Borrowed("scip-typescript"),
+    program: Cow::Borrowed("scip-typescript"),
     directory: Directory::Root,
-    arguments: scip_typescript_arguments,
+    arguments: Arguments::Made(scip_typescript_arguments),
     environment: |_| Vec::new(),
     files: |_| Vec::new(),
     before: None,

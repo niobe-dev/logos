@@ -29,6 +29,8 @@
 //!   though every file were one; `"path"` by default.
 //! - `manager` (optional): the package manager its parts' names carry, `.`
 //!   by default, as SCIP writes none.
+//! - `package` (optional): the package its parts' names carry; by default
+//!   the name of the repository's root directory.
 //! - `name_field`, `body_field` (optional): the fields of a part's node
 //!   that hold its name and its body, `name` and `body` by default.
 //! - `[parts]`: each node kind that is a part, and what it is:
@@ -40,6 +42,17 @@
 //!   `marked`, the node kinds whose bounds are hashed as well as their
 //!   tokens, where the language writes them with indentation, none by
 //!   default.
+//! - `[indexer]` (optional): its compiler-grade indexer, which writes a
+//!   SCIP index of its files, run by `logos index --precise`. `program`,
+//!   a program's name, found on the absolute entries of `PATH`, or an
+//!   absolute path, never a relative one; `arguments`, each with `{root}`,
+//!   `{output}` and `{work}` filled in with the repository's root, the
+//!   file it is to write and a directory of its own outside the
+//!   repository; `directory`, where it is run, `"root"` or `"work"`,
+//!   `"root"` by default; and `joins`, `"name"` where it names each part as
+//!   `manager` and `package` do, so a use joins the part of its name, or
+//!   `"place"` where it names them its own way, so a use joins the part
+//!   whose lines hold where the indexer defines it; `"name"` by default.
 
 use std::fmt;
 
@@ -47,6 +60,8 @@ use niobe_logos_core::Sha256;
 use toml::de::{DeTable, DeValue};
 
 use crate::grammar::{Grammar, Shape};
+use crate::language::Directory;
+use crate::template::Template;
 
 /// The most entries a list or table of a description may hold: far more
 /// than a grammar has node kinds, and few enough that a description cannot
@@ -66,6 +81,8 @@ pub struct Description {
     grammar_name: String,
     module: Module,
     manager: String,
+    package: Option<String>,
+    indexer: Option<Indexing>,
     name_field: String,
     body_field: String,
     parts: Vec<(String, Shape)>,
@@ -73,6 +90,52 @@ pub struct Description {
     separator: String,
     quiet_before: Vec<String>,
     marked: Vec<String>,
+}
+
+/// A language's compiler-grade indexer, as its description names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Indexing {
+    program: String,
+    arguments: Vec<Template>,
+    directory: Directory,
+    joins: Joins,
+}
+
+impl Indexing {
+    /// The program: a name found on the absolute entries of `PATH`, or an
+    /// absolute path.
+    #[must_use]
+    pub fn program(&self) -> &str {
+        &self.program
+    }
+
+    /// Its arguments.
+    #[must_use]
+    pub fn arguments(&self) -> &[Template] {
+        &self.arguments
+    }
+
+    /// Where it is run.
+    #[must_use]
+    pub const fn directory(&self) -> Directory {
+        self.directory
+    }
+
+    /// How a use it names joins a part.
+    #[must_use]
+    pub const fn joins(&self) -> Joins {
+        self.joins
+    }
+}
+
+/// How a use an added language's indexer names joins a part.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Joins {
+    /// By its name: the indexer names each part as the description does.
+    Name,
+    /// By where the indexer defines what it names: the part whose lines
+    /// hold the definition, as an indexer that names parts its own way.
+    Place,
 }
 
 /// What a file's parts are named under.
@@ -107,10 +170,12 @@ impl Description {
         let grammar_name = top.string("grammar_name", Some(""))?;
         let module = top.string("module", Some("path"))?;
         let manager = top.string("manager", Some("."))?;
+        let package = top.string("package", Some(""))?;
         let name_field = top.string("name_field", Some("name"))?;
         let body_field = top.string("body_field", Some("body"))?;
         let parts = top.table("parts")?;
         let syntax = top.table("syntax")?;
+        let indexer = top.table("indexer")?;
         let at = top.line_of("module");
         top.finish()?;
         let module = match module.as_str() {
@@ -137,6 +202,9 @@ impl Description {
                 Vec::new(),
             ),
         };
+        let indexer = indexer
+            .map(|indexer| read_indexer(text, indexer))
+            .transpose()?;
         let description = Self {
             digest: Sha256::of(text.as_bytes()),
             grammar_name: match grammar_name.is_empty() {
@@ -148,6 +216,8 @@ impl Description {
             grammar,
             module,
             manager,
+            package: (!package.is_empty()).then_some(package),
+            indexer,
             name_field,
             body_field,
             parts,
@@ -212,6 +282,13 @@ impl Description {
         {
             return Err(wrong("manager", "holds a space or a control character"));
         }
+        if self
+            .package
+            .as_deref()
+            .is_some_and(|package| package.chars().any(|c| c.is_whitespace() || c.is_control()))
+        {
+            return Err(wrong("package", "holds a space or a control character"));
+        }
         Ok(())
     }
 
@@ -255,6 +332,19 @@ impl Description {
     #[must_use]
     pub fn manager(&self) -> &str {
         &self.manager
+    }
+
+    /// The package its parts' names carry, where it names one rather than
+    /// leaving it to the repository's root directory.
+    #[must_use]
+    pub fn package(&self) -> Option<&str> {
+        self.package.as_deref()
+    }
+
+    /// Its compiler-grade indexer, where it names one.
+    #[must_use]
+    pub const fn indexer(&self) -> Option<&Indexing> {
+        self.indexer.as_ref()
     }
 
     /// The field of a part's node that holds its name.
@@ -414,6 +504,62 @@ fn read_parts(text: &str, parts: &DeTable<'_>) -> Result<Vec<(String, Shape)>, D
         read.push(((*kind).to_owned(), shape));
     }
     Ok(read)
+}
+
+fn read_indexer(text: &str, indexer: &DeTable<'_>) -> Result<Indexing, DescriptionError> {
+    let mut fields = Fields::new(text, indexer, "indexer");
+    let program = fields.string("program", None)?;
+    let arguments = fields.strings("arguments", Some(&[]))?;
+    let directory = fields.string("directory", Some("root"))?;
+    let joins = fields.string("joins", Some("name"))?;
+    let wrong = |key: &str, why: &str| fields.wrong(key, why);
+    if !is_program(&program) {
+        return Err(wrong(
+            "program",
+            "is a program's name, found on the absolute entries of PATH, or an absolute path: never a relative one, which would be found from wherever Logos runs",
+        ));
+    }
+    let arguments = arguments
+        .iter()
+        .map(|argument| match argument.contains('\0') {
+            true => Err(wrong("arguments", "holds a NUL, which no argument can")),
+            false => {
+                Template::parse(argument).map_err(|error| wrong("arguments", &error.to_string()))
+            }
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let directory = match directory.as_str() {
+        "root" => Directory::Root,
+        "work" => Directory::Work,
+        _ => return Err(wrong("directory", "is `root` or `work`")),
+    };
+    let joins = match joins.as_str() {
+        "name" => Joins::Name,
+        "place" => Joins::Place,
+        _ => return Err(wrong("joins", "is `name` or `place`")),
+    };
+    fields.finish()?;
+    Ok(Indexing {
+        program,
+        arguments,
+        directory,
+        joins,
+    })
+}
+
+/// Whether `program` names one Logos can find without the directory it
+/// runs in: a name with no directory before it, found on `PATH`'s absolute
+/// entries, or an absolute path with no `.` or `..` in it.
+fn is_program(program: &str) -> bool {
+    if program.chars().any(char::is_control) {
+        return false;
+    }
+    match program.strip_prefix('/') {
+        Some(rest) => rest
+            .split('/')
+            .all(|part| !part.is_empty() && part != "." && part != ".."),
+        None => !program.contains('/') && program != "." && program != "..",
+    }
 }
 
 type Syntax = (Vec<String>, String, Vec<String>, Vec<String>);

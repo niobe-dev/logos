@@ -56,6 +56,7 @@ mod sql;
 mod stored;
 mod surroundings;
 mod swift;
+mod template;
 mod tokens;
 pub mod unread;
 
@@ -68,14 +69,14 @@ use niobe_logos_core::{NodeKind, Sha256, Symbol};
 pub use components::{ASTRO_PARSER, Astro, SVELTE_PARSER, Svelte, VUE_PARSER, Vue};
 pub use cpp::{CPP_PARSER, Cpp};
 pub use csharp::{CSHARP_PARSER, CSharp};
-pub use described::{Described, Description, DescriptionError, Module};
+pub use described::{Described, Description, DescriptionError, Indexing, Joins, Module};
 pub use go::{GO_PARSER, Go};
 pub use graphql::{GRAPHQL_PARSER, GraphQl};
 pub use java::{JAVA_PARSER, Java};
 pub use kotlin::{KOTLIN_PARSER, Kotlin};
 pub use language::{
-    Before, Directory, Indexer, Invocation, Language, Languages, LanguagesError, Reading, Refused,
-    WorkFile,
+    Arguments, Before, Directory, Indexer, Invocation, Language, Languages, LanguagesError,
+    Reading, Refused, WorkFile,
 };
 pub use layout::{Place, place};
 pub use mdx::{MDX_PARSER, Mdx};
@@ -93,6 +94,7 @@ pub use sql::{SQL_PARSER, Sql};
 pub use stored::{PARSER, Undecodable};
 pub use surroundings::{Manifest, Surroundings};
 pub use swift::{SWIFT_PARSER, Swift};
+pub use template::{Template, TemplateError};
 
 /// The largest file read, in bytes. A source file past it is generated or
 /// data, and is refused rather than held whole.

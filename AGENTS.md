@@ -148,7 +148,11 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   `surroundings.rs`: the root package's name and the manifests the repository lists with the
   package each names, a file's nearest above it found by its folders — reads it whole or as its parts alone (`Reading`), and may name the compiler-grade
   indexer `index --precise` runs (`Indexer`), in the root or in its work directory
-  (`Directory`), handed the root, where to write and the surroundings (`Invocation`), named for
+  (`Directory`), handed the root, where to write and the surroundings (`Invocation`), its
+  arguments worked out by a built-in language (`Arguments::Made`) or written out by a
+  description, each a `template.rs` `Template` whose `{root}`, `{output}` and `{work}` are
+  filled in as it runs and whose other braces are refused as it is read (`Arguments::Written`),
+  named for
   the run it keeps apart (`Indexer::name`) and with what is built before it (`Before`) — a
   program run at the root on the files indexed it claims, again without each it refused, into a
   directory of its own under the work directory, what it said read from the file it names — may say which of that indexer's symbols names a declaration adding to one made
@@ -171,7 +175,13 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   tree-sitter's `wasm` runtime the first time a file of it is read, once a process, each thread
   parsing with a store of its own kept for its next file; a part is named under its file's path
   as one namespace, or none (`Module`), and under the parts holding it, by its name field's
-  text, with spans and hashes as Python's; it reads no uses and has no indexer, and its parser
+  text, under the `package` the description names or else the root directory's, with spans and
+  hashes as Python's; it reads no uses from the text, and its indexer is the one its `[indexer]`
+  table names (`Indexing`) — a program by its name on `PATH`'s absolute entries or by an absolute
+  path, a relative one refused at its line, its arguments, the directory it runs in and whether a
+  use joins a part by its name or by where the indexer defines it (`Joins`), the second naming
+  a type or function by its own name (`defined_as`) — named for the program and the language, so
+  it shares a run with no other's; and its parser
   is the reader's version and a digest of the description and the grammar, so a change to either
   reads its files again.
   `rust.rs` is `Rust`, that language, and reads it — `read_rust` with the uses of names a file makes, `read_rust_parts`
@@ -684,7 +694,10 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   each part named, spanned and held as its README says, hashes that comments and spacing leave
   alone, the files it claims, a description or grammar changed naming another parser, what is not
   a grammar said on loading, threads reading at once, a description refused at the key and line
-  it cannot be read at, and a language claiming a built-in one's files left out; `tests/readme/`
+  it cannot be read at, and a language claiming a built-in one's files left out, and the indexer
+  a description names run with its places filled in, joining by place where it says, a package
+  it names carried by its parts, and a program named by a relative path, an unknown placeholder,
+  directory or way of joining refused at its line; `tests/readme/`
   reads a fixture README's tables for it and `tests/fixture.rs`.
   `tests/trees.rs` reads thousands of seeded random sources and every Rust file of this
   repository, each placed by `place` and read back from its store as it was, a use in one crate
@@ -720,7 +733,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   and each name that is not UTF-8 or no `RepoPath` kept apart, shown defused, rather than dropped
   or carried. `program.rs` is `Program`, how every program Logos starts is found and run: an
   executable file on the absolute entries of `PATH` alone, handed those, since Logos runs in the
-  repository, where an empty or relative entry finds a program the clone commits — started in
+  repository, where an empty or relative entry finds a program the clone commits, or one named
+  by an absolute path, a relative one finding nothing — started in
   the directory and with the variables the caller names, in a process group of its own with
   nothing on its standard input, its output read to a bound and waited for, pipes and all, to a
   deadline, past either of which the whole group is ended (`RunError`), or with bytes the caller
@@ -743,7 +757,9 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   scratch repository with the real `git`, and runs stand-ins that fail, write names no path can
   be, flood their output, hang, or end leaving a child holding their output open — that child
   checked to be ended — and holds asking what changed to leaving `.git` byte for byte as it was.
-  `tests/program.rs` runs a stand-in where it is asked, with the variables and `PATH` it is handed.
+  `tests/program.rs` runs a stand-in where it is asked, with the variables and `PATH` it is handed,
+  and one named by an absolute path, a relative one, a missing file and a directory finding
+  nothing.
 - **`crates/niobe-logos-index/`** — the index, a cache (§2.7): one SQLite file, `index.sqlite`, in
   a directory the caller names — the user's cache directory, made for its owner alone, never the
   repository — shared by every repository indexed, so two worktrees read each file once. Depends
@@ -1123,7 +1139,13 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   same binary that counted its file unread reads it, a decision lands on one of its functions,
   `languages` lists it, a description it cannot read, a grammar missing or not WebAssembly and a
   language claiming Rust's files are each said with why while the rest are read, and a
-  description reached through a link is not read.
+  description reached through a link is not read; and with the indexer its description names, a
+  stand-in at an absolute path copying the scip crate's `luacalls` fixture's index, run by `index
+  --precise` in its work directory with its arguments filled in and its uses listed by `links`,
+  an index naming parts its own way joining nothing by name and the same by place, and a program
+  named by a relative path refused, the one the clone holds there never run.
+  `tests/added_graph.rs` reads the `luacalls` fixture in that language and holds each use of
+  either of its indexes joined to the part its README says, by name and by place.
   `tests/cli.rs` runs the binary; `tests/index.rs` indexes scratch repositories with the
   real `git` — built twice, from nothing and in a shuffled order answering the same, one file
   saved parsed alone, a file saved a moment before indexing read again, a file put back taken from

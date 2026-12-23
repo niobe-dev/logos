@@ -17,13 +17,14 @@
 //! generates, is not there; the code it guards is read as the compiler sees
 //! it without.
 
+use std::borrow::Cow;
 use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::path::Path;
 
 use niobe_logos_core::RepoPath;
 
-use crate::language::{Directory, Indexer, Invocation};
+use crate::language::{Arguments, Directory, Indexer, Invocation};
 
 /// The compile database's name in the work directory.
 const DATABASE: &str = "compile_commands.json";
@@ -49,10 +50,10 @@ const CPP_SOURCES: &[&str] = &["c", "cc", "cpp", "cxx", "c++"];
 /// scip-clang: the database in the work directory, the index written where
 /// the invocation says.
 pub(crate) const SCIP_CLANG: Indexer = Indexer {
-    name: "scip-clang",
-    program: "scip-clang",
+    name: Cow::Borrowed("scip-clang"),
+    program: Cow::Borrowed("scip-clang"),
     directory: Directory::Root,
-    arguments,
+    arguments: Arguments::Made(arguments),
     environment,
     files,
     before: None,

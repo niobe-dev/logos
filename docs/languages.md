@@ -35,10 +35,10 @@ description names.
 - **Hashes.** Each part gets a hash of its signature and a hash of its body, with comments and
   spacing left out. These hashes are what anchors, freshness and history follow.
 
-Two things an added language does not have yet:
-
-- **Uses of names.** An added language reads none, so its files make no links in `logos links`.
-- **A compiler-grade indexer.** It has none, so `logos index --precise` runs nothing for it.
+An added language reads no uses of names from its text. Its files make links in `logos links`
+only where its description names a compiler-grade indexer, a program that writes a
+[SCIP](https://github.com/scip-code/scip) index of them, which `logos index --precise` runs. See
+[The indexer](#the-indexer).
 
 ## Where the grammar runs
 
@@ -91,9 +91,11 @@ reported instead of silently taking its default.
 | `grammar_name` | optional | The name the grammar was generated with, as in its `tree_sitter_<name>` function. By default it is the grammar file's name without `tree-sitter-` and `.wasm`, with each `-` written as `_`. |
 | `module` | optional | What a file's parts are named under. With `"path"`, the default, they are named under the file's path without its extension, as one namespace. With `"none"`, nothing: every file's parts are named as though all were in one file. |
 | `manager` | optional | The package manager written in a part's name. `.` by default, which is how SCIP writes none. |
+| `package` | optional | The package written in a part's name. By default it is the name of the repository's root directory. |
 | `name_field`, `body_field` | optional | The fields of a part's node that hold its name and its body. `name` and `body` by default. |
 | `[parts]` | required | Each node kind that is a part, and what it is: `"namespace"`, `"type"` or `"function"`. |
 | `[syntax]` | optional | What the hashes leave out. See the table below. |
+| `[indexer]` | optional | The language's compiler-grade indexer. See [The indexer](#the-indexer). |
 
 The keys of `[syntax]`:
 
@@ -120,6 +122,40 @@ A grammar's node kinds are listed in its `src/node-types.json`. You can also see
 
 A file of an added language is read again whenever its description or grammar changes, since the
 index keeps what it read by both.
+
+## The indexer
+
+An `[indexer]` table names a program that writes a SCIP index of the language's files.
+`logos index --precise` runs it, and joins each use the index names to the part it reaches:
+
+```toml
+[indexer]
+program = "scip-lua"
+arguments = ["index", "--output", "{output}", "{root}"]
+directory = "work"
+joins = "name"
+```
+
+| Key | | What it says |
+| --- | --- | --- |
+| `program` | required | The program. A name is looked for on the absolute entries of `PATH`. An absolute path is run where it points. A relative path is refused, since it would be looked for wherever Logos runs, and a cloned repository could put a program there. |
+| `arguments` | optional | What the program is handed. `{root}` is the repository's root, `{output}` the file it is to write the index to, and `{work}` a directory of its own outside the repository. `{{` and `}}` are braces. Anything else in braces is refused. None by default. |
+| `directory` | optional | Where the program runs: `"root"`, the repository's root, or `"work"`, its own directory. `"root"` by default. |
+| `joins` | optional | How a use the index names joins a part. See below. `"name"` by default. |
+
+The index names each part with a SCIP symbol: a package manager, a package and the part's
+descriptors.
+
+- **`joins = "name"`** is for an indexer that names parts as the description does. Set `manager`
+  and `package` to what the indexer writes, and a use joins the part of that name.
+- **`joins = "place"`** is for an indexer that names parts its own way. A use joins the part whose
+  lines hold where the indexer defines what it names. Where two parts hold that line, the one of
+  the same name wins.
+
+The program is run only by `logos index --precise`, with nothing on its input, in a process group
+of its own, and ended past fifteen minutes. It runs with Logos's environment, `PATH` kept to its
+absolute entries. What it writes inside the repository is its own doing, so run it in `"work"`
+where it can be told where the repository is.
 
 ## Where to get a grammar
 

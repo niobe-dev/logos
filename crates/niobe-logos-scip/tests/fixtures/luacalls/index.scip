@@ -1,0 +1,15 @@
+
+/
+scip-lua0.0.0-fixturefile:///fixture/ „
+geo/shapes.lua"lua3
+	*scip-lua . repo . `geo/shapes`/`M.area`().8
+
+	/scip-lua . repo . `geo/shapes`/`M.perimeter`().‚
+
+report.lua"lua,
+	#scip-lua . repo . report/summary().1
+*scip-lua . repo . `geo/shapes`/`M.area`().6
+$-/scip-lua . repo . `geo/shapes`/`M.perimeter`().*
+		!scip-lua . repo . report/twice().*
+
+	#scip-lua . repo . report/summary().

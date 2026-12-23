@@ -1,0 +1,15 @@
+
+/
+scip-lua0.0.0-fixturefile:///fixture/ x
+geo/shapes.lua"lua-
+	$scip-lua luarocks shapes 1.0 area().2
+
+	)scip-lua luarocks shapes 1.0 perimeter().‚
+
+report.lua"lua0
+	'scip-lua luarocks shapes 1.0 summary().+
+$scip-lua luarocks shapes 1.0 area().0
+$-)scip-lua luarocks shapes 1.0 perimeter()..
+		%scip-lua luarocks shapes 1.0 twice()..
+
+	'scip-lua luarocks shapes 1.0 summary().

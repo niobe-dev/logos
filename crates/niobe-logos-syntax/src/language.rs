@@ -8,6 +8,7 @@
 //! written in and reads it through that [`Language`] alone, so adding one is
 //! a module of its own and names nothing anywhere else.
 
+use std::borrow::Cow;
 use std::ffi::OsString;
 use std::fmt;
 use std::path::Path;
@@ -16,6 +17,7 @@ use niobe_logos_core::link::LinkKind;
 use niobe_logos_core::symbol::Descriptor;
 use niobe_logos_core::{NonEmpty, RepoPath, Symbol};
 
+use crate::template::Template;
 use crate::{FileItems, Manifest, Place, ReadFile, Resolution, Rule, Surroundings, SyntaxError};
 
 /// How much of a file is read.
@@ -29,18 +31,20 @@ pub enum Reading {
 }
 
 /// A compiler-grade indexer that writes a SCIP index of a language's code.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct Indexer {
     /// What it is called and its answer kept under: the languages whose
     /// indexers share a name are read in one run of it, and two that share
     /// a program under two names in a run each.
-    pub name: &'static str,
-    /// The program, found on the absolute entries of `PATH`.
-    pub program: &'static str,
+    pub name: Cow<'static, str>,
+    /// The program: a name, found on the absolute entries of `PATH`, or an
+    /// absolute path; never a relative one, which would be found from
+    /// wherever Logos runs, the repository among them.
+    pub program: Cow<'static, str>,
     /// The directory it is run in.
     pub directory: Directory,
     /// Its arguments.
-    pub arguments: fn(&Invocation<'_>) -> Vec<OsString>,
+    pub arguments: Arguments,
     /// The variables it is run with.
     pub environment: fn(&Invocation<'_>) -> Vec<(&'static str, OsString)>,
     /// Files written into the work directory, each by its name there and
@@ -49,6 +53,31 @@ pub struct Indexer {
     pub files: fn(&Invocation<'_>) -> Vec<WorkFile>,
     /// What is built for it before it runs, where something is.
     pub before: Option<Before>,
+}
+
+impl Indexer {
+    /// The arguments it is handed, run as `invocation` says.
+    #[must_use]
+    pub fn arguments_for(&self, invocation: &Invocation<'_>) -> Vec<OsString> {
+        match &self.arguments {
+            Arguments::Made(made) => made(invocation),
+            Arguments::Written(written) => written
+                .iter()
+                .map(|template| template.fill(invocation))
+                .collect(),
+        }
+    }
+}
+
+/// How an indexer's arguments are come by.
+#[derive(Debug, Clone)]
+pub enum Arguments {
+    /// Worked out from where it runs and what it is handed, by a language
+    /// built in.
+    Made(fn(&Invocation<'_>) -> Vec<OsString>),
+    /// Written out, each filled in with where it runs, as a language's
+    /// description writes them.
+    Written(Vec<Template>),
 }
 
 /// A file written into an indexer's work directory: its name there and what

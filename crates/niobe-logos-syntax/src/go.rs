@@ -39,6 +39,7 @@
 //! Its version and its repository's remote are given, so it asks git for
 //! neither.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::ffi::OsString;
 
@@ -48,7 +49,7 @@ use niobe_logos_core::{NodeKind, NonEmpty, RepoPath, Sha256, Symbol};
 use tree_sitter::{Node, Parser};
 
 use crate::grammar::{GO, Grammar};
-use crate::language::{Directory, Indexer, Invocation, Language, Reading};
+use crate::language::{Arguments, Directory, Indexer, Invocation, Language, Reading};
 use crate::surroundings::is_field;
 use crate::tokens::{comments_above, feed, last_row};
 use crate::{FileItems, Item, LARGEST, Manifest, Place, Span, Surroundings, SyntaxError};
@@ -75,10 +76,10 @@ const TEST_PACKAGE: &str = "_test";
 /// scip-go, run over the module at the repository's root with the Go
 /// installed and no other.
 const SCIP_GO: Indexer = Indexer {
-    name: "scip-go",
-    program: "scip-go",
+    name: Cow::Borrowed("scip-go"),
+    program: Cow::Borrowed("scip-go"),
     directory: Directory::Root,
-    arguments: scip_go_arguments,
+    arguments: Arguments::Made(scip_go_arguments),
     environment: |_| vec![("GOTOOLCHAIN", OsString::from("local"))],
     files: |_| Vec::new(),
     before: None,

@@ -52,6 +52,7 @@
 //! none; and it holds the whole project in one JVM, some
 //! three gigabytes for three thousand files.
 
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
 use std::ffi::OsString;
 
@@ -61,7 +62,7 @@ use niobe_logos_core::{NodeKind, NonEmpty, RepoPath, Sha256, Symbol};
 use tree_sitter::{Node, Parser};
 
 use crate::grammar::{Grammar, JAVA};
-use crate::language::{Directory, Indexer, Invocation, Language, Reading, undefined};
+use crate::language::{Arguments, Directory, Indexer, Invocation, Language, Reading, undefined};
 use crate::tokens::{comments_above, feed, last_row};
 use crate::{FileItems, Item, LARGEST, Manifest, Place, Rule, Span, Surroundings, SyntaxError};
 
@@ -85,10 +86,10 @@ const CONFIGURATION: &str = "scip-java.json";
 
 /// scip-java, compiling with `javac` alone the Java files indexed.
 pub(crate) const SCIP_JAVA: Indexer = Indexer {
-    name: "scip-java",
-    program: "scip-java",
+    name: Cow::Borrowed("scip-java"),
+    program: Cow::Borrowed("scip-java"),
     directory: Directory::Root,
-    arguments: scip_java_arguments,
+    arguments: Arguments::Made(scip_java_arguments),
     environment: |_| Vec::new(),
     files: scip_java_configuration,
     before: None,

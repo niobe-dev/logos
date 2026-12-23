@@ -138,7 +138,7 @@ pub fn run(indexer: &Indexer, program: &Program, at: Run<'_>) -> Result<Indexed,
     for (name, text) in (indexer.files)(&invocation) {
         fs::write(work.join(name), text).map_err(|error| PreciseError::Work(error.kind()))?;
     }
-    let arguments = (indexer.arguments)(&invocation);
+    let arguments = indexer.arguments_for(&invocation);
     let arguments: Vec<&std::ffi::OsStr> = arguments.iter().map(AsRef::as_ref).collect();
     let environment = (indexer.environment)(&invocation);
     let environment: Vec<(&str, &std::ffi::OsStr)> = environment
@@ -163,17 +163,17 @@ pub fn run(indexer: &Indexer, program: &Program, at: Run<'_>) -> Result<Indexed,
     if !ran.status.success() {
         let said = ran.first_said();
         return Err(PreciseError::Failed {
-            program: indexer.name,
+            program: indexer.name.to_string(),
             status: ran.status.to_string(),
             said: (!said.is_empty()).then_some(said),
         });
     }
-    let bytes = read_written(&written, indexer.name)?;
+    let bytes = read_written(&written, &indexer.name)?;
     // What was read is all that is needed of it; an index of a large
     // workspace runs to hundreds of megabytes.
     let _ = fs::remove_file(&written);
     let scip = niobe_logos_scip::read(&bytes).map_err(|error| PreciseError::Unreadable {
-        program: indexer.name,
+        program: indexer.name.to_string(),
         error,
     })?;
     Ok(Indexed { scip, built })
@@ -334,8 +334,11 @@ fn read_said(file: &Path) -> String {
 /// The file the indexer wrote, no larger than a SCIP index is read, and
 /// only where it is a regular file — looked at before it is opened, so a
 /// FIFO is never waited on, and held to be what was looked at.
-fn read_written(written: &Path, program: &'static str) -> Result<Vec<u8>, PreciseError> {
-    let unwritten = |kind| PreciseError::Unwritten { program, kind };
+fn read_written(written: &Path, program: &str) -> Result<Vec<u8>, PreciseError> {
+    let unwritten = |kind| PreciseError::Unwritten {
+        program: program.to_owned(),
+        kind,
+    };
     let missing = |error: io::Error| unwritten(error.kind());
     let looked = fs::symlink_metadata(written).map_err(missing)?;
     if !looked.is_file() {
@@ -349,7 +352,7 @@ fn read_written(written: &Path, program: &'static str) -> Result<Vec<u8>, Precis
     let most = u64::try_from(LARGEST).unwrap_or(u64::MAX);
     if found.len() > most {
         return Err(PreciseError::Unreadable {
-            program,
+            program: program.to_owned(),
             error: ScipError::TooLarge {
                 bytes: usize::try_from(found.len()).unwrap_or(usize::MAX),
             },
@@ -452,7 +455,7 @@ pub enum PreciseError {
     /// It ran and failed.
     Failed {
         /// The indexer.
-        program: &'static str,
+        program: String,
         /// How it ended.
         status: String,
         /// The first line it said, defused.
@@ -461,7 +464,7 @@ pub enum PreciseError {
     /// It ended well and wrote no file that could be read.
     Unwritten {
         /// The indexer.
-        program: &'static str,
+        program: String,
         /// Why the file could not be read.
         kind: io::ErrorKind,
     },
@@ -469,7 +472,7 @@ pub enum PreciseError {
     /// too large.
     Unreadable {
         /// The indexer.
-        program: &'static str,
+        program: String,
         /// Why.
         error: ScipError,
     },

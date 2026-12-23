@@ -61,3 +61,35 @@ fn a_program_is_run_where_it_is_asked_with_the_variables_it_is_handed() {
     );
     assert_eq!(String::from_utf8_lossy(&ran.output), expected);
 }
+
+#[test]
+fn a_program_named_by_an_absolute_path_is_found_there_and_a_relative_one_nowhere() {
+    let scratch =
+        Scratch(std::env::temp_dir().join(format!("logos-program-path-{}", std::process::id())));
+    let bin = scratch.0.join("bin");
+    fs::create_dir_all(&bin).expect("a directory is made");
+    let script = bin.join("indexer");
+    write_executable(&script, "#!/bin/sh\necho ran\n");
+    let elsewhere = OsStr::new("/nowhere");
+    let absolute = script.to_str().expect("the scratch path is UTF-8");
+
+    let found = Program::find(absolute, Some(elsewhere)).expect("found where it is named");
+    assert_eq!(found.program(), script.as_path());
+    let ran = found
+        .run(&scratch.0, &[], &[], Limits::default())
+        .expect("it runs");
+    assert_eq!(ran.output, b"ran\n");
+
+    let on_path = OsStr::new(bin.to_str().expect("the scratch path is UTF-8"));
+    assert!(Program::find("bin/indexer", Some(on_path)).is_none());
+    assert!(Program::find("./indexer", Some(on_path)).is_none());
+    let missing = bin.join("missing");
+    assert!(
+        Program::find(missing.to_str().expect("UTF-8"), Some(on_path)).is_none(),
+        "a path to no file finds nothing"
+    );
+    assert!(
+        Program::find(bin.to_str().expect("UTF-8"), Some(on_path)).is_none(),
+        "a directory is no program"
+    );
+}

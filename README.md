@@ -61,7 +61,8 @@ how many lines, following renames and moved functions (`logos history`). An agen
 `logos serve`; both are described in [`docs/mcp.md`](docs/mcp.md). A language Logos is not built
 with is added without rebuilding it: a description and the WebAssembly build of its tree-sitter
 grammar, placed in `~/.config/logos/languages/`, have its files' functions, types and namespaces
-read as parts (`logos languages` lists them); the format is in
+read as parts (`logos languages` lists them), and a SCIP indexer the description names joins its
+uses to them; the format is in
 [`docs/languages.md`](docs/languages.md). `logos --help` lists every command.
 
 ## Building

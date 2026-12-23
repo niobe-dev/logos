@@ -45,6 +45,7 @@
 //! Kotlin analysis cannot resolve without the project's dependencies, joins
 //! nothing. A `.kts` script is not read.
 
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ffi::OsString;
 
@@ -55,7 +56,9 @@ use tree_sitter::{Node, Parser};
 
 use crate::grammar::{Grammar, KOTLIN};
 use crate::java::scip_java_arguments_with;
-use crate::language::{Before, Directory, Indexer, Invocation, Language, Reading, undefined};
+use crate::language::{
+    Arguments, Before, Directory, Indexer, Invocation, Language, Reading, undefined,
+};
 use crate::tokens::{comments_above, feed, last_row};
 use crate::{FileItems, Item, LARGEST, Manifest, Place, Span, Surroundings, SyntaxError};
 
@@ -95,10 +98,10 @@ const JAVA_SAID: &str = "java-said";
 /// was. The Java beside them is compiled first, so the Kotlin analysis reads
 /// the Kotlin against its classes.
 const SCIP_JAVA_KOTLIN: Indexer = Indexer {
-    name: "scip-java for Kotlin",
-    program: "scip-java",
+    name: Cow::Borrowed("scip-java for Kotlin"),
+    program: Cow::Borrowed("scip-java"),
     directory: Directory::Root,
-    arguments: |invocation| scip_java_arguments_with(invocation, CONFIGURATION),
+    arguments: Arguments::Made(|invocation| scip_java_arguments_with(invocation, CONFIGURATION)),
     environment: |_| Vec::new(),
     files: configuration,
     before: Some(JAVAC),

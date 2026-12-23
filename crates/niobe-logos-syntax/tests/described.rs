@@ -10,9 +10,10 @@
     reason = "test helpers: a failed expectation is the test failing"
 )]
 
-use niobe_logos_core::RepoPath;
+use niobe_logos_core::{RepoPath, Symbol};
 use niobe_logos_syntax::{
-    Described, Description, FileItems, Language, Languages, Reading, Surroundings, SyntaxError,
+    Described, Description, Directory, FileItems, Invocation, Joins, Language, Languages, Reading,
+    Surroundings, SyntaxError,
 };
 
 const DESCRIPTION: &str = include_str!("fixtures/lua/lua.toml");
@@ -263,5 +264,162 @@ fn a_described_language_claiming_a_built_in_ones_files_is_refused_beside_the_res
             .map(|refusal| refusal.to_string())
             .collect::<Vec<_>>(),
         ["Lua claims `.lua`, which Lua reads"]
+    );
+}
+
+fn with_indexer(table: &str) -> Description {
+    Description::parse(&format!("{DESCRIPTION}\n[indexer]\n{table}"))
+        .expect("the description reads")
+}
+
+fn invocation_of<'a>(around: &'a Surroundings) -> Invocation<'a> {
+    Invocation {
+        root: std::path::Path::new("/repo"),
+        written: std::path::Path::new("/work/index.scip"),
+        work: std::path::Path::new("/work"),
+        around,
+        sources: &[],
+    }
+}
+
+#[test]
+fn an_indexer_the_description_names_is_run_as_written_with_its_places_filled_in() {
+    let lua = Described::new(
+        with_indexer(
+            "program = \"/opt/scip-lua/bin/scip-lua\"\narguments = [\"index\", \"--output={output}\", \"{root}\"]\ndirectory = \"work\"\n",
+        ),
+        GRAMMAR.to_vec(),
+    );
+    let indexer = lua.indexer().expect("the description names one");
+    assert_eq!(indexer.name, "/opt/scip-lua/bin/scip-lua for Lua");
+    assert_eq!(indexer.program, "/opt/scip-lua/bin/scip-lua");
+    assert_eq!(indexer.directory, Directory::Work);
+    assert!(indexer.before.is_none());
+    let around = Surroundings::new("repo");
+    let invocation = invocation_of(&around);
+    assert_eq!(
+        indexer.arguments_for(&invocation),
+        ["index", "--output=/work/index.scip", "/repo"]
+    );
+    assert!((indexer.environment)(&invocation).is_empty());
+    assert!((indexer.files)(&invocation).is_empty());
+    assert!(!lua.joins_by_place(), "a use joins by name unless it says");
+
+    let plain = with_indexer("program = \"scip-lua\"\n");
+    let indexing = plain.indexer().expect("the description names one");
+    assert_eq!(indexing.directory(), Directory::Root);
+    assert_eq!(indexing.joins(), Joins::Name);
+    assert!(indexing.arguments().is_empty());
+    assert!(lua_described(DESCRIPTION).indexer().is_none());
+}
+
+fn lua_described(text: &str) -> Described {
+    Described::new(
+        Description::parse(text).expect("the description reads"),
+        GRAMMAR.to_vec(),
+    )
+}
+
+#[test]
+fn an_indexer_that_joins_by_place_names_each_type_and_function_by_its_name() {
+    let lua = Described::new(
+        with_indexer("program = \"scip-lua\"\njoins = \"place\"\n"),
+        GRAMMAR.to_vec(),
+    );
+    assert!(lua.joins_by_place());
+    let symbol = |written: &str| Symbol::parse(written).expect("the symbol is written whole");
+    assert_eq!(
+        lua.defined_as(&symbol("lua shapes . area().")),
+        Some("area".to_owned())
+    );
+    assert_eq!(
+        lua.defined_as(&symbol("lua shapes . Shape#")),
+        Some("Shape".to_owned())
+    );
+    assert_eq!(lua.defined_as(&symbol("lua shapes . side.")), None);
+}
+
+#[test]
+fn a_package_the_description_names_is_the_one_its_parts_carry() {
+    let named = lua_described(&DESCRIPTION.replace(
+        "grammar = \"tree-sitter-lua.wasm\"",
+        "grammar = \"tree-sitter-lua.wasm\"\nmanager = \"luarocks\"\npackage = \"shapes\"",
+    ));
+    let file = read(&named, "geo/shapes.lua", SHAPES);
+    assert_eq!(
+        file.items().first().map(|item| item.symbol().to_string()),
+        Some("luarocks shapes . `geo/shapes`/`M.area`().".to_owned())
+    );
+    let unnamed = read(&lua(), "geo/shapes.lua", SHAPES);
+    assert_eq!(
+        unnamed
+            .items()
+            .first()
+            .map(|item| item.symbol().package().to_owned()),
+        Some("repo".to_owned()),
+        "with none named, the root directory's name is the package"
+    );
+}
+
+#[test]
+fn an_indexer_named_by_a_relative_path_or_with_a_bad_value_is_refused_at_its_line() {
+    let refused = |table: &str| {
+        Description::parse(&format!("{DESCRIPTION}\n[indexer]\n{table}"))
+            .map(|_| ())
+            .expect_err("the description is refused")
+            .to_string()
+    };
+    let line = DESCRIPTION.lines().count() + 3;
+    let relative = "is a program's name, found on the absolute entries of PATH, or an absolute path: never a relative one, which would be found from wherever Logos runs";
+    for program in [
+        "bin/scip-lua",
+        "./scip-lua",
+        "../scip-lua",
+        "/opt/../scip-lua",
+        "/opt//x",
+        ".",
+        "/",
+    ] {
+        assert_eq!(
+            refused(&format!("program = \"{program}\"\n")),
+            format!("line {line}: `indexer.program` {relative}"),
+            "{program}"
+        );
+    }
+    assert_eq!(
+        refused("arguments = [\"x\"]\n"),
+        "`indexer.program` is missing: it is a string"
+    );
+    assert_eq!(
+        refused("program = \"scip-lua\"\narguments = [\"--out={out}\"]\n"),
+        format!(
+            "line {}: `indexer.arguments` `{{out}}` is no placeholder: an argument names `{{root}}`, `{{output}}` or `{{work}}`, and writes a brace as `{{{{` or `}}}}`",
+            line + 1
+        )
+    );
+    assert_eq!(
+        refused("program = \"scip-lua\"\ndirectory = \"cache\"\n"),
+        format!("line {}: `indexer.directory` is `root` or `work`", line + 1)
+    );
+    assert_eq!(
+        refused("program = \"scip-lua\"\njoins = \"type\"\n"),
+        format!("line {}: `indexer.joins` is `name` or `place`", line + 1)
+    );
+    assert_eq!(
+        refused("program = \"scip-lua\"\nenv = []\n"),
+        format!(
+            "line {}: `indexer.env` is no key of a description",
+            line + 1
+        )
+    );
+    assert_eq!(
+        Description::parse(&DESCRIPTION.replace(
+            "grammar = \"tree-sitter-lua.wasm\"",
+            "grammar = \"tree-sitter-lua.wasm\"\npackage = \"a b\""
+        ))
+        .map(|_| ())
+        .expect_err("a package with a space is refused")
+        .to_string(),
+        "line 8: `package` holds a space or a control character"
     );
 }

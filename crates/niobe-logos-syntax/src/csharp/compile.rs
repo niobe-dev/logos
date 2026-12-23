@@ -17,13 +17,14 @@
 //! A type a package defines, or a file a source generator writes, is not
 //! there; the code that names it is read as the compiler sees it without.
 
+use std::borrow::Cow;
 use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::path::Path;
 
 use niobe_logos_core::RepoPath;
 
-use crate::language::{Directory, Indexer, Invocation};
+use crate::language::{Arguments, Directory, Indexer, Invocation};
 
 /// The project's name in the work directory.
 const PROJECT: &str = "logos.csproj";
@@ -48,10 +49,10 @@ const OPENING: &str = concat!(
 /// scip-dotnet: the project in the work directory, run there, the index
 /// written where the invocation says.
 pub(crate) const SCIP_DOTNET: Indexer = Indexer {
-    name: "scip-dotnet",
-    program: "scip-dotnet",
+    name: Cow::Borrowed("scip-dotnet"),
+    program: Cow::Borrowed("scip-dotnet"),
     directory: Directory::Work,
-    arguments,
+    arguments: Arguments::Made(arguments),
     environment,
     files,
     before: None,

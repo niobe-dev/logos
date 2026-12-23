@@ -842,7 +842,8 @@ fn scip_java_is_handed_the_java_files_indexed_as_its_sources_written_as_json() {
         text,
         "{\"sourceFiles\":[\"src/A.java\",\"odd/quote\\\"d.java\",\"odd/back\\\\slash.java\",\"odd/ünï.java\"]}\n"
     );
-    let arguments: Vec<String> = (indexer.arguments)(&invocation)
+    let arguments: Vec<String> = indexer
+        .arguments_for(&invocation)
         .into_iter()
         .map(|argument| argument.to_string_lossy().into_owned())
         .collect();

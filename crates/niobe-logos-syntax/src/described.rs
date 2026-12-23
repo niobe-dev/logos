@@ -19,11 +19,13 @@
 //! by the text of the node's name field. A part's span runs from the
 //! comments directly above it to its last line; its signature is what is
 //! written before its body field. Such a language reads no uses of names
-//! and has no compiler-grade indexer: what it links is left to a language
-//! built in.
+//! from its text; what it links is what the compiler-grade indexer its
+//! description names writes, where it names one, run as a language built in
+//! runs its own, and otherwise left to a language built in.
 
 mod description;
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::sync::{Mutex, OnceLock};
 
@@ -33,10 +35,10 @@ use niobe_logos_core::{NodeKind, NonEmpty, RepoPath, Sha256, Symbol};
 use tree_sitter::wasmtime::Engine;
 use tree_sitter::{Node, Parser, WasmStore};
 
-pub use description::{Description, DescriptionError, Module};
+pub use description::{Description, DescriptionError, Indexing, Joins, Module};
 
 use crate::grammar::{Grammar, Shape};
-use crate::language::{Language, Reading};
+use crate::language::{Arguments, Indexer, Language, Reading};
 use crate::tokens::{comments_above, feed, last_row};
 use crate::{FileItems, Item, LARGEST, Place, Span, Surroundings, SyntaxError};
 
@@ -182,13 +184,54 @@ impl Language for Described {
     }
 
     fn place(&self, path: &RepoPath, around: &Surroundings) -> Place {
+        let package = self
+            .description
+            .package()
+            .unwrap_or_else(|| around.root_package());
         match self.description.module() {
             Module::Path => {
                 let text = path.as_str();
                 let module = text.rsplit_once('.').map_or(text, |(stem, _)| stem);
-                Place::new(around.root_package(), &[module])
+                Place::new(package, &[module])
             }
-            Module::None => Place::new(around.root_package(), &[]),
+            Module::None => Place::new(package, &[]),
+        }
+    }
+
+    /// Named for the language as well as its program, so that no added
+    /// language's indexer shares a run with a built-in one's, or another
+    /// added one's, whose arguments are not its own.
+    fn indexer(&self) -> Option<Indexer> {
+        let indexing = self.description.indexer()?;
+        Some(Indexer {
+            name: Cow::Owned(format!(
+                "{} for {}",
+                indexing.program(),
+                self.description.name()
+            )),
+            program: Cow::Owned(indexing.program().to_owned()),
+            directory: indexing.directory(),
+            arguments: Arguments::Written(indexing.arguments().to_vec()),
+            environment: |_| Vec::new(),
+            files: |_| Vec::new(),
+            before: None,
+        })
+    }
+
+    fn joins_by_place(&self) -> bool {
+        self.description
+            .indexer()
+            .is_some_and(|indexing| indexing.joins() == Joins::Place)
+    }
+
+    /// The name a part takes is the text of its name field, which is what
+    /// an indexer's type or function is called where it defines it.
+    fn defined_as(&self, symbol: &Symbol) -> Option<String> {
+        match symbol.descriptors().last() {
+            Descriptor::Type(name) | Descriptor::Method { name, .. } => {
+                Some(name.as_str().to_owned())
+            }
+            _ => None,
         }
     }
 

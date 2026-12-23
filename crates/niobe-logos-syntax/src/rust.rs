@@ -21,6 +21,7 @@
 
 mod uses;
 
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
 use std::ffi::OsString;
 
@@ -30,7 +31,7 @@ use niobe_logos_core::{NodeKind, NonEmpty, RepoPath, Sha256, Symbol};
 use tree_sitter::{Node, Parser};
 
 use crate::grammar::{Grammar, RUST, Shape};
-use crate::language::{Directory, Indexer, Language, Reading};
+use crate::language::{Arguments, Directory, Indexer, Language, Reading};
 use crate::tokens::{feed, last_row, written};
 use crate::{
     FileItems, Item, LARGEST, PARSER, Place, ReadFile, Resolution, Span, Surroundings, SyntaxError,
@@ -93,17 +94,17 @@ impl Language for Rust {
 
     fn indexer(&self) -> Option<Indexer> {
         Some(Indexer {
-            name: "rust-analyzer",
-            program: "rust-analyzer",
+            name: Cow::Borrowed("rust-analyzer"),
+            program: Cow::Borrowed("rust-analyzer"),
             directory: Directory::Root,
-            arguments: |invocation| {
+            arguments: Arguments::Made(|invocation| {
                 vec![
                     OsString::from("scip"),
                     OsString::from("."),
                     OsString::from("--output"),
                     invocation.written.as_os_str().to_owned(),
                 ]
-            },
+            }),
             // Its build goes where it is told rather than to the
             // repository's own `target`.
             environment: |invocation| {

@@ -64,11 +64,14 @@ pub struct Program {
 }
 
 impl Program {
-    /// Finds `name` on the absolute entries of `path`, the value of `PATH`.
+    /// Finds `name` on the absolute entries of `path`, the value of `PATH`,
+    /// or, where it is an absolute path, there.
     ///
     /// An empty or relative entry is passed over, since Logos runs in the
     /// repository, where such an entry finds a program the clone commits;
-    /// the program is handed the same entries, for what it runs by name.
+    /// the program is handed the same entries, for what it runs by name. A
+    /// relative path, which would be found from wherever Logos runs, finds
+    /// nothing.
     #[must_use]
     pub fn find(name: &str, path: Option<&OsStr>) -> Option<Self> {
         let entries: Vec<PathBuf> = path
@@ -78,10 +81,17 @@ impl Program {
                     .collect()
             })
             .unwrap_or_default();
-        let program = entries
-            .iter()
-            .map(|entry| entry.join(name))
-            .find(|candidate| executable(candidate))?;
+        let program = if Path::new(name).is_absolute() {
+            let program = PathBuf::from(name);
+            executable(&program).then_some(program)?
+        } else if name.contains('/') {
+            return None;
+        } else {
+            entries
+                .iter()
+                .map(|entry| entry.join(name))
+                .find(|candidate| executable(candidate))?
+        };
         let path = std::env::join_paths(&entries).unwrap_or_default();
         Some(Self { program, path })
     }

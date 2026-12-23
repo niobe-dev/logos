@@ -847,7 +847,8 @@ fn scip_clang_is_handed_a_compile_database_of_the_sources_indexed_written_by_log
     };
 
     let files = (indexer.files)(&invocation);
-    let arguments: Vec<String> = (indexer.arguments)(&invocation)
+    let arguments: Vec<String> = indexer
+        .arguments_for(&invocation)
         .into_iter()
         .map(|argument| argument.to_string_lossy().into_owned())
         .collect();

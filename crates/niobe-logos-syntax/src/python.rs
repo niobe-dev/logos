@@ -35,6 +35,7 @@
 mod resolve;
 mod uses;
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::ffi::OsString;
 
@@ -44,7 +45,7 @@ use niobe_logos_core::{NodeKind, NonEmpty, RepoPath, Sha256, Symbol};
 use tree_sitter::{Node, Parser};
 
 use crate::grammar::{Grammar, PYTHON, Shape};
-use crate::language::{Directory, Indexer, Language, Reading};
+use crate::language::{Arguments, Directory, Indexer, Language, Reading};
 use crate::tokens::{comments_above, feed, last_row};
 use crate::{
     FileItems, Item, LARGEST, Place, ReadFile, Resolution, Span, Surroundings, SyntaxError,
@@ -109,10 +110,10 @@ impl Language for Python {
 
     fn indexer(&self) -> Option<Indexer> {
         Some(Indexer {
-            name: "scip-python",
-            program: "scip-python",
+            name: Cow::Borrowed("scip-python"),
+            program: Cow::Borrowed("scip-python"),
             directory: Directory::Root,
-            arguments: |invocation| {
+            arguments: Arguments::Made(|invocation| {
                 vec![
                     OsString::from("index"),
                     OsString::from("."),
@@ -126,7 +127,7 @@ impl Language for Python {
                     invocation.written.as_os_str().to_owned(),
                     OsString::from("--quiet"),
                 ]
-            },
+            }),
             environment: |_| Vec::new(),
             files: |_| vec![(ENVIRONMENT, "[]\n".to_owned())],
             before: None,

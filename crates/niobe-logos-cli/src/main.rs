@@ -26,7 +26,7 @@ use niobe_logos_core::printable::{Shape, defuse, defuse_bytes};
 use niobe_logos_core::{Link, NodeId, RepoPath};
 use niobe_logos_index::{Generated, Index, Snapshot, Unread};
 use niobe_logos_repo::{Git, Limits, Program};
-use niobe_logos_syntax::{Indexer, Language, Languages};
+use niobe_logos_syntax::{Indexer, Joins, Language, Languages};
 
 /// The exit status of a run that was asked for something `logos` does not do.
 const USAGE_ERROR: u8 = 2;
@@ -71,11 +71,14 @@ commands:
              the repository's own; scip-dotnet, for C#, compiles it with the
              .NET SDK from a project written from the files' paths, with no
              package restored and none of the repository's projects or
-             build files read. Each runs only when asked for here
+             build files read; an added language's, the program its
+             description names, as it says.
+             Each runs only when asked for here
   languages  list the languages read: those built in, and those added in the
              user's config directory, each as a description and the
-             WebAssembly build of its tree-sitter grammar, with every file
-             there that is not read and why
+             WebAssembly build of its tree-sitter grammar, naming the
+             indexer its uses are joined by, with every file there that is
+             not read and why
   status     say what the index covers: the commit, the files read, the files
              lying over the commit and the files not read
   links [<path>]
@@ -378,6 +381,9 @@ struct Added {
     extensions: String,
     grammar: String,
     compiled_in: u128,
+    /// The indexer its description names, and how a use it names joins a
+    /// part, in words; empty where it names none.
+    indexer: String,
 }
 
 /// Every language read, built in and added, each added one's grammar
@@ -417,6 +423,13 @@ fn run_languages() -> String {
                     extensions: extensions.join(" "),
                     grammar: description.grammar().to_owned(),
                     compiled_in: started.elapsed().as_millis(),
+                    indexer: description.indexer().map_or_else(String::new, |indexing| {
+                        let joins = match indexing.joins() {
+                            Joins::Name => "by name",
+                            Joins::Place => "by place",
+                        };
+                        format!(", indexer {} joining {joins}", indexing.program())
+                    }),
                 });
                 compiled.push(language);
             }
@@ -434,12 +447,13 @@ fn run_languages() -> String {
         match left_out.iter().find(|refusal| refusal.language == row.name) {
             Some(refusal) => refused.push((row.file.clone(), refusal.to_string())),
             None => out.push_str(&format!(
-                "  {}  {}  {}, grammar {}, compiled in {} ms\n",
+                "  {}  {}  {}, grammar {}, compiled in {} ms{}\n",
                 defuse(&row.name, Shape::Line, PATH_SHOWN),
                 defuse(&row.extensions, Shape::Line, PATH_SHOWN),
                 defuse(&row.file, Shape::Line, PATH_SHOWN),
                 defuse(&row.grammar, Shape::Line, PATH_SHOWN),
-                row.compiled_in
+                row.compiled_in,
+                defuse(&row.indexer, Shape::Line, 2 * PATH_SHOWN)
             )),
         }
     }
@@ -647,11 +661,15 @@ fn run_precise(place: &mut Place, done: String) -> Result<String, Failure> {
             })
             .map(|file| file.path.clone())
             .collect();
-        let program = Program::find(indexer.program, path.as_deref()).ok_or_else(|| {
-            format!(
+        let program = Program::find(&indexer.program, path.as_deref()).ok_or_else(|| match indexer
+            .program
+            .starts_with('/')
+        {
+            true => format!("{} is no program that can be run", indexer.program),
+            false => format!(
                 "{} was not found on the absolute entries of PATH",
                 indexer.program
-            )
+            ),
         });
         match program.and_then(|program| {
             let at = precise::Run {
@@ -689,7 +707,7 @@ fn run_precise(place: &mut Place, done: String) -> Result<String, Failure> {
     let mut said = done;
     for (languages, indexer, done) in &ran {
         let scip = &done.scip;
-        let kept = precise::kept(scip, indexer.name, &before, &after, taken);
+        let kept = precise::kept(scip, &indexer.name, &before, &after, taken);
         place
             .index
             .save_precise(&place.root, &kept)
@@ -830,10 +848,11 @@ fn run_links(path: Option<&std::ffi::OsStr>) -> Result<String, Failure> {
         .tree()
         .links_at(&level, graph.uses())
         .map_err(failed)?;
-    let indexers: Vec<&str> = indexers(&place.languages, loaded.snapshot())
+    let names: Vec<String> = indexers(&place.languages, loaded.snapshot())
         .into_iter()
-        .map(|(indexer, _)| indexer.name)
+        .map(|(indexer, _)| indexer.name.into_owned())
         .collect();
+    let indexers: Vec<&str> = names.iter().map(String::as_str).collect();
     Ok(shown_links(&loaded, &graph, &level, &links, &indexers))
 }
 
