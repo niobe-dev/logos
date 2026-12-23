@@ -23,13 +23,15 @@ use niobe_logos_syntax::{FileItems, Languages, Reading, Surroundings};
 /// Express server and the web client calling them.
 const FIXTURE: &str = "../niobe-logos-syntax/tests/fixtures/routes";
 
-const FILES: [&str; 6] = [
+const FILES: [&str; 8] = [
     "api/server.py",
     "server/app.js",
     "web/src/client.ts",
     "web/src/Gallery.vue",
     "gosvc/routes.go",
     "rsvc/src/routes.rs",
+    "jvsvc/src/Stencils.java",
+    "ktsvc/src/Swatches.kt",
 ];
 
 struct Read {
@@ -96,7 +98,7 @@ fn routed(graph: &Graph) -> BTreeSet<(String, String)> {
 }
 
 #[test]
-fn each_request_is_joined_to_every_handler_serving_its_path_in_either_language() {
+fn each_request_is_joined_to_every_handler_serving_its_path_whatever_its_language() {
     let graph = graph_of(&read(&fixture()));
     let expected: BTreeSet<(String, String)> = [
         (
@@ -127,6 +129,26 @@ fn each_request_is_joined_to_every_handler_serving_its_path_in_either_language()
             "npm . . web/src/`client.ts`/loadInk.",
             "cargo rsvc . routes/list_canvases().",
         ),
+        (
+            "npm . . web/src/`client.ts`/loadStencil.",
+            "maven . . jvsvc/Stencils#stencil().",
+        ),
+        (
+            "npm . . web/src/`client.ts`/loadRuler.",
+            "maven . . jvsvc/Rulers#ruler().",
+        ),
+        (
+            "maven . . jvsvc/Inks#ink().",
+            "cargo rsvc . routes/list_canvases().",
+        ),
+        (
+            "npm . . web/src/`client.ts`/loadSwatch.",
+            "maven . . ktsvc/Swatches#swatch().",
+        ),
+        (
+            "npm . . web/src/`client.ts`/loadGallery.",
+            "maven . . ktsvc/Application#gallery().",
+        ),
     ]
     .into_iter()
     .map(|(from, to)| (from.to_owned(), to.to_owned()))
@@ -136,7 +158,8 @@ fn each_request_is_joined_to_every_handler_serving_its_path_in_either_language()
         expected,
         "`loadShape` GETs `/api/shapes/*`, which `remove` DELETEs and `app.js` PUTs; \
          `drawing` serves any method; `/api/drawings` and `/api/drawings/*` are two routes; \
-         gin's `GET` and `Any` on one path are both `layer`'s"
+         gin's `GET` and `Any` on one path are both `layer`'s; a Feign client's request is \
+         joined as a script's is, and Ktor's handler is the function its route is written in"
     );
 }
 

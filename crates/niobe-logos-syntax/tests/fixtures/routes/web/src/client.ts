@@ -33,3 +33,11 @@ export function loadPalette(id: string) {
 export const loadLayer = (id: string) => api.get(`/api/v1/layers/${id}`);
 
 export const loadInk = (id: string) => fetch(`/api/inks/${id}`);
+
+export const loadStencil = (id: string) => fetch(`/api/stencils/${id}`);
+
+export const loadRuler = (id: string) => api.get(`/api/rulers/${id}`);
+
+export const loadSwatch = (id: string) => api.get(`/api/swatches/${id}`);
+
+export const loadGallery = () => fetch("/api/gallery");

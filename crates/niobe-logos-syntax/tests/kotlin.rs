@@ -166,7 +166,7 @@ fn a_kotlin_file_is_placed_alike_wherever_it_lies_and_a_script_is_not_claimed() 
 /// The SHA-256 of the fixture's files stored one after another, in the
 /// order the README lists them, under the parser version that stores them so.
 const STORED: (&str, &str) = (
-    "kotlin/1",
+    "kotlin/2",
     "sha256:54adf6058ce5b9f881704c7c2e638ac53d9f8f4a63ac27300deaec66b7296a2c",
 );
 

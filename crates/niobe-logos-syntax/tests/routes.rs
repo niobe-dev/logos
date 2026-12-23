@@ -22,8 +22,8 @@ use std::path::Path;
 use niobe_logos_core::RepoPath;
 use niobe_logos_core::sha256::Hasher;
 use niobe_logos_syntax::{
-    FileItems, GO_PARSER, JAVASCRIPT_PARSER, Languages, PARSER, PYTHON_PARSER, Reading, Role,
-    Surroundings, TYPESCRIPT_PARSER, VUE_PARSER,
+    FileItems, GO_PARSER, JAVA_PARSER, JAVASCRIPT_PARSER, KOTLIN_PARSER, Languages, PARSER,
+    PYTHON_PARSER, Reading, Role, Surroundings, TYPESCRIPT_PARSER, VUE_PARSER,
 };
 
 const FIXTURE: &str = "tests/fixtures/routes";
@@ -363,6 +363,143 @@ fn drop() {}
 }
 
 #[test]
+fn a_java_mapping_is_read_by_any_name_it_is_written_with_and_only_from_a_literal() {
+    let source = r#"
+@org.springframework.web.bind.annotation.RestController
+@RequestMapping(path = "/api")
+class Maps {
+    @org.springframework.web.bind.annotation.PutMapping(path = "/a")
+    void a() {}
+
+    @PatchMapping(value = "/b", produces = "text/plain")
+    void b() {}
+
+    @RequestMapping(value = "/c", method = {RequestMethod.GET})
+    void c() {}
+
+    @RequestMapping(value = "/d", method = {GET, POST})
+    void d() {}
+
+    @RequestMapping("/e")
+    void e() {}
+
+    @GetMapping("/f\u0041")
+    void escaped() {}
+
+    @GetMapping("""
+        /g""")
+    void block() {}
+
+    @DELETE
+    @Path("/h/{id}")
+    void h() {}
+
+    @DeleteMapping("/i")
+    void i() {}
+
+    @PostMapping({"/j", "/j" + SUFFIX})
+    void built() {}
+
+    @PostMapping({"/k", K})
+    void named() {}
+
+    @PostMapping("/l")
+    void l() {}
+}
+
+@Path("/api/v2")
+class Resources {
+    @HEAD
+    void head() {}
+}
+
+@FeignClient("shapes")
+interface Shapes {
+    @GetMapping({"/api/shapes", "api/figures"})
+    List<Shape> shapes();
+}
+"#;
+    assert_eq!(
+        routes(&read(source, "jvsvc/src/Maps.java", Reading::Whole)),
+        [
+            ["5", "serves", "PUT", "/api/a", "a"],
+            ["8", "serves", "PATCH", "/api/b", "b"],
+            ["11", "serves", "GET", "/api/c", "c"],
+            ["14", "serves", "any", "/api/d", "d"],
+            ["17", "serves", "any", "/api/e", "e"],
+            ["28", "serves", "DELETE", "/api/h/*", "h"],
+            ["31", "serves", "DELETE", "/api/i", "i"],
+            ["40", "serves", "POST", "/api/l", "l"],
+            ["46", "serves", "HEAD", "/api/v2", "head"],
+            ["52", "requests", "GET", "/api/shapes", "shapes"],
+            ["52", "requests", "GET", "/api/figures", "shapes"],
+        ],
+        "a path holding an escape or written as a text block is not read as written, nor a \
+         list holding one built or named, and a Feign client's own name is no prefix"
+    );
+}
+
+#[test]
+fn a_kotlin_route_is_after_every_route_around_it_and_only_where_ktor_would_route_it() {
+    let source = r#"
+@RestController
+class Maps {
+    @GetMapping(path = ["/api/a", "/api/b"])
+    fun ab() {}
+
+    @PostMapping("/api/c\n")
+    fun escaped() {}
+
+    @org.springframework.web.bind.annotation.PostMapping("""/api/raw""")
+    fun raw() {}
+
+    @GetMapping(PAD)
+    fun padded() {}
+
+    @RequestMapping(value = ["/api/d"], method = [RequestMethod.DELETE])
+    fun d() {}
+}
+
+fun Route.nested() {
+    route("/api") {
+        route("v1") {
+            delete("/shapes/{id}") { }
+        }
+    }
+    put("/api/top") { }
+    patch("relative") { }
+    head("/api/bare")
+}
+
+fun Application.wire() {
+    routing {
+        options("api/options") { }
+    }
+}
+
+@RequestMapping("/api/k")
+class Prefixed {
+    @GetMapping(PATH)
+    fun named() {}
+}
+"#;
+    assert_eq!(
+        routes(&read(source, "ktsvc/src/Maps.kt", Reading::Whole)),
+        [
+            ["4", "serves", "GET", "/api/a", "ab"],
+            ["4", "serves", "GET", "/api/b", "ab"],
+            ["10", "serves", "POST", "/api/raw", "raw"],
+            ["16", "serves", "DELETE", "/api/d", "d"],
+            ["23", "serves", "DELETE", "/api/v1/shapes/*", "nested"],
+            ["26", "serves", "PUT", "/api/top", "nested"],
+            ["33", "serves", "OPTIONS", "/api/options", "wire"],
+        ],
+        "a path holding an escape is not read, a path from no `/` is read only inside a route, \
+         and a verb with no lambda handed to it registers nothing"
+    );
+}
+
+#[test]
 fn a_rust_route_is_read_from_a_raw_string_and_not_from_an_escaped_one_or_a_test() {
     let source = r##"
 #[test]
@@ -420,8 +557,8 @@ fn a_store_cut_inside_its_routes_is_refused() {
 /// The SHA-256 of the fixture's files stored one after another, in the
 /// order the README lists them, under the parser versions that store them so.
 const STORED: (&str, &str) = (
-    "python/4 javascript/4 typescript/4 vue/2 go/2 rust/3",
-    "sha256:4c1adb672e957af984fb57703693cfbbae9d9f54afe551b9327f616651248314",
+    "python/4 javascript/4 typescript/4 vue/2 go/2 rust/3 java/2 kotlin/2",
+    "sha256:59c9417bdea48ff946b0ce7dc12ce900954f50e6bdb14630ca69a99f71ea27d1",
 );
 
 #[test]
@@ -438,6 +575,8 @@ fn the_fixture_is_stored_as_the_parser_versions_say() {
         VUE_PARSER,
         GO_PARSER,
         PARSER,
+        JAVA_PARSER,
+        KOTLIN_PARSER,
     ]
     .join(" ");
 

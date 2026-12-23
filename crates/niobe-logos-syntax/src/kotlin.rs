@@ -61,7 +61,7 @@ use crate::{FileItems, Item, LARGEST, Manifest, Place, Span, Surroundings, Synta
 
 /// The version of what [`Kotlin`] reads a file into: an index keys every
 /// Kotlin store by it, so raising it has every Kotlin file read again.
-pub const KOTLIN_PARSER: &str = "kotlin/1";
+pub const KOTLIN_PARSER: &str = "kotlin/2";
 
 /// The package manager a Kotlin symbol names.
 const MANAGER: &str = "maven";
@@ -164,8 +164,8 @@ impl Language for Kotlin {
         place: &Place,
         reading: Reading,
     ) -> Result<FileItems, SyntaxError> {
-        let _ = (place, reading);
-        read(source)
+        let _ = place;
+        read(source, reading)
     }
 
     fn indexer(&self) -> Option<Indexer> {
@@ -260,7 +260,7 @@ fn javac_refused(said: &str, compiling: &[RepoPath]) -> Vec<RepoPath> {
         .collect()
 }
 
-fn read(source: &str) -> Result<FileItems, SyntaxError> {
+fn read(source: &str, reading: Reading) -> Result<FileItems, SyntaxError> {
     if source.len() > LARGEST {
         return Err(SyntaxError::TooLarge);
     }
@@ -312,7 +312,7 @@ fn read(source: &str) -> Result<FileItems, SyntaxError> {
         ..
     } = reader;
     items.sort_by_key(|item| item.span.bytes.start);
-    Ok(FileItems {
+    let mut file = FileItems {
         package: PACKAGE.to_owned(),
         module,
         items,
@@ -321,7 +321,11 @@ fn read(source: &str) -> Result<FileItems, SyntaxError> {
         duplicates,
         unnamed,
         endpoints: Vec::new(),
-    })
+    };
+    if reading == Reading::Whole {
+        file.endpoints = crate::routes::kotlin(root, source.as_bytes(), &file);
+    }
+    Ok(file)
 }
 
 /// The names the file's `package` header is made of, in order; none for a

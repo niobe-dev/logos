@@ -416,7 +416,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   and no component. Hashes take each word, a heading among them as its level and its name; a
   heading's signature is its level, its body the words under it, and the surface every word.
   `routes.rs` is the HTTP routes a Python, TypeScript or JavaScript file serves and requests,
-  and a Go or Rust file serves, each language's in a module of its own under `routes/`, read
+  and a Go, Rust, Java or Kotlin file serves, each language's in a module of its own under
+  `routes/`, read
   from its syntax tree when the file is read whole and stored with its parts as an
   `Endpoint` each — whether it serves or requests, its method where the code states one as a
   literal, and its path, each parameter (`{id}`, `<int:id>`, `:id`, `[id]`, `${id}`, `*rest`)
@@ -443,7 +444,17 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   `web::get().to(list)`), under the path written before it or the `web::resource("/…")` it is
   called on, as a `to` called on a resource serves any method, each after the prefix of every
   `nest` whose router argument holds it and every `scope` it or a router holding it is built
-  from. Only a path written as a literal from `/` is read; a prefix given in another file or
+  from. In Java and Kotlin (`routes/jvm.rs`, the annotations read by `routes/java.rs` and
+  `routes/kotlin.rs`), a method's Spring mapping — `@GetMapping`, `@PostMapping`, `@PutMapping`,
+  `@PatchMapping`, `@DeleteMapping`, or `@RequestMapping` with the method its `method` names
+  alone — or JAX-RS's `@GET`, … beside the `@Path` it has serves the method, after the prefix of
+  its class's `@RequestMapping` or `@Path`, each of up to sixteen paths a list writes on either
+  a route of its own and a path written without its leading `/` the same path, a class whose
+  prefix is not a literal serving none; a Feign client's interface (`@FeignClient`) requests
+  what its methods map, after its `path`; and Kotlin's Ktor serves the lambda a bare `get`,
+  `post`, … is handed, after the prefix of each `route("/api") { … }` around it, a path from no
+  `/` only inside a `routing` or `route` lambda. Only a path written as a literal from `/` is
+  read; a prefix given in another file or
   another function, a path built by `+` and a framework's routes by folder are not. Each reader
   looks at most `ABOVE` ancestors and receivers up from a call, and the walk hands each the
   ancestors it carries, since a tree-sitter node finds its parent by walking down from the root.
@@ -645,9 +656,10 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   import, component and hashing rules on small pages, and seeded random pages and respacings;
   `tests/routes.rs` holds the `tests/fixtures/routes/` service — a Python module of FastAPI and
   Flask decorators and a router made with a prefix, an Express server, a Go service on the
-  standard library, gin and chi, a Rust service on actix and axum, and a TypeScript client and a
-  Vue component calling them — to its README's tables of routes, worked out by hand, with its
-  method, base, placement, group, scope, resource and storage rules on small sources;
+  standard library, gin and chi, a Rust service on actix and axum, a Java service on Spring and
+  JAX-RS with a Feign client, a Kotlin one on Spring and Ktor, and a TypeScript client and a Vue
+  component calling them — to its README's tables of routes, worked out by hand, with its
+  method, base, placement, group, scope, resource, annotation and storage rules on small sources;
   `tests/cpp.rs` holds the `tests/fixtures/cppshapes/` repository — a C
   file and header, a C++ header and source: definitions in and outside their classes, overloads,
   a template and its specialization, an anonymous namespace and `static` functions, a `typedef`'d
@@ -1056,10 +1068,10 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   section that writes a component joined to the component, and for the `tsmerge` fixture, one use for each
   name written, of the declaration that is not an addition, to that README.
   `tests/routes_graph.rs` builds the graph for the syntax crate's `routes` fixture and holds each
-  request joined across Python, JavaScript, TypeScript, Vue, Go and Rust to the handler serving
-  its method and path, with a request made twice, a part serving what it requests, handlers whose
-  parameters line up, requests too vague or crossing to name one and a Go test file's stand-in,
-  on small sources.
+  request joined across Python, JavaScript, TypeScript, Vue, Go, Rust, Java and Kotlin to the
+  handler serving its method and path, a Feign client's among them, with a request made twice, a
+  part serving what it requests, handlers whose parameters line up, requests too vague or
+  crossing to name one and a Go test file's stand-in, on small sources.
   `tests/language.rs` hands the indexer a toy language beside Rust, read through the `Language`
   interface alone — claimed, parsed, in the tree, decided on and read through its history — and
   indexes a Python file with the built-in set, its parts in the tree, each language handed the
@@ -1309,7 +1321,8 @@ Where tests live:
   brackets and strings and duplicates, in MDX many sections, exports and components, and backticks,
   an open fence and one heading written many times, in Python and TypeScript many routes served
   and requested, in Go many routes in groups and routes nested deep, in Rust many routes chained,
-  nested, attributed and on resources, and in
+  nested, attributed and on resources, in Java many mappings and controllers nested deep, in
+  Kotlin many mappings and Ktor routes nested deep, and in
   C and C++ many classes, methods, overloads and definitions outside their classes, many C
   functions and comments above one, and `#ifdef`s and namespaces nested deep, and in C# many
   types, members and overloads, a class of many overloads and comments above one member, and

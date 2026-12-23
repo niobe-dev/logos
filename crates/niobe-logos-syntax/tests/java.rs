@@ -155,7 +155,7 @@ fn a_java_file_is_placed_alike_wherever_it_lies() {
 /// The SHA-256 of the fixture's files stored one after another, in the
 /// order the README lists them, under the parser version that stores them so.
 const STORED: (&str, &str) = (
-    "java/1",
+    "java/2",
     "sha256:b7acac49e2900640fa424529821c6de5af37f6f51bcec510c02141953dc2eec1",
 );
 

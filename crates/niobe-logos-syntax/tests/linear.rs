@@ -651,6 +651,28 @@ fn a_go_body_of_deep_brackets_and_a_receiver_of_many_pointers_read_in_linear_tim
     });
 }
 
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn many_java_mappings_and_controllers_nested_deep_read_in_linear_time() {
+    assert_linear_java("java routes", |count| {
+        let methods: String = (0..count)
+            .map(|at| {
+                format!(
+                    "    @GetMapping(value = {{\"/a{at}\", \"b{at}\"}}, produces = \"x\")\n    \
+                     void m{at}() {{}}\n    @GET @Path(\"{{id}}/r{at}\")\n    void r{at}() {{}}\n"
+                )
+            })
+            .collect();
+        let open =
+            "@RequestMapping(\"/n\")\nclass N {\n    @PostMapping(\"/x\")\n    void x() {}\n"
+                .repeat(count);
+        let close = "}\n".repeat(count);
+        format!(
+            "@RestController\n@RequestMapping(\"/api\")\nclass Many {{\n{methods}}}\n{open}{close}"
+        )
+    });
+}
+
 fn read_java_file(source: &str) {
     read_script_file(&Java, "M.java", source);
 }
@@ -734,6 +756,30 @@ fn a_java_package_of_many_names_over_many_classes_reads_in_linear_time() {
             "package {};\n\n{}",
             names.join("."),
             "class A { void f() {} }\n".repeat(count)
+        )
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn many_kotlin_routes_and_ktor_routes_nested_deep_read_in_linear_time() {
+    assert_linear_kotlin("kotlin routes", |count| {
+        let functions: String = (0..count)
+            .map(|at| {
+                format!(
+                    "    @RequestMapping(value = [\"/a{at}\"], method = [RequestMethod.GET])\n    \
+                     fun m{at}() {{}}\n"
+                )
+            })
+            .collect();
+        let flat: String = (0..count)
+            .map(|at| format!("        get(\"/k{at}/{{id}}\") {{ call.respond(\"\") }}\n"))
+            .collect();
+        let open = "    route(\"n\") {\n        post(\"x\") { }\n".repeat(count);
+        let close = "    }\n".repeat(count);
+        format!(
+            "@RestController\nclass Many {{\n{functions}}}\n\
+             fun Application.wire() {{\n    routing {{\n{flat}{open}{close}    }}\n}}\n"
         )
     });
 }

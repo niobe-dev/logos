@@ -67,7 +67,7 @@ use crate::{FileItems, Item, LARGEST, Manifest, Place, Rule, Span, Surroundings,
 
 /// The version of what [`Java`] reads a file into: an index keys every Java
 /// store by it, so raising it has every Java file read again.
-pub const JAVA_PARSER: &str = "java/1";
+pub const JAVA_PARSER: &str = "java/2";
 
 /// The package manager a Java symbol names.
 const MANAGER: &str = "maven";
@@ -143,8 +143,8 @@ impl Language for Java {
         place: &Place,
         reading: Reading,
     ) -> Result<FileItems, SyntaxError> {
-        let _ = (place, reading);
-        read(source)
+        let _ = place;
+        read(source, reading)
     }
 
     fn indexer(&self) -> Option<Indexer> {
@@ -270,7 +270,7 @@ fn scip_java_configuration(invocation: &Invocation<'_>) -> Vec<(&'static str, St
     vec![(CONFIGURATION, format!("{configuration}\n"))]
 }
 
-fn read(source: &str) -> Result<FileItems, SyntaxError> {
+fn read(source: &str, reading: Reading) -> Result<FileItems, SyntaxError> {
     if source.len() > LARGEST {
         return Err(SyntaxError::TooLarge);
     }
@@ -316,7 +316,7 @@ fn read(source: &str) -> Result<FileItems, SyntaxError> {
         ..
     } = reader;
     items.sort_by_key(|item| item.span.bytes.start);
-    Ok(FileItems {
+    let mut file = FileItems {
         package: PACKAGE.to_owned(),
         module,
         items,
@@ -325,7 +325,11 @@ fn read(source: &str) -> Result<FileItems, SyntaxError> {
         duplicates,
         unnamed,
         endpoints: Vec::new(),
-    })
+    };
+    if reading == Reading::Whole {
+        file.endpoints = crate::routes::java(root, source.as_bytes(), &file);
+    }
+    Ok(file)
 }
 
 /// The names the file's `package` declaration is made of, in order; none

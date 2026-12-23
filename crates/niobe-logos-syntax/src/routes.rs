@@ -21,11 +21,16 @@ use tree_sitter::Node;
 use crate::FileItems;
 
 mod go;
+mod java;
+mod jvm;
+mod kotlin;
 mod python;
 mod rust;
 mod script;
 
 pub(crate) use go::read as go;
+pub(crate) use java::read as java;
+pub(crate) use kotlin::read as kotlin;
 pub(crate) use python::read as python;
 pub(crate) use rust::read as rust;
 pub(crate) use script::read as script;
