@@ -3,7 +3,7 @@
 
 //! Reading a file four times as long, and resolving its uses, takes about
 //! four times as long, in Rust, Python, TypeScript, JavaScript, Go, Java,
-//! Kotlin, Swift, Objective-C, C, C++, C#, PHP, Protobuf and GraphQL, for
+//! Kotlin, Swift, Objective-C, C, C++, C#, PHP, Protobuf, GraphQL and SQL, for
 //! each shape of file that a reader going back over what it read would
 //! take sixteen times as long on.
 //!
@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 use niobe_logos_core::RepoPath;
 use niobe_logos_syntax::{
     CSharp, Cpp, Go, GraphQl, Java, JavaScript, Kotlin, Language, ObjectiveC, Php, Protobuf,
-    Python, ReadFile, Reading, Surroundings, Swift, TypeScript, read_rust, resolve,
+    Python, ReadFile, Reading, Sql, Surroundings, Swift, TypeScript, read_rust, resolve,
 };
 
 /// How many items the shorter file of each pair holds.
@@ -1128,6 +1128,51 @@ fn a_graphql_type_of_many_fields_comments_and_duplicates_reads_in_linear_time() 
                 "type A { a: Int }\n".repeat(count),
                 "b { ".repeat(count / 10),
                 " }".repeat(count / 10)
+            )
+        },
+    );
+}
+
+fn read_sql_file(source: &str) {
+    read_script_file(&Sql, "m.sql", source);
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn many_sql_tables_views_routines_indexes_and_triggers_read_in_linear_time() {
+    assert_linear_in("sql statements", read_sql_file, |count| {
+        (0..count)
+            .map(|at| {
+                format!(
+                    "-- Doc {at}.
+CREATE TABLE s.t{at} (\n  id int PRIMARY KEY,\n  \"Name\" text DEFAULT 'a;b',\n  \
+                     n numeric(10,2),\n  CONSTRAINT c{at} UNIQUE (id)\n);\n\
+                     CREATE INDEX i{at} ON s.t{at} (n);\nCREATE VIEW v{at} AS SELECT id FROM s.t{at};\n\
+                     CREATE FUNCTION f{at}(x int) RETURNS int AS $f$ SELECT x; $f$ LANGUAGE sql;\n\
+                     CREATE TRIGGER g{at} AFTER INSERT ON s.t{at} BEGIN\n  UPDATE u SET n = CASE WHEN 1 THEN 2 END;\nEND;\n\
+                     INSERT INTO s.t{at} VALUES (1, 'it''s', 2);\n"
+                )
+            })
+            .collect()
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn sql_comments_brackets_dollars_delimiters_and_one_name_written_many_times_read_in_linear_time() {
+    assert_linear_in(
+        "sql comments, brackets, dollars, delimiters and duplicates",
+        read_sql_file,
+        |count| {
+            format!(
+                "{}CREATE TABLE a (x int);\n{}{}\n{}\n{}{}",
+                "-- Said.\n".repeat(count),
+                "CREATE TABLE a (x int);\n".repeat(count),
+                "[".repeat(count),
+                "$a $b$ ".repeat(count),
+                "DELIMITER //\nCREATE PROCEDURE p() BEGIN SELECT 1; END //\nDELIMITER ;\nGO\n"
+                    .repeat(count / 10),
+                "(".repeat(count)
             )
         },
     );

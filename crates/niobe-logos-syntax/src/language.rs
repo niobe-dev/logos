@@ -284,6 +284,7 @@ impl Languages {
                 Box::new(crate::php::Php),
                 Box::new(crate::proto::Protobuf),
                 Box::new(crate::graphql::GraphQl),
+                Box::new(crate::sql::Sql),
             ],
         }
     }

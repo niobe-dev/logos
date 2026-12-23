@@ -12,8 +12,8 @@
 //! Vue, Svelte and Astro components, Go ([`Go`]), Java ([`Java`]), Kotlin
 //! ([`Kotlin`]), Swift ([`Swift`]), Objective-C ([`ObjectiveC`]), C and C++
 //! ([`Cpp`]), C# ([`CSharp`]) and PHP ([`Php`]), the schemas of Protocol
-//! Buffers ([`Protobuf`]) and GraphQL ([`GraphQl`]), and each language a
-//! description adds. A part is named as
+//! Buffers ([`Protobuf`]) and GraphQL ([`GraphQl`]), the objects SQL
+//! creates ([`Sql`]), and each language a description adds. A part is named as
 //! its language's compiler-grade indexer names it, so that the compiler
 //! tier's answer joins it by name, and is found again by its hashes where
 //! the two names differ.
@@ -44,6 +44,7 @@ mod reference;
 mod resolve;
 mod rust;
 mod script;
+mod sql;
 mod stored;
 mod surroundings;
 mod swift;
@@ -77,6 +78,7 @@ pub use reference::{Candidate, Path, Reference, Root, Rule};
 pub use resolve::{ReadFile, Resolution, Resolved, resolve};
 pub use rust::{Rust, read_rust, read_rust_parts};
 pub use script::{JAVASCRIPT_PARSER, JavaScript, TYPESCRIPT_PARSER, TypeScript};
+pub use sql::{SQL_PARSER, Sql};
 pub use stored::{PARSER, Undecodable};
 pub use surroundings::{Manifest, Surroundings};
 pub use swift::{SWIFT_PARSER, Swift};

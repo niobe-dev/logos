@@ -6,7 +6,7 @@ Copyright (c) Viacheslav Shynkarenko
 # Adding a language
 
 Logos is built with Rust, Python, TypeScript, JavaScript, Go, Java, Kotlin, Swift, Objective-C, C, C++,
-C# and PHP, reads Protocol Buffers and GraphQL schemas, and reads the
+C# and PHP, reads Protocol Buffers and GraphQL schemas and what SQL creates, and reads the
 scripts of Vue, Svelte and Astro components as TypeScript or JavaScript. You can add
 another language without rebuilding Logos. You need two files in your config directory: a
 description of the language, and the WebAssembly build of its tree-sitter grammar.

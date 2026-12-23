@@ -159,7 +159,7 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   (`file_named`) and which it names where they are declared as it names a use
   (`declared_outside_functions`), and resolves the uses of the files it read by its
   own rules (`Language::resolve`); `Languages` is the set a run reads in — Rust, Python,
-  TypeScript, JavaScript, Vue, Svelte, Astro, Go, Java, Kotlin, Swift, Objective-C, C and C++, C#, PHP, Protobuf and GraphQL built in, no two naming one parser, a file read in the first that claims it, and its uses resolved by
+  TypeScript, JavaScript, Vue, Svelte, Astro, Go, Java, Kotlin, Swift, Objective-C, C and C++, C#, PHP, Protobuf, GraphQL and SQL built in, no two naming one parser, a file read in the first that claims it, and its uses resolved by
   that language alone (`Languages::resolve`), so no Rust rule joins a Python use — and nothing
   outside a language's own module names its extension, its reader or its indexer. A language
   the user adds joins the set after the built-in ones (`Languages::built_in_and`), refused
@@ -371,7 +371,27 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   A description is left out of every hash and of a signature as written, and so is every comma,
   which GraphQL reads as spacing; a comment above the first definition is read though the grammar
   keeps it outside the document. Its surface is the whole file but its comments and descriptions.
-  Neither reads uses. `cpp.rs` is `Cpp`, C and C++ read as one
+  Neither reads uses. `sql.rs` is `Sql`, `.sql` read with no grammar, since no one grammar reads
+  every dialect and tree-sitter's SQL grammar alone would add 13 MB to the binary: a lexer of the
+  tokens the common dialects share — single-quoted strings, doubled or backslash-escaped,
+  identifiers in double quotes, backticks or square brackets on one line, PostgreSQL's dollar
+  bodies, `--` and `/* */` comments — splits a file into statements at each `;`, but a `;`
+  inside the `BEGIN` and `END` of a statement creating a routine or a trigger (`CASE` counted as
+  opening a block, `END IF` and `END LOOP` not closing one), at a T-SQL `GO` line, and at the
+  delimiter a MySQL `DELIMITER` line sets, as the tokens come, keeping those of a statement only
+  where it opens `CREATE`, so a file of `INSERT`s or `COPY` data is never held as tokens; then
+  reads how each `CREATE` opens, past its modifiers
+  and options given with `=`, for its kind and its qualified name. The manager `sql`, the package
+  `.`, a name's schemas its namespaces, an unquoted name in lower case as PostgreSQL folds it, a
+  quoted one as written; a table, a view, a materialized view and a type each a type, a function
+  and a procedure each a method, a table's columns terms under it, and an index or a trigger a
+  term named under the table it is `ON` and held by the file. A signature is the statement up to
+  its body — a table's list or `AS`, a view's or a type's `AS`, a routine's `AS`, `IS`, `BEGIN`,
+  `RETURN` or dollar body, a trigger's `EXECUTE`, `BEGIN` or `AS`; an index has none — its name
+  left out of the hash, which takes every token but comments, each unquoted word in lower case.
+  Any other statement — `ALTER`, `INSERT`, `CREATE SCHEMA` — is no part, so a migration's `ALTER
+  TABLE` leaves the table's hashes as its `CREATE` wrote them. Its surface is every statement.
+  `cpp.rs` is `Cpp`, C and C++ read as one
   language (`.c` with tree-sitter's C grammar; `.h`, `.cc`, `.cpp`, `.cxx`, `.hpp` and the other
   C++ extensions, in any case, with its C++ grammar, which reads a C header with fewer errors than
   C's own) and named in the form scip-clang 0.4.3 writes, in the package `.` of the manager `.`: a
@@ -432,7 +452,7 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   `Directory.Packages.props` MSBuild would import from above the work directory turned off by the
   environment, which MSBuild reads as properties before importing any. A type a package defines
   or a file a source generator writes is not there. `unread.rs` names the kind of code a file no
-  language reads holds by its extension, case ignored — a Kotlin script, Objective-C++, MDX, SQL and some forty
+  language reads holds by its extension, case ignored — a Kotlin script, Objective-C++, MDX, Prisma and some forty
   more — so the index can say what it left out, beside the files a language refused as another
   kind (`SyntaxError::Holds`, MATLAB's `.m`): a file with no extension, a dotfile and one of a
   kind the table does not name are counted as nothing; a Vue, Svelte or Astro file is read, and
@@ -551,6 +571,10 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   `extend`s, all compiled by `protoc` — and `tests/graphql.rs` the `tests/fixtures/graphqlshapes/`
   schema, its extensions and a client's operations, each to its README's tables, worked out by
   hand, with their hashing and surface rules, declarations the grammar wraps in an error, and
+  seeded random sources and respacings as Go's are; `tests/sql.rs` holds the
+  `tests/fixtures/sqlshapes/` files — a PostgreSQL schema, MySQL procedures between `DELIMITER`
+  lines, T-SQL objects in `GO` batches and two migrations — to its README's tables, worked out by
+  hand, how statements are split, its naming, hashing and surface rules on small sources, and
   seeded random sources and respacings as Go's are;
   `tests/cpp.rs` holds the `tests/fixtures/cppshapes/` repository — a C
   file and header, a C++ header and source: definitions in and outside their classes, overloads,
@@ -1124,7 +1148,7 @@ Every file that can carry a comment starts with the SPDX header, followed by a b
   the same two lines with `//`.
 - TOML, YAML, Python, GraphQL (`.graphql`, `.gql`), `.gitignore`, `.gitattributes`: the same two
   lines with `#`.
-- Lua (`.lua`): the same two lines with `--`.
+- Lua and SQL (`.lua`, `.sql`): the same two lines with `--`.
 - Shell scripts (`.sh`): the same two lines with `#`, directly under the `#!` line.
 - PHP (`.php`): the same two lines with `//`, directly under the `<?php` line, since PHP prints
   whatever comes before it as the page's text.
@@ -1191,7 +1215,9 @@ Where tests live:
   above one method, and in PHP many namespaces, types and functions, a class of many members and
   one function guarded many times, and comments, HTML and blocks nested deep, in Protobuf many
   messages, services and RPCs, and comments, duplicates and messages nested deep, in GraphQL many
-  definitions of every kind, and a type of many fields, comments and duplicates, and in
+  definitions of every kind, and a type of many fields, comments and duplicates, in SQL many
+  tables, views, routines, indexes and triggers, and comments, unclosed brackets, dollar tags,
+  delimiters and duplicates, and in
   C and C++ many classes, methods, overloads and definitions outside their classes, many C
   functions and comments above one, and `#ifdef`s and namespaces nested deep, and in C# many
   types, members and overloads, a class of many overloads and comments above one member, and

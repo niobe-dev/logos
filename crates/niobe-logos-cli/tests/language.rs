@@ -308,7 +308,8 @@ fn a_python_file_is_read_by_the_built_in_set_and_its_parts_are_in_the_tree() {
             ("C#".to_owned(), 0),
             ("PHP".to_owned(), 0),
             ("Protobuf".to_owned(), 0),
-            ("GraphQL".to_owned(), 0)
+            ("GraphQL".to_owned(), 0),
+            ("SQL".to_owned(), 0)
         ]
     );
     let loaded = graph::load(&index, &root)
@@ -387,7 +388,8 @@ fn each_package_of_a_typescript_monorepo_is_placed_by_its_package_json_in_the_tr
             ("C#".to_owned(), 0),
             ("PHP".to_owned(), 0),
             ("Protobuf".to_owned(), 0),
-            ("GraphQL".to_owned(), 0)
+            ("GraphQL".to_owned(), 0),
+            ("SQL".to_owned(), 0)
         ]
     );
     let loaded = graph::load(&index, &root)

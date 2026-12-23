@@ -87,7 +87,7 @@ pub fn rule_for(path: &str) -> Option<Rule> {
             | "kt" | "swift" | "m" | "proto" | "c" | "h" | "cc" | "cpp" | "hpp" | "cs",
         ) => Some(Rule::LineComment("// ")),
         Some("toml" | "yml" | "yaml" | "py" | "graphql" | "gql") => Some(Rule::LineComment("# ")),
-        Some("lua") => Some(Rule::LineComment("-- ")),
+        Some("lua" | "sql") => Some(Rule::LineComment("-- ")),
         Some("md") if is_agent_definition => Some(Rule::Frontmatter),
         Some("md") => Some(Rule::HtmlComment),
         Some("sh") => Some(Rule::Script),
@@ -249,6 +249,10 @@ mod tests {
         assert_eq!(rule_for("crates/niobe-logos-syntax/src/grammar.wasm"), None);
         assert_eq!(
             rule_for("crates/niobe-logos-syntax/tests/fixtures/lua/shapes.lua"),
+            Some(Rule::LineComment("-- "))
+        );
+        assert_eq!(
+            rule_for("crates/niobe-logos-syntax/tests/fixtures/sqlshapes/schema.sql"),
             Some(Rule::LineComment("-- "))
         );
         assert_eq!(
