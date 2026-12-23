@@ -1,0 +1,51 @@
+---
+title: Shapes
+---
+
+{/*
+SPDX-License-Identifier: Apache-2.0
+Copyright (c) Viacheslav Shynkarenko
+*/}
+
+import { Chart, Legend as Key } from '../components/Chart.jsx'
+import Note from './Note'
+import * as Icons from '../components/icons'
+import data from '../data/shapes.json'
+
+export const meta = { title: 'Shapes', order: 1 }
+
+export function Tip({ children }) {
+  return <aside>{children}</aside>
+}
+
+# Shapes
+
+Every shape on a drawing has an area. <Note>Areas are in square units.</Note>
+
+## Drawing a square
+
+<Chart data={data} />
+
+```jsx
+# not a heading
+<Legend />
+```
+
+### Its sides
+
+A square has four sides, and `<Chart />` in code is no use.
+
+<Key /> <Icons.Square />
+
+Circles
+-------
+
+<Tip>Use a compass.</Tip>
+
+{
+  # not a heading either
+}
+
+## `fill` and **stroke** {#paint}
+
+See [the guide](./guide.mdx).

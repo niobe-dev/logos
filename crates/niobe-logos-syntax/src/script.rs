@@ -452,7 +452,13 @@ fn relative_path(written: Node<'_>, source: &[u8]) -> Option<Candidate> {
         return None;
     }
     let text = written.utf8_text(source).ok()?;
-    let inner = text.get(1..text.len().checked_sub(1)?)?;
+    folder_path(text.get(1..text.len().checked_sub(1)?)?)
+}
+
+/// The path `inner`, a module specifier as written between its quotes,
+/// names from the file's folder, `./` or `../` first, as a candidate the
+/// graph joins to the file it names.
+pub(crate) fn folder_path(inner: &str) -> Option<Candidate> {
     if !(inner.starts_with("./") || inner.starts_with("../")) {
         return None;
     }

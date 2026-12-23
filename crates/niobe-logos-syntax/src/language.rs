@@ -286,6 +286,7 @@ impl Languages {
                 Box::new(crate::graphql::GraphQl),
                 Box::new(crate::sql::Sql),
                 Box::new(crate::prisma::Prisma),
+                Box::new(crate::mdx::Mdx),
             ],
         }
     }

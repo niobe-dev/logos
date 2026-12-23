@@ -38,6 +38,11 @@ pub enum Rule {
     /// The two lines behind `// `, under the `<?php` line, since PHP prints
     /// whatever comes before its opening tag as the page's own text.
     Php,
+    /// The two lines inside a leading `{/*` … `*/}` block, the comment MDX
+    /// takes where it takes no HTML comment, directly under the YAML
+    /// frontmatter where the file has one, since MDX reads frontmatter only
+    /// on the file's first line.
+    Expression,
     /// The format has no comments, or its bytes are compared exactly.
     Exempt,
 }
@@ -92,6 +97,7 @@ pub fn rule_for(path: &str) -> Option<Rule> {
         Some("md") => Some(Rule::HtmlComment),
         Some("sh") => Some(Rule::Script),
         Some("php") => Some(Rule::Php),
+        Some("mdx") => Some(Rule::Expression),
         _ => None,
     }
 }
@@ -117,6 +123,19 @@ pub fn has_header(rule: Rule, contents: &str) -> bool {
             format!("{prefix}{COPYRIGHT_LINE}"),
         ],
         Rule::HtmlComment => html_comment_header(),
+        Rule::Expression => {
+            if contents.starts_with("---\n")
+                && (!skip_frontmatter(&mut lines) || lines.next() != Some(""))
+            {
+                return false;
+            }
+            vec![
+                "{/*".to_owned(),
+                LICENSE_LINE.to_owned(),
+                COPYRIGHT_LINE.to_owned(),
+                "*/}".to_owned(),
+            ]
+        }
         Rule::Frontmatter => {
             if !skip_frontmatter(&mut lines) || lines.next() != Some("") {
                 return false;
@@ -296,6 +315,26 @@ mod tests {
         assert_eq!(rule_for("crates/niobe-logos-scip/src/index.scip"), None);
         assert_eq!(rule_for("crates/niobe-logos-core/LICENSE"), None);
         assert_eq!(rule_for("xtask/Cargo.lock"), None);
+    }
+
+    #[test]
+    fn an_mdx_file_carries_the_header_in_an_expression_under_any_frontmatter() {
+        let header = "{/*\nSPDX-License-Identifier: Apache-2.0\n\
+                      Copyright (c) Viacheslav Shynkarenko\n*/}\n\n";
+        assert_eq!(
+            rule_for("crates/niobe-logos-syntax/tests/fixtures/mdxshapes/docs/intro.mdx"),
+            Some(Rule::Expression)
+        );
+        assert!(has_header(Rule::Expression, &format!("{header}# Intro\n")));
+        assert!(has_header(
+            Rule::Expression,
+            &format!("---\ntitle: Intro\n---\n\n{header}# Intro\n")
+        ));
+        assert!(!has_header(
+            Rule::Expression,
+            &format!("---\ntitle: Intro\n---\n{header}")
+        ));
+        assert!(!has_header(Rule::Expression, "<!--\nSPDX\n-->\n\n"));
     }
 
     #[test]

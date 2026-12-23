@@ -3,8 +3,8 @@
 
 //! Reading a file four times as long, and resolving its uses, takes about
 //! four times as long, in Rust, Python, TypeScript, JavaScript, Go, Java,
-//! Kotlin, Swift, Objective-C, C, C++, C#, PHP, Protobuf, GraphQL, SQL and
-//! Prisma, for
+//! Kotlin, Swift, Objective-C, C, C++, C#, PHP, Protobuf, GraphQL, SQL,
+//! Prisma and MDX, for
 //! each shape of file that a reader going back over what it read would
 //! take sixteen times as long on.
 //!
@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 
 use niobe_logos_core::RepoPath;
 use niobe_logos_syntax::{
-    CSharp, Cpp, Go, GraphQl, Java, JavaScript, Kotlin, Language, ObjectiveC, Php, Prisma,
+    CSharp, Cpp, Go, GraphQl, Java, JavaScript, Kotlin, Language, Mdx, ObjectiveC, Php, Prisma,
     Protobuf, Python, ReadFile, Reading, Sql, Surroundings, Swift, TypeScript, read_rust, resolve,
 };
 
@@ -1217,6 +1217,48 @@ fn prisma_comments_open_brackets_and_one_name_written_many_times_read_in_linear_
                 "  a Int\n".repeat(count),
                 "  b Int @default(\"".repeat(count),
                 "(".repeat(count)
+            )
+        },
+    );
+}
+
+fn read_mdx_file(source: &str) {
+    read_script_file(&Mdx, "docs/m.mdx", source);
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn many_mdx_sections_exports_and_components_read_in_linear_time() {
+    assert_linear_in("mdx sections", read_mdx_file, |count| {
+        (0..count)
+            .map(|at| {
+                format!(
+                    "import {{ Chart{at}, Note as N{at} }} from './c{at}'\n\n\
+                     export function Card{at}() {{\n  return <div />\n}}\n\n\
+                     # Part {at}\n\nSome text with `<Chart{at} />` in code.\n\n\
+                     ## Section `{at}` {{#s{at}}}\n\n<Chart{at} /> <N{at}>note</N{at}>\n\n\
+                     ```js\n# no\n```\n\nSetext {at}\n---\n\n{{\n  # no\n}}\n\n"
+                )
+            })
+            .collect()
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn mdx_backticks_open_fences_and_one_heading_written_many_times_read_in_linear_time() {
+    assert_linear_in(
+        "mdx backticks, open fences and duplicates",
+        read_mdx_file,
+        |count| {
+            format!(
+                "import {{ A }} from './a'\n\n{}\n\n{}{}\n{}{}\n\n```\n{}",
+                "``a`".repeat(count),
+                "# Same\n\n## Same\n\n<A />\n\n".repeat(count),
+                "<A /> ".repeat(count),
+                "line of a paragraph\n".repeat(count),
+                "===\n",
+                "# in an open fence\n".repeat(count)
             )
         },
     );

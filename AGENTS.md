@@ -159,7 +159,7 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   (`file_named`) and which it names where they are declared as it names a use
   (`declared_outside_functions`), and resolves the uses of the files it read by its
   own rules (`Language::resolve`); `Languages` is the set a run reads in — Rust, Python,
-  TypeScript, JavaScript, Vue, Svelte, Astro, Go, Java, Kotlin, Swift, Objective-C, C and C++, C#, PHP, Protobuf, GraphQL, SQL and Prisma built in, no two naming one parser, a file read in the first that claims it, and its uses resolved by
+  TypeScript, JavaScript, Vue, Svelte, Astro, Go, Java, Kotlin, Swift, Objective-C, C and C++, C#, PHP, Protobuf, GraphQL, SQL, Prisma and MDX built in, no two naming one parser, a file read in the first that claims it, and its uses resolved by
   that language alone (`Languages::resolve`), so no Rust rule joins a Python use — and nothing
   outside a language's own module names its extension, its reader or its indexer. A language
   the user adds joins the set after the built-in ones (`Languages::built_in_and`), refused
@@ -403,6 +403,18 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   code's. A signature is the block's head or the field's line, its name left out of the hash, which
   takes every token but comments; a block's body its braces and all in them. Its surface is the
   whole file but its comments.
+  `mdx.rs` is `Mdx`, `.mdx` read by its lines with no Markdown grammar: each heading, ATX or setext,
+  a namespace under the file's module, as script files are placed, named by its text with the marks
+  that only style it left out, and held by the nearest heading above it of a higher level; a section
+  spans its heading to the last line holding text before the next heading of its level or above.
+  The `import` and `export` blocks — a line opening with either word outside a paragraph, to the
+  next blank line — are read by the script reader as JavaScript, handed the page with every byte
+  outside them a space, so their parts and imports lie where they are written, an import by path
+  joining the file it names; a JSX element outside code whose name, capitalised or dotted, an
+  import brought in from such a path is a use of that file from the narrowest section holding it.
+  Frontmatter, fenced code, inline code and `{…}` expressions on lines of their own hold no heading
+  and no component. Hashes take each word, a heading among them as its level and its name; a
+  heading's signature is its level, its body the words under it, and the surface every word.
   `cpp.rs` is `Cpp`, C and C++ read as one
   language (`.c` with tree-sitter's C grammar; `.h`, `.cc`, `.cpp`, `.cxx`, `.hpp` and the other
   C++ extensions, in any case, with its C++ grammar, which reads a C header with fewer errors than
@@ -464,7 +476,7 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   `Directory.Packages.props` MSBuild would import from above the work directory turned off by the
   environment, which MSBuild reads as properties before importing any. A type a package defines
   or a file a source generator writes is not there. `unread.rs` names the kind of code a file no
-  language reads holds by its extension, case ignored — a Kotlin script, Objective-C++, MDX and some forty
+  language reads holds by its extension, case ignored — a Kotlin script, Objective-C++, Thrift and some forty
   more — so the index can say what it left out, beside the files a language refused as another
   kind (`SyntaxError::Holds`, MATLAB's `.m`): a file with no extension, a dotfile and one of a
   kind the table does not name are counted as nothing; a Vue, Svelte or Astro file is read, and
@@ -591,7 +603,10 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   `tests/fixtures/prismashapes/` files — a schema with its datasource, generator, models, an enum
   and a view, and a composite type in a second file — to its README's tables, worked out by hand,
   with its block, comment, hashing and surface rules on small sources, and seeded random sources
-  and respacings as Go's are;
+  and respacings as Go's are; `tests/mdx.rs` holds the `tests/fixtures/mdxshapes/` pages — one
+  with frontmatter, imports, exports and headings and components in code, and one repeating a
+  heading — to its README's tables of parts and uses, worked out by hand, with its heading, naming,
+  import, component and hashing rules on small pages, and seeded random pages and respacings;
   `tests/cpp.rs` holds the `tests/fixtures/cppshapes/` repository — a C
   file and header, a C++ header and source: definitions in and outside their classes, overloads,
   a template and its specialization, an anonymous namespace and `static` functions, a `typedef`'d
@@ -988,7 +1003,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   `tests/script_graph.rs` builds the graph for the `tscalls` fixture and holds its callers and
   links to that README, a file edited since the compiler read it left with no use, since no use of
   TypeScript or JavaScript is read from the text but an import by path, a component no compiler
-  reads joined by the path it is imported by and imports by, and for the `tsmerge` fixture, one use for each
+  reads joined by the path it is imported by and imports by, an MDX page's imports and the one
+  section that writes a component joined to the component, and for the `tsmerge` fixture, one use for each
   name written, of the declaration that is not an addition, to that README.
   `tests/language.rs` hands the indexer a toy language beside Rust, read through the `Language`
   interface alone — claimed, parsed, in the tree, decided on and read through its history — and
@@ -1169,6 +1185,8 @@ Every file that can carry a comment starts with the SPDX header, followed by a b
 - PHP (`.php`): the same two lines with `//`, directly under the `<?php` line, since PHP prints
   whatever comes before it as the page's text.
 - Markdown: the two lines inside a leading `<!-- … -->` block.
+- MDX (`.mdx`): the two lines inside a leading `{/*` … `*/}` block, the comment MDX takes, directly
+  under the YAML frontmatter where the page has one, with a blank line between.
 - A skill or agent definition under `.claude/` (`*.md`): the same block directly under the YAML
   frontmatter, with a blank line between, because the tool that reads the definition takes the
   frontmatter from the file's first line.
@@ -1234,7 +1252,8 @@ Where tests live:
   definitions of every kind, and a type of many fields, comments and duplicates, in SQL many
   tables, views, routines, indexes and triggers, and comments, unclosed brackets, dollar tags,
   delimiters and duplicates, in Prisma many models, views, types and enums, and comments, open
-  brackets and strings and duplicates, and in
+  brackets and strings and duplicates, in MDX many sections, exports and components, and backticks,
+  an open fence and one heading written many times, and in
   C and C++ many classes, methods, overloads and definitions outside their classes, many C
   functions and comments above one, and `#ifdef`s and namespaces nested deep, and in C# many
   types, members and overloads, a class of many overloads and comments above one member, and

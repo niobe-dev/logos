@@ -377,6 +377,55 @@ fn a_component_no_compiler_reads_is_joined_by_the_path_it_is_imported_by_and_imp
 }
 
 #[test]
+fn an_mdx_page_imports_by_path_and_each_section_uses_the_components_it_writes() {
+    let mut read = read(CALLS);
+    read.push(read_written(
+        "scripts/Panel.vue",
+        "<script setup lang=\"ts\">\nfunction shown(): number {\n  return 1;\n}\n</script>\n",
+    ));
+    read.push(read_written(
+        "scripts/guide.mdx",
+        "import Panel from './Panel.vue'\nimport { total } from '../packages/shapes/src/index'\n\n\
+         # Guide\n\n## Showing\n\n<Panel />\n\n## Counting\n\nNo component here.\n",
+    ));
+    let scip = index(CALLS);
+    let graph = graph_of(&read, &scip, &[]);
+
+    let import_path = Known::BestEffort(Label::new("import-path").expect("a label"));
+    let joined: Vec<(String, String, LinkKind)> = graph
+        .uses()
+        .iter()
+        .filter(|one| one.known == import_path)
+        .map(|one| (one.from.to_string(), one.to.to_string(), one.kind))
+        .collect();
+    assert_eq!(
+        joined,
+        [
+            ("scripts/guide.mdx", "scripts/Panel.vue", LinkKind::Imports),
+            (
+                "scripts/guide.mdx",
+                "packages/shapes/src/index.ts",
+                LinkKind::Imports
+            ),
+            (
+                "npm . . scripts/`guide.mdx`/Guide/Showing/",
+                "scripts/Panel.vue",
+                LinkKind::References
+            ),
+        ]
+        .map(|(from, to, kind)| (from.to_owned(), to.to_owned(), kind)),
+        "the page's two imports, and the one section that writes the component"
+    );
+    assert!(
+        graph
+            .tree()
+            .get(&node("npm . . scripts/`guide.mdx`/Guide/Counting/"))
+            .is_some(),
+        "a section with no component is a part all the same"
+    );
+}
+
+#[test]
 fn a_name_written_once_is_one_use_of_the_declaration_it_names_not_of_what_merges_into_it() {
     let read = read(MERGE);
     let scip = index(MERGE);
