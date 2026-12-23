@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) Viacheslav Shynkarenko
+
+extend type Shape {
+  # When it was drawn.
+  drawnAt: Date
+}
+
+extend interface Node {
+  createdAt: Date
+}
+
+extend enum Unit {
+  IN
+}

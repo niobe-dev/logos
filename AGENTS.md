@@ -159,7 +159,7 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   (`file_named`) and which it names where they are declared as it names a use
   (`declared_outside_functions`), and resolves the uses of the files it read by its
   own rules (`Language::resolve`); `Languages` is the set a run reads in — Rust, Python,
-  TypeScript, JavaScript, Vue, Svelte, Astro, Go, Java, Kotlin, Swift, Objective-C, C and C++, C# and PHP built in, no two naming one parser, a file read in the first that claims it, and its uses resolved by
+  TypeScript, JavaScript, Vue, Svelte, Astro, Go, Java, Kotlin, Swift, Objective-C, C and C++, C#, PHP, Protobuf and GraphQL built in, no two naming one parser, a file read in the first that claims it, and its uses resolved by
   that language alone (`Languages::resolve`), so no Rust rule joins a Python use — and nothing
   outside a language's own module names its extension, its reader or its indexer. A language
   the user adds joins the set after the built-in ones (`Languages::built_in_and`), refused
@@ -355,7 +355,23 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   function's body, a closure and an anonymous class no part; two of one name a duplicate;
   properties, constants and cases no parts. Its surface is the namespaces and each type and
   function with its members that are not `private`, bodies and property defaults left out. The
-  text around `?>` … `<?php` is the file's own and no declaration. `cpp.rs` is `Cpp`, C and C++ read as one
+  text around `?>` … `<?php` is the file's own and no declaration. `proto.rs` is `Protobuf`,
+  `.proto` schemas read with the `tree-sitter-proto` grammar on the syntax tier alone, no SCIP
+  indexer reading a schema: the manager `protobuf`, the package `.`, the namespaces of the file's
+  `package` statement wherever it is written; messages and enums types under the message they are
+  written in, a service a type and each RPC a method under it, an RPC's types its signature and its
+  options its body, a service's body its children between its braces; fields, `oneof`s, values,
+  options, `extend` blocks and proto2 `group`s no parts; a symbol deeper than one can be unnamed
+  and not looked into. Its surface is the whole file but its comments and imports. `graphql.rs` is
+  `GraphQl`, `.graphql` and `.gql` read with the `tree-sitter-graphql` grammar the same way: the
+  manager `graphql`, the package `.`, no namespace; object types, interfaces, unions, enums, input
+  types and scalars types, an object type's or an interface's fields methods under it, those an
+  `extend type` or `extend interface` adds named under the type it extends and held by the file;
+  input fields, enum values, directives, the schema definition, operations and fragments no parts.
+  A description is left out of every hash and of a signature as written, and so is every comma,
+  which GraphQL reads as spacing; a comment above the first definition is read though the grammar
+  keeps it outside the document. Its surface is the whole file but its comments and descriptions.
+  Neither reads uses. `cpp.rs` is `Cpp`, C and C++ read as one
   language (`.c` with tree-sitter's C grammar; `.h`, `.cc`, `.cpp`, `.cxx`, `.hpp` and the other
   C++ extensions, in any case, with its C++ grammar, which reads a C header with fewer errors than
   C's own) and named in the form scip-clang 0.4.3 writes, in the package `.` of the manager `.`: a
@@ -525,6 +541,12 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   function, braced namespaces and functions between HTML — to its README's tables, worked out by
   hand, its naming, hashing and surface rules, `if`s nested past the deepest block, and seeded
   random sources and respacings as Go's are;
+  `tests/proto.rs` holds the `tests/fixtures/protoshapes/` schemas — nested messages and enums, a
+  service with a streaming RPC and options, a proto2 schema with no package, a `group` and
+  `extend`s, all compiled by `protoc` — and `tests/graphql.rs` the `tests/fixtures/graphqlshapes/`
+  schema, its extensions and a client's operations, each to its README's tables, worked out by
+  hand, with their hashing and surface rules, declarations the grammar wraps in an error, and
+  seeded random sources and respacings as Go's are;
   `tests/cpp.rs` holds the `tests/fixtures/cppshapes/` repository — a C
   file and header, a C++ header and source: definitions in and outside their classes, overloads,
   a template and its specialization, an anonymous namespace and `static` functions, a `typedef`'d
@@ -1087,11 +1109,13 @@ Every file that can carry a comment starts with the SPDX header, followed by a b
 ```
 
 - Rust (`.rs`): `//` comments, before any `//!` doc comment or `#![…]` attribute.
-- TypeScript, JavaScript, Go, Java, Kotlin, Swift, Objective-C, C, C++ and C# (`.ts`, `.tsx`,
-  `.mts`, `.cts`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.go`, `.java`, `.kt`, `.swift`, `.m`, `.c`, `.h`, `.cc`, `.cpp`, `.hpp`, `.cs`) and a
+- TypeScript, JavaScript, Go, Java, Kotlin, Swift, Objective-C, Protobuf, C, C++ and C# (`.ts`,
+  `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.go`, `.java`, `.kt`, `.swift`, `.m`,
+  `.proto`, `.c`, `.h`, `.cc`, `.cpp`, `.hpp`, `.cs`) and a
   `go.mod`:
   the same two lines with `//`.
-- TOML, YAML, Python, `.gitignore`, `.gitattributes`: the same two lines with `#`.
+- TOML, YAML, Python, GraphQL (`.graphql`, `.gql`), `.gitignore`, `.gitattributes`: the same two
+  lines with `#`.
 - Lua (`.lua`): the same two lines with `--`.
 - Shell scripts (`.sh`): the same two lines with `#`, directly under the `#!` line.
 - PHP (`.php`): the same two lines with `//`, directly under the `<?php` line, since PHP prints
@@ -1157,7 +1181,9 @@ Where tests live:
   duplicates, deep nesting and many extensions of long dotted names, and in Objective-C many
   implementations, methods and protocols, a class of many methods, deep nesting and comments piled
   above one method, and in PHP many namespaces, types and functions, a class of many members and
-  one function guarded many times, and comments, HTML and blocks nested deep, and in
+  one function guarded many times, and comments, HTML and blocks nested deep, in Protobuf many
+  messages, services and RPCs, and comments, duplicates and messages nested deep, in GraphQL many
+  definitions of every kind, and a type of many fields, comments and duplicates, and in
   C and C++ many classes, methods, overloads and definitions outside their classes, many C
   functions and comments above one, and `#ifdef`s and namespaces nested deep, and in C# many
   types, members and overloads, a class of many overloads and comments above one member, and

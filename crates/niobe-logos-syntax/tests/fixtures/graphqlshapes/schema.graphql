@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) Viacheslav Shynkarenko
+
+schema {
+  query: Query
+  mutation: Mutation
+}
+
+# The entry points.
+type Query {
+  "One shape, by its id."
+  shape(id: ID!): Shape
+  shapes(first: Int = 10, after: String): [Shape!]!
+}
+
+type Mutation {
+  # Saves a shape.
+  saveShape(input: ShapeInput!): Shape
+}
+
+"""
+Anything with an area.
+"""
+interface Node {
+  id: ID!
+}
+
+type Shape implements Node @key(fields: "id") {
+  id: ID!
+  area(unit: Unit = CM): Float
+  kind: Kind
+}
+
+enum Unit {
+  CM
+  MM
+}
+
+union Kind = Square | Circle
+
+input ShapeInput {
+  name: String!
+  side: Float
+}
+
+scalar Date
+
+directive @key(fields: String!) on OBJECT
+
+type Square { side: Float }
+type Circle { radius: Float }

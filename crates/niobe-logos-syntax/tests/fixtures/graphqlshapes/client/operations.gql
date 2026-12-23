@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) Viacheslav Shynkarenko
+
+query GetShape($id: ID!) {
+  shape(id: $id) {
+    ...ShapeFields
+  }
+}
+
+fragment ShapeFields on Shape {
+  id
+  area
+}

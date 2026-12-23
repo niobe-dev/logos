@@ -1,0 +1,22 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) Viacheslav Shynkarenko
+
+syntax = "proto3";
+
+package acme.common;
+
+option go_package = "example.com/acme/common";
+
+enum Unit {
+  UNIT_UNSPECIFIED = 0;
+  CM = 1;
+}
+
+message Measure {
+  message Range {
+    double low = 1;
+    double high = 2;
+  }
+  Range range = 1;
+  Unit unit = 2;
+}

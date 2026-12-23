@@ -61,8 +61,6 @@ const KINDS: &[(&str, &[&str])] = &[
     ("CSS", &["css"]),
     ("Sass", &["scss", "sass"]),
     ("Less", &["less"]),
-    ("Protobuf", &["proto"]),
-    ("GraphQL", &["graphql", "gql"]),
     ("Thrift", &["thrift"]),
     ("SQL", &["sql"]),
     ("Prisma", &["prisma"]),

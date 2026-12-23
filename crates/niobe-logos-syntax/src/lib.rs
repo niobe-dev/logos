@@ -11,7 +11,8 @@
 //! TypeScript ([`TypeScript`]), JavaScript ([`JavaScript`]), the scripts of
 //! Vue, Svelte and Astro components, Go ([`Go`]), Java ([`Java`]), Kotlin
 //! ([`Kotlin`]), Swift ([`Swift`]), Objective-C ([`ObjectiveC`]), C and C++
-//! ([`Cpp`]), C# ([`CSharp`]) and PHP ([`Php`]), and each language a
+//! ([`Cpp`]), C# ([`CSharp`]) and PHP ([`Php`]), the schemas of Protocol
+//! Buffers ([`Protobuf`]) and GraphQL ([`GraphQl`]), and each language a
 //! description adds. A part is named as
 //! its language's compiler-grade indexer names it, so that the compiler
 //! tier's answer joins it by name, and is found again by its hashes where
@@ -29,12 +30,14 @@ mod csharp;
 mod described;
 mod go;
 mod grammar;
+mod graphql;
 mod java;
 mod kotlin;
 mod language;
 mod layout;
 mod objc;
 mod php;
+mod proto;
 mod python;
 mod reference;
 mod resolve;
@@ -57,6 +60,7 @@ pub use cpp::{CPP_PARSER, Cpp};
 pub use csharp::{CSHARP_PARSER, CSharp};
 pub use described::{Described, Description, DescriptionError, Module};
 pub use go::{GO_PARSER, Go};
+pub use graphql::{GRAPHQL_PARSER, GraphQl};
 pub use java::{JAVA_PARSER, Java};
 pub use kotlin::{KOTLIN_PARSER, Kotlin};
 pub use language::{
@@ -66,6 +70,7 @@ pub use language::{
 pub use layout::{Place, place};
 pub use objc::{MATLAB, OBJC_PARSER, ObjectiveC, objective_c};
 pub use php::{PHP_PARSER, Php};
+pub use proto::{PROTO_PARSER, Protobuf};
 pub use python::{PYTHON_PARSER, Python, module_name};
 pub use reference::{Candidate, Path, Reference, Root, Rule};
 pub use resolve::{ReadFile, Resolution, Resolved, resolve};

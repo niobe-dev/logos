@@ -425,3 +425,44 @@ pub(crate) const PHP: Grammar<'static> = Grammar {
     dropped_kept_in: &[],
     spaced: &[],
 };
+
+/// tree-sitter-proto's kinds. The reader names the parts itself, so no node
+/// is an item here.
+pub(crate) const PROTO: Grammar<'static> = Grammar {
+    items: &[],
+    comments: &["comment"],
+    attribute: "",
+    visibility: "",
+    separator: b",",
+    // A trailing comma means nothing before the `}` or `]` that closes an
+    // option's message or list value.
+    quiet_before: &[b"}", b"]"],
+    // A schema ends every statement with a token and opens every block
+    // with one.
+    marked: &[],
+    marked_within: &[],
+    dropped: b"",
+    dropped_kept_in: &[],
+    spaced: &[],
+};
+
+/// tree-sitter-graphql's kinds. The reader names the parts itself, so no
+/// node is an item here.
+pub(crate) const GRAPHQL: Grammar<'static> = Grammar {
+    items: &[],
+    // A description is documentation, written as a string before what it
+    // describes, and hashed no more than a comment is.
+    comments: &["comment", "description"],
+    attribute: "",
+    visibility: "",
+    separator: b",",
+    quiet_before: &[],
+    // Every definition and field opens with a token of its own and every
+    // block is braced, so no bound needs hashing.
+    marked: &[],
+    marked_within: &[],
+    // GraphQL reads a comma as spacing, wherever it is written.
+    dropped: b",",
+    dropped_kept_in: &[],
+    spaced: &[],
+};

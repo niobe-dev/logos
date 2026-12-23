@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) Viacheslav Shynkarenko
+
+syntax = "proto3";
+
+package acme.shapes.v1;
+
+import "acme/common/units.proto";
+
+// A shape and where it stands.
+message Shape {
+  string name = 1;
+  oneof kind {
+    Square square = 2;
+    Circle circle = 3;
+  }
+
+  // A corner, counted from the top left.
+  message Corner {
+    int32 x = 1;
+    int32 y = 2;
+  }
+
+  enum Fill {
+    FILL_UNSPECIFIED = 0;
+    SOLID = 1;
+  }
+
+  repeated Corner corners = 4;
+  map<string, string> tags = 5;
+}
+
+message Square { double side = 1; }
+
+message Circle { double radius = 1; }
+
+message AreaReply {
+  double area = 1;
+  acme.common.Unit unit = 2;
+}
+
+// Measures shapes.
+service Shapes {
+  // The area of one shape.
+  rpc Area(Shape) returns (AreaReply);
+
+  rpc Watch(stream Shape) returns (stream AreaReply) {
+    option deprecated = true;
+  }
+}

@@ -84,9 +84,9 @@ pub fn rule_for(path: &str) -> Option<Rule> {
     match Path::new(name).extension().and_then(|e| e.to_str()) {
         Some(
             "rs" | "ts" | "tsx" | "mts" | "cts" | "js" | "jsx" | "mjs" | "cjs" | "go" | "java"
-            | "kt" | "swift" | "m" | "c" | "h" | "cc" | "cpp" | "hpp" | "cs",
+            | "kt" | "swift" | "m" | "proto" | "c" | "h" | "cc" | "cpp" | "hpp" | "cs",
         ) => Some(Rule::LineComment("// ")),
-        Some("toml" | "yml" | "yaml" | "py") => Some(Rule::LineComment("# ")),
+        Some("toml" | "yml" | "yaml" | "py" | "graphql" | "gql") => Some(Rule::LineComment("# ")),
         Some("lua") => Some(Rule::LineComment("-- ")),
         Some("md") if is_agent_definition => Some(Rule::Frontmatter),
         Some("md") => Some(Rule::HtmlComment),
@@ -209,6 +209,19 @@ mod tests {
             rule_for("bench/01-last-n/files/items.py"),
             Some(Rule::LineComment("# "))
         );
+        assert_eq!(
+            rule_for("crates/niobe-logos-syntax/tests/fixtures/protoshapes/shapes.proto"),
+            Some(Rule::LineComment("// "))
+        );
+        for file in ["schema.graphql", "query.gql"] {
+            assert_eq!(
+                rule_for(&format!(
+                    "crates/niobe-logos-syntax/tests/fixtures/graphqlshapes/{file}"
+                )),
+                Some(Rule::LineComment("# ")),
+                "{file}"
+            );
+        }
         assert_eq!(rule_for("AGENTS.md"), Some(Rule::HtmlComment));
     }
 

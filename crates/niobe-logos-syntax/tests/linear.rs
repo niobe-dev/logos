@@ -3,7 +3,7 @@
 
 //! Reading a file four times as long, and resolving its uses, takes about
 //! four times as long, in Rust, Python, TypeScript, JavaScript, Go, Java,
-//! Kotlin, Swift, Objective-C, C, C++, C# and PHP, for
+//! Kotlin, Swift, Objective-C, C, C++, C#, PHP, Protobuf and GraphQL, for
 //! each shape of file that a reader going back over what it read would
 //! take sixteen times as long on.
 //!
@@ -21,8 +21,8 @@ use std::time::{Duration, Instant};
 
 use niobe_logos_core::RepoPath;
 use niobe_logos_syntax::{
-    CSharp, Cpp, Go, Java, JavaScript, Kotlin, Language, ObjectiveC, Php, Python, ReadFile,
-    Reading, Surroundings, Swift, TypeScript, read_rust, resolve,
+    CSharp, Cpp, Go, GraphQl, Java, JavaScript, Kotlin, Language, ObjectiveC, Php, Protobuf,
+    Python, ReadFile, Reading, Surroundings, Swift, TypeScript, read_rust, resolve,
 };
 
 /// How many items the shorter file of each pair holds.
@@ -1046,6 +1046,91 @@ fn many_php_comments_html_and_deep_blocks_read_in_linear_time() {
             "?>\n<p><?= $x ?></p>\n<?php function t() {} ?>\n<?php\n".repeat(count)
         )
     });
+}
+
+fn read_proto_file(source: &str) {
+    read_script_file(&Protobuf, "m.proto", source);
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn many_proto_messages_services_and_rpcs_read_in_linear_time() {
+    assert_linear_in("proto declarations", read_proto_file, |count| {
+        let declarations: String = (0..count)
+            .map(|at| {
+                format!(
+                    "// Doc {at}.\nmessage M{at} {{\n  string a = 1;\n  oneof k {{ int32 b = 2; }}\n\
+                     message N {{ int32 c = 1; }}\n  enum E {{ E0 = 0; }}\n  map<string, int32> m = 3;\n}}\n\
+                     service S{at} {{\n  rpc R(M{at}) returns (M{at});\n\
+                     rpc W(stream M{at}) returns (stream M{at}) {{ option deprecated = true; }}\n}}\n"
+                )
+            })
+            .collect();
+        format!("syntax = \"proto3\";\npackage a.b.c;\n{declarations}")
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn many_proto_comments_one_name_written_many_times_and_deep_nesting_read_in_linear_time() {
+    assert_linear_in(
+        "proto comments, duplicates and deep nesting",
+        read_proto_file,
+        |count| {
+            format!(
+                "syntax = \"proto3\";\n{}message A {{}}\n{}{}{}\n",
+                "// Said.\n".repeat(count),
+                "message A { int32 x = 1; }\n".repeat(count),
+                (0..count / 10)
+                    .map(|at| format!("message M{at} {{ "))
+                    .collect::<String>(),
+                " }".repeat(count / 10)
+            )
+        },
+    );
+}
+
+fn read_graphql_file(source: &str) {
+    read_script_file(&GraphQl, "m.graphql", source);
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn many_graphql_types_fields_and_extensions_read_in_linear_time() {
+    assert_linear_in("graphql definitions", read_graphql_file, |count| {
+        (0..count)
+            .map(|at| {
+                format!(
+                    "# Doc {at}.\n\"\"\"Type {at}.\"\"\"\ntype T{at} implements N @k(f: \"x\") {{\n\
+                     a(x: Int = 1, y: [ID!]!): T{at}\n  \"Doc.\" b: String,\n}}\n\
+                     interface N{at} {{ n: ID! }}\nenum E{at} {{ X Y }}\ninput I{at} {{ i: Int }}\n\
+                     union U{at} = T{at} | N{at}\nscalar S{at}\nextend type T{at} {{ e: Int }}\n\
+                     query Q{at}($v: ID!) {{ a(x: $v) {{ ...F }} }}\n"
+                )
+            })
+            .collect()
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn a_graphql_type_of_many_fields_comments_and_duplicates_reads_in_linear_time() {
+    assert_linear_in(
+        "graphql fields and duplicates",
+        read_graphql_file,
+        |count| {
+            let fields: String = (0..count)
+                .map(|at| format!("  # Said.\n  f{at}(a: Int): Int\n  g: Int\n"))
+                .collect();
+            format!(
+                "{}type A {{\n{fields}}}\n{}{{ {}a{} }}\n",
+                "# Said.\n".repeat(count),
+                "type A { a: Int }\n".repeat(count),
+                "b { ".repeat(count / 10),
+                " }".repeat(count / 10)
+            )
+        },
+    );
 }
 
 fn read_c_file(source: &str) {

@@ -63,6 +63,8 @@ pub(crate) const ALLOWED_CRATES: &[&str] = &[
     "tree-sitter-kotlin-sg",
     "tree-sitter-objc",
     "tree-sitter-php",
+    "tree-sitter-proto",
+    "tree-sitter-graphql",
     "tree-sitter-javascript",
     "tree-sitter-python",
     "tree-sitter-rust",
