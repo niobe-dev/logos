@@ -22,8 +22,8 @@ use std::path::Path;
 use niobe_logos_core::RepoPath;
 use niobe_logos_core::sha256::Hasher;
 use niobe_logos_syntax::{
-    FileItems, JAVASCRIPT_PARSER, Languages, PYTHON_PARSER, Reading, Role, Surroundings,
-    TYPESCRIPT_PARSER, VUE_PARSER,
+    FileItems, GO_PARSER, JAVASCRIPT_PARSER, Languages, PARSER, PYTHON_PARSER, Reading, Role,
+    Surroundings, TYPESCRIPT_PARSER, VUE_PARSER,
 };
 
 const FIXTURE: &str = "tests/fixtures/routes";
@@ -233,6 +233,158 @@ def latest():
 }
 
 #[test]
+fn a_go_get_on_a_client_requests_and_a_route_s_prefix_is_every_route_around_it() {
+    let source = "\
+package shapes
+
+func wire(r chi.Router, client *http.Client, api *resty.Client) {
+	http.Get(\"/api/shapes\")
+	client.Get(\"/api/shapes\")
+	api.R().Get(\"/api/shapes\")
+	r.Route(\"/api\", func(r chi.Router) {
+		r.Route(\"/v1\", func(r chi.Router) {
+			r.Delete(`/shapes/{id}`, drop)
+		})
+	})
+	r.Post(\"/api/sha\\x70es\", drop)
+}
+
+func drop() {}
+";
+    assert_eq!(
+        routes(&read(source, "shapes/wire.go", Reading::Whole)),
+        [["9", "serves", "DELETE", "/api/v1/shapes/*", "drop"]],
+        "`http.Get` and each client's `Get` request rather than serve, and a path holding an \
+         escape is not read as written"
+    );
+}
+
+#[test]
+fn a_go_group_s_prefix_is_read_however_it_is_written_and_only_from_a_group() {
+    let source = "\
+package shapes
+
+func wire(r *gin.Engine, m *mux.Router, app *fiber.App) {
+	v1 := r.Group(\"v1\")
+	v1.GET(\"/shapes\", list)
+	static := r.Static(\"/assets\", \"./public\")
+	static.GET(\"/logo\", logo)
+	api := m.PathPrefix(\"/api\").Subrouter()
+	api.HandleFunc(`/files/{name:[a-z\\.]+}`, file)
+	app.All(\"/api/any\", list)
+	app.Route(\"/admin\", logged(app.Get(\"/health\", logo)))
+	m.Handle(\"POST /api/shapes\", protect(http.MethodPost, limit(http.HandlerFunc(h.add))))
+}
+
+func (h *Shapes) add() {}
+func list() {}
+func logo() {}
+func file() {}
+";
+    assert_eq!(
+        routes(&read(source, "shapes/groups.go", Reading::Whole)),
+        [
+            ["5", "serves", "GET", "/v1/shapes", "list"],
+            ["7", "serves", "GET", "/logo", "logo"],
+            ["9", "serves", "any", "/api/files/*", "file"],
+            ["10", "serves", "any", "/api/any", "list"],
+            ["11", "serves", "GET", "/health", "logo"],
+            ["12", "serves", "POST", "/api/shapes", "add"],
+        ],
+        "a group's prefix needs no leading `/`, `Static` makes no group, a raw string's \
+         backslash is read as written, a `Route`'s prefix is only its function's, and a handler \
+         is found inside the middleware wrapping it"
+    );
+}
+
+#[test]
+fn a_rust_route_is_after_every_scope_around_it_and_no_route_before_it() {
+    let source = r#"
+#[serde(rename = "/api/shapes")]
+struct Shape {}
+
+pub fn router() -> Router {
+    Router::new()
+        .route("/api/a", get(list))
+        .route("/api/b", /* the list */ get(list))
+}
+
+pub fn config(cfg: &mut web::ServiceConfig) {
+    cfg.service(
+        web::scope("/api").service(
+            web::scope("/v2")
+                .wrap(Logger::default())
+                .route("/shapes", web::get().to(list)),
+        ),
+    );
+}
+"#;
+    assert_eq!(
+        routes(&read(source, "rsvc/src/scopes.rs", Reading::Whole)),
+        [
+            ["8", "serves", "GET", "/api/b", "router"],
+            ["7", "serves", "GET", "/api/a", "router"],
+            ["16", "serves", "GET", "/api/v2/shapes", "config"],
+        ],
+        "an attribute that is no route's serves nothing, a route chained after another is not \
+         under its path, and a scope is a prefix wherever along a receiver it is"
+    );
+}
+
+#[test]
+fn an_actix_resource_serves_each_method_routed_on_it_and_any_it_hands_on_whole() {
+    let source = r#"
+pub fn config(cfg: &mut web::ServiceConfig) {
+    cfg.service(
+        web::resource("/api/inks")
+            .route(web::get().to(list))
+            .route(web::post().to(add)),
+    )
+    .service(web::resource("/api/live").to(live));
+    cfg.service(web::scope("/api/v3").service(web::resource("").route(web::delete().to(drop))));
+    cfg.service(web::resource(PATH).to(live));
+}
+
+fn list() {}
+fn add() {}
+fn live() {}
+fn drop() {}
+"#;
+    assert_eq!(
+        routes(&read(source, "rsvc/src/resources.rs", Reading::Whole)),
+        [
+            ["6", "serves", "POST", "/api/inks", "add"],
+            ["5", "serves", "GET", "/api/inks", "list"],
+            ["8", "serves", "any", "/api/live", "live"],
+            ["9", "serves", "DELETE", "/api/v3", "drop"],
+        ],
+        "a resource named by a constant is no route"
+    );
+}
+
+#[test]
+fn a_rust_route_is_read_from_a_raw_string_and_not_from_an_escaped_one_or_a_test() {
+    let source = r##"
+#[test]
+fn checks() {}
+
+#[post(r#"/api/shapes"#)]
+async fn add() {}
+
+#[get("/api/sha\x70es")]
+async fn escaped() {}
+
+pub fn router() -> Router {
+    Router::new().route(PATH, get(add))
+}
+"##;
+    assert_eq!(
+        routes(&read(source, "rsvc/src/raw.rs", Reading::Whole)),
+        [["5", "serves", "POST", "/api/shapes", "add"]]
+    );
+}
+
+#[test]
 fn each_file_of_the_fixture_reads_back_as_it_was_stored() {
     for row in readme::table(FIXTURE, "Files") {
         let items = read_fixture(&row[0]);
@@ -268,8 +420,8 @@ fn a_store_cut_inside_its_routes_is_refused() {
 /// The SHA-256 of the fixture's files stored one after another, in the
 /// order the README lists them, under the parser versions that store them so.
 const STORED: (&str, &str) = (
-    "python/4 javascript/4 typescript/4 vue/2",
-    "sha256:4f7672bf00855733002c4d3576681f5d5a1becc0257773fd830d7692a6053f41",
+    "python/4 javascript/4 typescript/4 vue/2 go/2 rust/3",
+    "sha256:4c1adb672e957af984fb57703693cfbbae9d9f54afe551b9327f616651248314",
 );
 
 #[test]
@@ -284,6 +436,8 @@ fn the_fixture_is_stored_as_the_parser_versions_say() {
         JAVASCRIPT_PARSER,
         TYPESCRIPT_PARSER,
         VUE_PARSER,
+        GO_PARSER,
+        PARSER,
     ]
     .join(" ");
 

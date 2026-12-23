@@ -174,7 +174,7 @@ fn read(
         ..
     } = reader;
     items.sort_by_key(|item| item.span.bytes.start);
-    Ok(FileItems {
+    let mut file = FileItems {
         package: package.to_owned(),
         module: module.iter().map(|part| (*part).to_owned()).collect(),
         items,
@@ -183,7 +183,11 @@ fn read(
         duplicates,
         unnamed,
         endpoints: Vec::new(),
-    })
+    };
+    if reading == Reading::Whole {
+        file.endpoints = crate::routes::rust(root, source.as_bytes(), &file);
+    }
+    Ok(file)
 }
 
 /// Where the items of one container are named, and what holds them.

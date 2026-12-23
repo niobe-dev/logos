@@ -2,8 +2,9 @@
 // Copyright (c) Viacheslav Shynkarenko
 
 //! HTTP routes joined across languages: a request a TypeScript client or a
-//! Vue component writes, joined best effort to the Python or JavaScript
-//! handler that serves its path, with no compiler's answer to replace it.
+//! Vue component writes, joined best effort to the Python, JavaScript, Go
+//! or Rust handler that serves its path, with no compiler's answer to
+//! replace it.
 
 #![allow(
     clippy::expect_used,
@@ -18,15 +19,17 @@ use niobe_logos_cli::graph::{self, File, Graph};
 use niobe_logos_core::{Known, Label, LinkKind, RepoPath, Sha256};
 use niobe_logos_syntax::{FileItems, Languages, Reading, Surroundings};
 
-/// The syntax crate's fixture of a Python service, an Express server and
-/// the web client calling them.
+/// The syntax crate's fixture of a Python, a Go and a Rust service, an
+/// Express server and the web client calling them.
 const FIXTURE: &str = "../niobe-logos-syntax/tests/fixtures/routes";
 
-const FILES: [&str; 4] = [
+const FILES: [&str; 6] = [
     "api/server.py",
     "server/app.js",
     "web/src/client.ts",
     "web/src/Gallery.vue",
+    "gosvc/routes.go",
+    "rsvc/src/routes.rs",
 ];
 
 struct Read {
@@ -116,6 +119,14 @@ fn each_request_is_joined_to_every_handler_serving_its_path_in_either_language()
             "npm . . web/src/`client.ts`/loadPalette().",
             "python routes . `api.server`/get_palette().",
         ),
+        (
+            "npm . . web/src/`client.ts`/loadLayer.",
+            "gomod routes . gosvc/handlers#layer().",
+        ),
+        (
+            "npm . . web/src/`client.ts`/loadInk.",
+            "cargo rsvc . routes/list_canvases().",
+        ),
     ]
     .into_iter()
     .map(|(from, to)| (from.to_owned(), to.to_owned()))
@@ -124,7 +135,8 @@ fn each_request_is_joined_to_every_handler_serving_its_path_in_either_language()
         routed(&graph),
         expected,
         "`loadShape` GETs `/api/shapes/*`, which `remove` DELETEs and `app.js` PUTs; \
-         `drawing` serves any method; `/api/drawings` and `/api/drawings/*` are two routes"
+         `drawing` serves any method; `/api/drawings` and `/api/drawings/*` are two routes; \
+         gin's `GET` and `Any` on one path are both `layer`'s"
     );
 }
 
@@ -247,5 +259,33 @@ fn a_request_too_vague_to_name_a_handler_or_crossing_one_is_joined_to_none() {
         BTreeSet::new(),
         "`toggle` meets four handlers by its parameter alone, and `halt` meets `halted` only \
          with a parameter on each side at two places"
+    );
+}
+
+#[test]
+fn a_route_a_go_test_file_serves_is_joined_to_no_request() {
+    let written = [
+        (
+            "web/client.ts",
+            "export const shapes = () => fetch('/api/shapes');\n".to_owned(),
+        ),
+        (
+            "gosvc/serve.go",
+            "package gosvc\n\nfunc wire(mux *http.ServeMux) {\n\tmux.HandleFunc(\"GET /api/shapes\", list)\n}\n\nfunc list() {}\n"
+                .to_owned(),
+        ),
+        (
+            "gosvc/serve_test.go",
+            "package gosvc\n\nfunc stub(mux *http.ServeMux) {\n\tmux.HandleFunc(\"GET /api/shapes\", fake)\n}\n\nfunc fake() {}\n"
+                .to_owned(),
+        ),
+    ];
+    assert_eq!(
+        routed(&graph_of(&read(&written))),
+        BTreeSet::from([(
+            "npm . . web/`client.ts`/shapes.".to_owned(),
+            "gomod routes . gosvc/list().".to_owned(),
+        )]),
+        "the test file's `fake` stands in for `list` and serves nothing the client requests"
     );
 }

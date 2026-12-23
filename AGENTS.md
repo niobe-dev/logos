@@ -416,10 +416,11 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   and no component. Hashes take each word, a heading among them as its level and its name; a
   heading's signature is its level, its body the words under it, and the surface every word.
   `routes.rs` is the HTTP routes a Python, TypeScript or JavaScript file serves and requests,
-  read from its syntax tree when the file is read whole and stored with its parts as an
+  and a Go or Rust file serves, each language's in a module of its own under `routes/`, read
+  from its syntax tree when the file is read whole and stored with its parts as an
   `Endpoint` each — whether it serves or requests, its method where the code states one as a
-  literal, and its path, each parameter (`{id}`, `<int:id>`, `:id`, `[id]`, `${id}`) one `*`
-  segment. A Python decorator `@x.get("/…")`, `post`, `put`, `patch`, `delete`, `head`,
+  literal, and its path, each parameter (`{id}`, `<int:id>`, `:id`, `[id]`, `${id}`, `*rest`)
+  one `*` segment and `{$}` none. A Python decorator `@x.get("/…")`, `post`, `put`, `patch`, `delete`, `head`,
   `options`, `route`, `api_route` or `websocket` serves its path from the function it decorates,
   after the prefix the module's top gives the router it is called on (`APIRouter(prefix=…)`,
   `Blueprint(…, url_prefix=…)`), a `route`'s method the one its `methods` names; a script call
@@ -430,9 +431,23 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   ending in `api`, `http`, `client`, `axios`, `instance` or `fetcher`), request theirs — `fetch`'s
   method its `method` option, `GET` with none — after a URL's host, or a leading `${NAME}` that a
   string constant at the script's top holds, put in its place, or that is otherwise taken for a
-  host. Only a path written as a literal from `/` is read; a prefix given in another file, a path
-  built by `+` and a framework's routes by folder are not. The parts are placed in one pass over
-  the file's parts (`FileItems::narrowest_each`).
+  host. In Go, `HandleFunc` and `Handle` serve their pattern, its method read off its front
+  (`"GET /shapes/{id}"`), gin's and echo's `GET`, …, chi's and fiber's `Get`, … on an object that
+  is no client (not `http`, a call's result or a name ending in `client`), and `Any` and `All`,
+  each after the prefix of the group it is called on — `api := r.Group("/api")` or gorilla's
+  `r.PathPrefix("/api").Subrouter()`, its leading `/` written or not, after its own group's — and
+  of each `Route` whose function holds it; its handler is the last argument's name, or the one an
+  `http.HandlerFunc` converts among the middleware calls wrapping it. In Rust, an attribute
+  `#[get("/…")]`, `post`, …, `any` or `route` serves the function under it, and a `route` call
+  one route for each method its handler argument calls (axum's `get(list).post(add)`, actix's
+  `web::get().to(list)`), under the path written before it or the `web::resource("/…")` it is
+  called on, as a `to` called on a resource serves any method, each after the prefix of every
+  `nest` whose router argument holds it and every `scope` it or a router holding it is built
+  from. Only a path written as a literal from `/` is read; a prefix given in another file or
+  another function, a path built by `+` and a framework's routes by folder are not. Each reader
+  looks at most `ABOVE` ancestors and receivers up from a call, and the walk hands each the
+  ancestors it carries, since a tree-sitter node finds its parent by walking down from the root.
+  The parts are placed in one pass over the file's parts (`FileItems::narrowest_each`).
   `cpp.rs` is `Cpp`, C and C++ read as one
   language (`.c` with tree-sitter's C grammar; `.h`, `.cc`, `.cpp`, `.cxx`, `.hpp` and the other
   C++ extensions, in any case, with its C++ grammar, which reads a C header with fewer errors than
@@ -629,9 +644,10 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   heading — to its README's tables of parts and uses, worked out by hand, with its heading, naming,
   import, component and hashing rules on small pages, and seeded random pages and respacings;
   `tests/routes.rs` holds the `tests/fixtures/routes/` service — a Python module of FastAPI and
-  Flask decorators and a router made with a prefix, an Express server, and a TypeScript client and
-  a Vue component calling them — to its README's tables of routes, worked out by hand, with its
-  method, base, placement and storage rules on small sources;
+  Flask decorators and a router made with a prefix, an Express server, a Go service on the
+  standard library, gin and chi, a Rust service on actix and axum, and a TypeScript client and a
+  Vue component calling them — to its README's tables of routes, worked out by hand, with its
+  method, base, placement, group, scope, resource and storage rules on small sources;
   `tests/cpp.rs` holds the `tests/fixtures/cppshapes/` repository — a C
   file and header, a C++ header and source: definitions in and outside their classes, overloads,
   a template and its specialization, an anonymous namespace and `static` functions, a `typedef`'d
@@ -872,7 +888,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   written in: to those whose parameters line up with its own most closely, a handler written for
   the segment it writes before one with a parameter there, and to none more than one place apart,
   nor to any where it meets more than three by a parameter of its own alone (`VAGUE`), a path
-  built from a choice the code makes naming none of them,
+  built from a choice the code makes naming none of them, nor to a route a Go test file
+  (`_test.go`) serves, which stands in for the handler under test,
   a call where it reaches a function named as written and nothing writes the way, a `const`
   holding an arrow function among them; a name written once is one use, however many
   declarations the compiler names there — the first of them that adds to none
@@ -1039,9 +1056,10 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   section that writes a component joined to the component, and for the `tsmerge` fixture, one use for each
   name written, of the declaration that is not an addition, to that README.
   `tests/routes_graph.rs` builds the graph for the syntax crate's `routes` fixture and holds each
-  request joined across Python, JavaScript, TypeScript and Vue to the handler serving its method
-  and path, with a request made twice, a part serving what it requests, handlers whose parameters
-  line up and requests too vague or crossing to name one, on small sources.
+  request joined across Python, JavaScript, TypeScript, Vue, Go and Rust to the handler serving
+  its method and path, with a request made twice, a part serving what it requests, handlers whose
+  parameters line up, requests too vague or crossing to name one and a Go test file's stand-in,
+  on small sources.
   `tests/language.rs` hands the indexer a toy language beside Rust, read through the `Language`
   interface alone — claimed, parsed, in the tree, decided on and read through its history — and
   indexes a Python file with the built-in set, its parts in the tree, each language handed the
@@ -1290,7 +1308,8 @@ Where tests live:
   delimiters and duplicates, in Prisma many models, views, types and enums, and comments, open
   brackets and strings and duplicates, in MDX many sections, exports and components, and backticks,
   an open fence and one heading written many times, in Python and TypeScript many routes served
-  and requested, and in
+  and requested, in Go many routes in groups and routes nested deep, in Rust many routes chained,
+  nested, attributed and on resources, and in
   C and C++ many classes, methods, overloads and definitions outside their classes, many C
   functions and comments above one, and `#ifdef`s and namespaces nested deep, and in C# many
   types, members and overloads, a class of many overloads and comments above one member, and

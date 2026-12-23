@@ -1295,6 +1295,57 @@ fn many_script_routes_served_and_requested_read_in_linear_time() {
     });
 }
 
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn many_go_routes_in_groups_and_routes_nested_deep_read_in_linear_time() {
+    assert_linear_go("go routes", |count| {
+        let flat: String = (0..count)
+            .map(|at| {
+                format!(
+                    "\tg{at} := api.Group(\"/g{at}\")\n\tg{at}.GET(\"/:id\", h.show{at})\n\
+                     \tmux.HandleFunc(\"POST /api/s{at}/{{id}}\", save{at})\n"
+                )
+            })
+            .collect();
+        let open =
+            "\tr.Route(\"/n\", func(r chi.Router) {\n\t\tr.Get(\"/x\", show)\n".repeat(count);
+        let close = "\t})\n".repeat(count);
+        format!("package m\n\nfunc wire() {{\n{flat}{open}{close}}}\n")
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn many_rust_routes_chained_nested_attributed_and_on_resources_read_in_linear_time() {
+    assert_linear("rust routes", |count| {
+        let attributed: String = (0..count)
+            .map(|at| format!("#[get(\"/api/a{at}/{{id}}\")]\nasync fn a{at}() {{}}\n"))
+            .collect();
+        let chained: String = (0..count)
+            .map(|at| format!("\n        .route(\"/r{at}\", get(a{at}).post(a{at}))"))
+            .collect();
+        let nested = format!(
+            "{}Router::new().route(\"/x\", get(a0)){}",
+            "Router::new().nest(\"/n\", ".repeat(count),
+            ")".repeat(count)
+        );
+        let resource: String = (0..count)
+            .map(|at| format!("\n        .route(web::get().to(a{at}))"))
+            .collect();
+        let scoped = format!(
+            "{}web::resource(\"/x\").to(a0){}",
+            "web::scope(\"/s\").service(".repeat(count),
+            ")".repeat(count)
+        );
+        format!(
+            "{attributed}\npub fn chained() -> Router {{\n    web::scope(\"/api\"){chained}\n}}\n\
+             pub fn nested() -> Router {{\n    {nested}\n}}\n\
+             pub fn resource(cfg: &mut web::ServiceConfig) {{\n    \
+             cfg.service(web::resource(\"/res\"){resource});\n    cfg.service({scoped});\n}}\n"
+        )
+    });
+}
+
 fn read_c_file(source: &str) {
     read_script_file(&Cpp, "m.c", source);
 }

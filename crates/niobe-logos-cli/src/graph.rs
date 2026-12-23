@@ -391,13 +391,14 @@ fn imported_paths(
 /// Each HTTP route a file requests, joined to the parts that serve a route
 /// it meets, by its method and path, best effort, whichever language each
 /// is written in: no compiler follows a request to its handler. A part that serves
-/// what it requests itself is not joined to itself.
+/// what it requests itself is not joined to itself, and a route a Go test
+/// file serves, a stand-in for the handler under test, serves no request.
 fn http_paths(files: &[File<'_>], parts: &Parts) -> Vec<Use> {
     let Some(label) = Rule::HttpPath.label() else {
         return Vec::new();
     };
     let mut served = Served::default();
-    for file in files {
+    for file in files.iter().filter(|file| !go_test(file.path)) {
         for endpoint in file.items.endpoints() {
             if endpoint.role() == niobe_logos_syntax::Role::Serves {
                 served.add(endpoint, endpoint_node(file, endpoint));
@@ -448,6 +449,11 @@ fn http_paths(files: &[File<'_>], parts: &Parts) -> Vec<Use> {
         }
     }
     joined
+}
+
+/// Whether a file is one Go builds only for its tests, by its name.
+fn go_test(path: &RepoPath) -> bool {
+    path.name().is_some_and(|name| name.ends_with("_test.go"))
 }
 
 /// The most handlers a request is joined to where it meets each only by a

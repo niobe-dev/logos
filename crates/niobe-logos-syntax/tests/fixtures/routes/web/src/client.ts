@@ -29,3 +29,7 @@ const PALETTES = "/api/palettes";
 export function loadPalette(id: string) {
   return fetch(`${PALETTES}/${id}`);
 }
+
+export const loadLayer = (id: string) => api.get(`/api/v1/layers/${id}`);
+
+export const loadInk = (id: string) => fetch(`/api/inks/${id}`);

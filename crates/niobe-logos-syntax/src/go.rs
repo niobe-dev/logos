@@ -55,7 +55,7 @@ use crate::{FileItems, Item, LARGEST, Manifest, Place, Span, Surroundings, Synta
 
 /// The version of what [`Go`] reads a file into: an index keys every Go
 /// store by it, so raising it has every Go file read again.
-pub const GO_PARSER: &str = "go/1";
+pub const GO_PARSER: &str = "go/2";
 
 /// The package manager a Go symbol names.
 const MANAGER: &str = "gomod";
@@ -115,8 +115,7 @@ impl Language for Go {
         place: &Place,
         reading: Reading,
     ) -> Result<FileItems, SyntaxError> {
-        let _ = reading;
-        read(source, place)
+        read(source, place, reading)
     }
 
     fn indexer(&self) -> Option<Indexer> {
@@ -182,7 +181,7 @@ fn scip_go_arguments(invocation: &Invocation<'_>) -> Vec<OsString> {
     ]
 }
 
-fn read(source: &str, place: &Place) -> Result<FileItems, SyntaxError> {
+fn read(source: &str, place: &Place, reading: Reading) -> Result<FileItems, SyntaxError> {
     if source.len() > LARGEST {
         return Err(SyntaxError::TooLarge);
     }
@@ -233,7 +232,7 @@ fn read(source: &str, place: &Place) -> Result<FileItems, SyntaxError> {
         ..
     } = reader;
     items.sort_by_key(|item| item.span.bytes.start);
-    Ok(FileItems {
+    let mut file = FileItems {
         package: place.package().to_owned(),
         module,
         items,
@@ -242,7 +241,11 @@ fn read(source: &str, place: &Place) -> Result<FileItems, SyntaxError> {
         duplicates,
         unnamed,
         endpoints: Vec::new(),
-    })
+    };
+    if reading == Reading::Whole {
+        file.endpoints = crate::routes::go(root, source.as_bytes(), &file);
+    }
+    Ok(file)
 }
 
 /// Whether the file is of an external test package: its `package` clause
