@@ -159,7 +159,7 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   (`file_named`) and which it names where they are declared as it names a use
   (`declared_outside_functions`), and resolves the uses of the files it read by its
   own rules (`Language::resolve`); `Languages` is the set a run reads in — Rust, Python,
-  TypeScript, JavaScript, Vue, Svelte, Astro, Go, Java, Kotlin, Swift, Objective-C, C and C++, and C# built in, no two naming one parser, a file read in the first that claims it, and its uses resolved by
+  TypeScript, JavaScript, Vue, Svelte, Astro, Go, Java, Kotlin, Swift, Objective-C, C and C++, C# and PHP built in, no two naming one parser, a file read in the first that claims it, and its uses resolved by
   that language alone (`Languages::resolve`), so no Rust rule joins a Python use — and nothing
   outside a language's own module names its extension, its reader or its indexer. A language
   the user adds joins the set after the built-in ones (`Languages::built_in_and`), refused
@@ -342,7 +342,20 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   (`cpp::function_name` finds it); properties, instance variables, C types and locals no parts.
   A type's body is its members, from the first to its `@end`. Its surface is each function that
   is not `static` and each interface, implementation and protocol, bodies left out. A header is
-  read by `cpp.rs`, which does not read an `@interface`; a `.mm` file by none. `cpp.rs` is `Cpp`, C and C++ read as one
+  read by `cpp.rs`, which does not read an `@interface`; a `.mm` file by none. `php.rs` is `Php`,
+  `.php` files but Blade templates (`.blade.php`, counted unread as `Blade`) read with the
+  `tree-sitter-php` grammar on the syntax tier alone, since `scip-php`
+  needs Composer's `vendor/` and loads the repository's classes through its autoloader, which
+  runs them; named as `scip-php` names them: the manager `composer`, the package the nearest
+  `composer.json`'s `name` (a manifest, as a `package.json` is), `.` where none names one, the
+  namespaces of the `namespace` statement before a declaration or the braced block around it;
+  classes, interfaces, traits and enums types, methods `Type#name().` and functions `name().`;
+  a declaration in an `if` at the top read as though at the top, up to 32 statements deep, an
+  `if` and its block being two, so nesting without end cannot use up the stack; one in a
+  function's body, a closure and an anonymous class no part; two of one name a duplicate;
+  properties, constants and cases no parts. Its surface is the namespaces and each type and
+  function with its members that are not `private`, bodies and property defaults left out. The
+  text around `?>` … `<?php` is the file's own and no declaration. `cpp.rs` is `Cpp`, C and C++ read as one
   language (`.c` with tree-sitter's C grammar; `.h`, `.cc`, `.cpp`, `.cxx`, `.hpp` and the other
   C++ extensions, in any case, with its C++ grammar, which reads a C header with fewer errors than
   C's own) and named in the form scip-clang 0.4.3 writes, in the package `.` of the manager `.`: a
@@ -507,6 +520,11 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   category, protocols with optional methods, C functions and a `static` one — to its README's
   tables, worked out by hand, MATLAB refused and Objective-C read by their text, selectors, its
   hashing and surface rules, and seeded random sources and respacings as Go's are;
+  `tests/php.rs` holds the `tests/fixtures/phpshapes/` repository — two `composer.json`s, an
+  interface, a trait, an enum, classes with promoted constructors and closures, a guarded
+  function, braced namespaces and functions between HTML — to its README's tables, worked out by
+  hand, its naming, hashing and surface rules, `if`s nested past the deepest block, and seeded
+  random sources and respacings as Go's are;
   `tests/cpp.rs` holds the `tests/fixtures/cppshapes/` repository — a C
   file and header, a C++ header and source: definitions in and outside their classes, overloads,
   a template and its specialization, an anonymous namespace and `static` functions, a `typedef`'d
@@ -1076,6 +1094,8 @@ Every file that can carry a comment starts with the SPDX header, followed by a b
 - TOML, YAML, Python, `.gitignore`, `.gitattributes`: the same two lines with `#`.
 - Lua (`.lua`): the same two lines with `--`.
 - Shell scripts (`.sh`): the same two lines with `#`, directly under the `#!` line.
+- PHP (`.php`): the same two lines with `//`, directly under the `<?php` line, since PHP prints
+  whatever comes before it as the page's text.
 - Markdown: the two lines inside a leading `<!-- … -->` block.
 - A skill or agent definition under `.claude/` (`*.md`): the same block directly under the YAML
   frontmatter, with a blank line between, because the tool that reads the definition takes the
@@ -1136,7 +1156,8 @@ Where tests live:
   declarations, a class of many overloads, properties and cases, locals, comments and
   duplicates, deep nesting and many extensions of long dotted names, and in Objective-C many
   implementations, methods and protocols, a class of many methods, deep nesting and comments piled
-  above one method, and in
+  above one method, and in PHP many namespaces, types and functions, a class of many members and
+  one function guarded many times, and comments, HTML and blocks nested deep, and in
   C and C++ many classes, methods, overloads and definitions outside their classes, many C
   functions and comments above one, and `#ifdef`s and namespaces nested deep, and in C# many
   types, members and overloads, a class of many overloads and comments above one member, and

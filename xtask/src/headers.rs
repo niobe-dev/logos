@@ -35,6 +35,9 @@ pub enum Rule {
     /// The two lines behind `# `, under the `#!` line, which the kernel only
     /// honours as the very first line of the file.
     Script,
+    /// The two lines behind `// `, under the `<?php` line, since PHP prints
+    /// whatever comes before its opening tag as the page's own text.
+    Php,
     /// The format has no comments, or its bytes are compared exactly.
     Exempt,
 }
@@ -88,6 +91,7 @@ pub fn rule_for(path: &str) -> Option<Rule> {
         Some("md") if is_agent_definition => Some(Rule::Frontmatter),
         Some("md") => Some(Rule::HtmlComment),
         Some("sh") => Some(Rule::Script),
+        Some("php") => Some(Rule::Php),
         _ => None,
     }
 }
@@ -102,6 +106,10 @@ pub fn has_header(rule: Rule, contents: &str) -> bool {
             Some(shebang) if shebang.starts_with("#!") => {
                 vec![format!("# {LICENSE_LINE}"), format!("# {COPYRIGHT_LINE}")]
             }
+            _ => return false,
+        },
+        Rule::Php => match lines.next() {
+            Some("<?php") => vec![format!("// {LICENSE_LINE}"), format!("// {COPYRIGHT_LINE}")],
             _ => return false,
         },
         Rule::LineComment(prefix) => vec![
@@ -280,6 +288,23 @@ mod tests {
             Rule::Script,
             "# SPDX-License-Identifier: Apache-2.0\n\
              # Copyright (c) Viacheslav Shynkarenko\n\nset -eu\n"
+        ));
+    }
+
+    #[test]
+    fn a_php_file_carries_the_header_under_its_opening_tag() {
+        assert_eq!(
+            rule_for("crates/niobe-logos-syntax/tests/fixtures/phpshapes/src/Shape.php"),
+            Some(Rule::Php)
+        );
+        let file = "<?php\n// SPDX-License-Identifier: Apache-2.0\n\
+                    // Copyright (c) Viacheslav Shynkarenko\n\nnamespace App;\n";
+        assert!(has_header(Rule::Php, file));
+        assert!(!has_header(Rule::Php, "<?php\nnamespace App;\n"));
+        assert!(!has_header(
+            Rule::Php,
+            "// SPDX-License-Identifier: Apache-2.0\n\
+             // Copyright (c) Viacheslav Shynkarenko\n\n<?php\n"
         ));
     }
 

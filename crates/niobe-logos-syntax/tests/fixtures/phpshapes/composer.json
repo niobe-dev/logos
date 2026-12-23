@@ -1,0 +1,4 @@
+{
+    "name": "acme/shapes",
+    "autoload": {"psr-4": {"App\\": "src/"}}
+}

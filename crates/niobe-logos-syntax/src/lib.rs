@@ -10,7 +10,8 @@
 //! is read in; this build reads Rust ([`Rust`]), Python ([`Python`]),
 //! TypeScript ([`TypeScript`]), JavaScript ([`JavaScript`]), the scripts of
 //! Vue, Svelte and Astro components, Go ([`Go`]), Java ([`Java`]), Kotlin
-//! ([`Kotlin`]), Swift ([`Swift`]), C and C++ ([`Cpp`]) and C# ([`CSharp`]), and each language a
+//! ([`Kotlin`]), Swift ([`Swift`]), Objective-C ([`ObjectiveC`]), C and C++
+//! ([`Cpp`]), C# ([`CSharp`]) and PHP ([`Php`]), and each language a
 //! description adds. A part is named as
 //! its language's compiler-grade indexer names it, so that the compiler
 //! tier's answer joins it by name, and is found again by its hashes where
@@ -33,6 +34,7 @@ mod kotlin;
 mod language;
 mod layout;
 mod objc;
+mod php;
 mod python;
 mod reference;
 mod resolve;
@@ -63,6 +65,7 @@ pub use language::{
 };
 pub use layout::{Place, place};
 pub use objc::{MATLAB, OBJC_PARSER, ObjectiveC, objective_c};
+pub use php::{PHP_PARSER, Php};
 pub use python::{PYTHON_PARSER, Python, module_name};
 pub use reference::{Candidate, Path, Reference, Root, Rule};
 pub use resolve::{ReadFile, Resolution, Resolved, resolve};

@@ -3,7 +3,8 @@
 
 //! The kinds of code Logos names without reading, so that what an index
 //! leaves out is said rather than left to be guessed from the files it
-//! holds. A file is named by its extension alone, never by its content, and
+//! holds. A file is named by its extension alone — a Blade template by its
+//! two, `.blade.php` — never by its content, and
 //! only where no language claims it: once a language reads a kind, its
 //! files are that language's and none is counted here. The one kind told by
 //! content is MATLAB's, whose `.m` Objective-C claims and refuses where the
@@ -26,7 +27,6 @@ const KINDS: &[(&str, &[&str])] = &[
     ("F#", &["fs", "fsi", "fsx"]),
     ("Visual Basic", &["vb"]),
     ("Razor", &["cshtml", "razor"]),
-    ("PHP", &["php"]),
     ("Ruby", &["rb", "rake"]),
     ("ERB", &["erb"]),
     ("Perl", &["pl", "pm"]),
@@ -73,12 +73,19 @@ const KINDS: &[(&str, &[&str])] = &[
     ("Jupyter notebook", &["ipynb"]),
 ];
 
+/// The kind of a Blade template, named by the two extensions its name ends
+/// in, since PHP claims every other `.php`.
+const BLADE: &str = "Blade";
+
 /// The kind of code the file at `path` holds, by its extension, where it is
 /// one Logos names; `None` for any other file — a document, an image, data,
 /// configuration.
 #[must_use]
 pub fn kind(path: &RepoPath) -> Option<&'static str> {
     let name = path.as_str().rsplit('/').next()?;
+    if name.to_ascii_lowercase().ends_with(".blade.php") {
+        return Some(BLADE);
+    }
     let (stem, extension) = name.rsplit_once('.')?;
     if stem.is_empty() {
         return None;
@@ -105,6 +112,13 @@ mod tests {
         assert_eq!(of("analysis/fit.R"), Some("R"));
         assert_eq!(of("boot/start.S"), Some("Assembly"));
         assert_eq!(of("ios/Shapes.mm"), Some("Objective-C++"));
+    }
+
+    #[test]
+    fn a_blade_template_is_named_by_both_its_extensions() {
+        assert_eq!(of("resources/views/welcome.blade.php"), Some("Blade"));
+        assert_eq!(of("resources/views/Welcome.BLADE.PHP"), Some("Blade"));
+        assert_eq!(of("src/blade.php"), None, "PHP claims it");
     }
 
     #[test]

@@ -3,7 +3,7 @@
 
 //! Reading a file four times as long, and resolving its uses, takes about
 //! four times as long, in Rust, Python, TypeScript, JavaScript, Go, Java,
-//! Kotlin, Swift, Objective-C, C, C++ and C#, for
+//! Kotlin, Swift, Objective-C, C, C++, C# and PHP, for
 //! each shape of file that a reader going back over what it read would
 //! take sixteen times as long on.
 //!
@@ -21,8 +21,8 @@ use std::time::{Duration, Instant};
 
 use niobe_logos_core::RepoPath;
 use niobe_logos_syntax::{
-    CSharp, Cpp, Go, Java, JavaScript, Kotlin, Language, ObjectiveC, Python, ReadFile, Reading,
-    Surroundings, Swift, TypeScript, read_rust, resolve,
+    CSharp, Cpp, Go, Java, JavaScript, Kotlin, Language, ObjectiveC, Php, Python, ReadFile,
+    Reading, Surroundings, Swift, TypeScript, read_rust, resolve,
 };
 
 /// How many items the shorter file of each pair holds.
@@ -977,6 +977,73 @@ fn many_objc_comments_above_one_method_and_deep_brackets_read_in_linear_time() {
             ")".repeat(count),
             "^{ ".repeat(count / 10),
             "}; ".repeat(count / 10)
+        )
+    });
+}
+
+fn read_php_file(source: &str) {
+    read_script_file(&Php, "m.php", source);
+}
+
+fn assert_linear_php(shape: &str, write: impl Fn(usize) -> String) {
+    assert_linear_in(shape, read_php_file, write);
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn many_php_namespaces_types_and_functions_read_in_linear_time() {
+    assert_linear_php("php declarations", |count| {
+        let declarations: String = (0..count)
+            .map(|at| {
+                format!(
+                    "namespace N{at};\n/** Doc {at}. */\n#[A]\nfinal class C{at} extends B implements I {{\n\
+                     use T;\n    public const K = {at};\n    private int $p = {at};\n\
+                     public function __construct(private int $q = 1) {{}}\n\
+                     public static function m(int $a, $b = []): ?self {{ return null; }}\n\
+                     private function h(): void {{ $f = fn () => {at}; }}\n}}\n\
+                     interface I{at} {{ public function k(): int; }}\n\
+                     trait T{at} {{ abstract protected function t(): void; }}\n\
+                     enum E{at}: int {{ case X = {at}; public function e(): int {{ return 1; }} }}\n\
+                     if (!function_exists('f{at}')) {{ function f{at}() {{}} }}\n\
+                     function g{at}(int ...$a): int {{ return {at}; }}\n"
+                )
+            })
+            .collect();
+        format!("<?php\n{declarations}")
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn a_php_class_of_many_members_and_one_name_written_many_times_reads_in_linear_time() {
+    assert_linear_php("php members", |count| {
+        let members: String = (0..count)
+            .map(|at| {
+                format!(
+                    "    // Said.\n    public function f{at}(int $a) {{}}\n    public function g() {{}}\n\
+                     public $v{at} = [1, 2,];\n    const C{at} = {at};\n"
+                )
+            })
+            .collect();
+        format!(
+            "<?php\nnamespace {{\nclass A {{\n{members}}}\n}}\n{}",
+            "if (1) { function g() {} }\n".repeat(count)
+        )
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn many_php_comments_html_and_deep_blocks_read_in_linear_time() {
+    assert_linear_php("php comments, html and deep nesting", |count| {
+        format!(
+            "<?php\n{}function deep() {{ return {}0{}; }}\n{}function inner() {{}}{}\n{}",
+            "// Said.\n".repeat(count),
+            "(".repeat(count),
+            ")".repeat(count),
+            "if (1) { ".repeat(count / 10),
+            " }".repeat(count / 10),
+            "?>\n<p><?= $x ?></p>\n<?php function t() {} ?>\n<?php\n".repeat(count)
         )
     });
 }

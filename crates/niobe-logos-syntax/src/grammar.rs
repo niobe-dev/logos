@@ -403,3 +403,25 @@ pub(crate) const KOTLIN: Grammar<'static> = Grammar {
     dropped_kept_in: &[],
     spaced: &[],
 };
+
+/// tree-sitter-php's kinds. The reader names the parts itself, so no node
+/// is an item here.
+pub(crate) const PHP: Grammar<'static> = Grammar {
+    items: &[],
+    // `//`, `#` and `/* */` alike; an attribute, `#[...]`, is no comment.
+    comments: &["comment"],
+    attribute: "",
+    visibility: "",
+    separator: b",",
+    // A trailing comma means nothing before the `]` or `)` that closes an
+    // array, an argument list, a parameter list or a closure's `use`, nor
+    // before the `}` that closes a grouped `use` or a `match`'s arms; PHP
+    // has no tuple for `(x,)` to be.
+    quiet_before: &[b"}", b"]", b")"],
+    // PHP ends every statement with a token and opens every block with one.
+    marked: &[],
+    marked_within: &[],
+    dropped: b"",
+    dropped_kept_in: &[],
+    spaced: &[],
+};

@@ -281,6 +281,7 @@ impl Languages {
                 Box::new(crate::objc::ObjectiveC),
                 Box::new(crate::cpp::Cpp),
                 Box::new(crate::csharp::CSharp),
+                Box::new(crate::php::Php),
             ],
         }
     }
