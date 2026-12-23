@@ -563,7 +563,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   so no file makes a use cost more. `reference.rs` is that use, its paths and the `Rule` that gave
   each, which a joined use is labelled with — Python's own among them: `import-statement`,
   `enclosing-scope`, `self-attribute` and `re-export`, TypeScript's `import-path`, and
-  `http-path`, a request joined to a handler by its route. `resolve.rs` joins the uses of a set of
+  `http-path`, a request joined to a handler by its route, and `jni-name`, a Java or Kotlin
+  method joined to the function implementing it by the name JNI finds it by. `resolve.rs` joins the uses of a set of
   Rust files to the
   parts they reach by name — a call among functions, a type among types and modules, an import
   among both, a path opening with another crate's library name in that package, and
@@ -901,7 +902,14 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   the segment it writes before one with a parameter there, and to none more than one place apart,
   nor to any where it meets more than three by a parameter of its own alone (`VAGUE`), a path
   built from a choice the code makes naming none of them, nor to a route a Go test file
-  (`_test.go`) serves, which stands in for the handler under test,
+  (`_test.go`) serves, which stands in for the handler under test, and each Java or Kotlin
+  method joined, best effort under `jni-name` and as a call, to each function of another
+  language whose name is the one JNI looks the method's implementation up by (`graph/jni.rs`:
+  `Java_`, the class's binary name and the method's, parted by `_` and escaped as `_1`, `_2`,
+  `_3` and `_0xxxx`, `$` of a nested class among them, a Kotlin function at a file's top in the
+  class `FileKt`), every overload of the name where the function's name holds arguments after
+  `__`, which are not read, a method whether or not it is declared `native`, which is not read,
+  and a function `RegisterNatives` hands the JVM not at all,
   a call where it reaches a function named as written and nothing writes the way, a `const`
   holding an arrow function among them; a name written once is one use, however many
   declarations the compiler names there — the first of them that adds to none
@@ -1072,6 +1080,10 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   handler serving its method and path, a Feign client's among them, with a request made twice, a
   part serving what it requests, handlers whose parameters line up, requests too vague or
   crossing to name one and a Go test file's stand-in, on small sources.
+  `tests/jni_graph.rs` holds a Java class's and a Kotlin file's methods joined to the C and Rust
+  functions JNI names their implementations by — an overload, an escaped `_`, a nested class, a
+  Kotlin function at the file's top — and none to a function of another package, `JNI_OnLoad`
+  or a Java method of such a name.
   `tests/language.rs` hands the indexer a toy language beside Rust, read through the `Language`
   interface alone — claimed, parsed, in the tree, decided on and read through its history — and
   indexes a Python file with the built-in set, its parts in the tree, each language handed the

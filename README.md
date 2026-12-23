@@ -35,7 +35,9 @@ compiling without the Kotlin can only guess at, is joined to the function, best 
 `./x` or `../x`, is joined to the file it names wherever the compiler did not join it, as it never
 does a component's, which no compiler Logos runs reads, and that an HTTP request a TypeScript or
 JavaScript client writes, `fetch("/api/shapes")` or `api.get(…)`, is joined, best effort, to the
-Python, JavaScript, Go, Rust, Java or Kotlin handler that serves its method and path, which no compiler follows; Swift's and Objective-C's parts are read and
+Python, JavaScript, Go, Rust, Java or Kotlin handler that serves its method and path, and that a
+Java or Kotlin `native` method is joined, best effort, to the C, C++ or Rust function JNI finds by
+its name, which no compiler follows; Swift's and Objective-C's parts are read and
 hashed, but no indexer for either runs without Xcode and the repository's build, so their files make
 no links, and a `.m` file of MATLAB is told from Objective-C by its text; PHP's parts are read and
 hashed too, named as `scip-php` would name them, which Logos does not run, since it loads the

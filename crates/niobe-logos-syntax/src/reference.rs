@@ -141,11 +141,15 @@ pub enum Rule {
     /// An HTTP route one file requests, reaching the handler another
     /// serves it with by its path, written whole in both.
     HttpPath,
+    /// A Java or Kotlin `native` method, reaching the function another
+    /// language implements it with by the name JNI looks it up by,
+    /// `Java_shapes_Native_area`.
+    JniName,
 }
 
 impl Rule {
     /// Every rule, for a test to hold each label to [`Label::new`].
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::UseDeclaration,
         Self::ImportedName,
         Self::GlobImport,
@@ -160,6 +164,7 @@ impl Rule {
         Self::ImportPath,
         Self::JvmName,
         Self::HttpPath,
+        Self::JniName,
     ];
 
     /// The words the rule is shown by.
@@ -180,6 +185,7 @@ impl Rule {
             Self::ImportPath => "import-path",
             Self::JvmName => "jvm-name",
             Self::HttpPath => "http-path",
+            Self::JniName => "jni-name",
         }
     }
 

@@ -139,7 +139,9 @@ joined as a best effort; Swift's, Objective-C's, PHP's, SQL's and Prisma's parts
 schemas' are read with no compiler and no links, an MDX page's imports and the
 components its sections use are joined by path as a best effort, an HTTP
 request a script or a Feign client writes is joined as a best effort to the
-Python, script, Go, Rust, Java or Kotlin handler serving its method and path, a file generated from a
+Python, script, Go, Rust, Java or Kotlin handler serving its method and path,
+a Java or Kotlin native method is joined as a best effort to the function
+its JNI name names, a file generated from a
 schema (.pb.go, _pb2.py, __generated__/) is counted as the schema's and not
 read, and a .m file of MATLAB is counted as unread.
 

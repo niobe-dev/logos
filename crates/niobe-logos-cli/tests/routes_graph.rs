@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) Viacheslav Shynkarenko
 
-//! HTTP routes joined across languages: a request a TypeScript client or a
-//! Vue component writes, joined best effort to the Python, JavaScript, Go
-//! or Rust handler that serves its path, with no compiler's answer to
-//! replace it.
+//! HTTP routes joined across languages: a request a TypeScript client, a
+//! Vue component or a Feign client writes, joined best effort to the
+//! Python, JavaScript, Go, Rust, Java or Kotlin handler that serves its
+//! path, with no compiler's answer to replace it.
 
 #![allow(
     clippy::expect_used,
@@ -19,8 +19,8 @@ use niobe_logos_cli::graph::{self, File, Graph};
 use niobe_logos_core::{Known, Label, LinkKind, RepoPath, Sha256};
 use niobe_logos_syntax::{FileItems, Languages, Reading, Surroundings};
 
-/// The syntax crate's fixture of a Python, a Go and a Rust service, an
-/// Express server and the web client calling them.
+/// The syntax crate's fixture of a Python, a Go, a Rust, a Java and a
+/// Kotlin service, an Express server and the web client calling them.
 const FIXTURE: &str = "../niobe-logos-syntax/tests/fixtures/routes";
 
 const FILES: [&str; 8] = [

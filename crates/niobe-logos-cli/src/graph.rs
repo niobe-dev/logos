@@ -41,6 +41,8 @@ use niobe_logos_syntax::{
     Candidate, Endpoint, FileItems, Item, Language, Languages, ReadFile, Root, Rule,
 };
 
+mod jni;
+
 /// What the index holds of a repository, read back to build its graph from.
 #[derive(Debug, Clone)]
 pub struct Loaded {
@@ -330,6 +332,7 @@ pub fn build(
     }
     uses.extend(imported_paths(files, compiled, &parts));
     uses.extend(http_paths(files, &parts));
+    uses.extend(jni::uses(files, &parts));
     Ok(Graph { tree, uses, counts })
 }
 
