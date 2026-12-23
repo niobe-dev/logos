@@ -33,7 +33,9 @@ rules, best effort — for Rust and Python; a TypeScript, JavaScript, Go, Java, 
 file's links come from the compiler alone, but that a Java call of a Kotlin function, which `javac`
 compiling without the Kotlin can only guess at, is joined to the function, best effort, and that an import written as a path from the file's folder,
 `./x` or `../x`, is joined to the file it names wherever the compiler did not join it, as it never
-does a component's, which no compiler Logos runs reads; Swift's and Objective-C's parts are read and
+does a component's, which no compiler Logos runs reads, and that an HTTP request a TypeScript or
+JavaScript client writes, `fetch("/api/shapes")` or `api.get(…)`, is joined, best effort, to the
+Python or JavaScript handler that serves its method and path, which no compiler follows; Swift's and Objective-C's parts are read and
 hashed, but no indexer for either runs without Xcode and the repository's build, so their files make
 no links, and a `.m` file of MATLAB is told from Objective-C by its text; PHP's parts are read and
 hashed too, named as `scip-php` would name them, which Logos does not run, since it loads the

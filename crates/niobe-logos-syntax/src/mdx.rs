@@ -43,7 +43,7 @@ use crate::script::{self, Dialect};
 use crate::{FileItems, Item, LARGEST, Manifest, Place, Span, Surroundings, SyntaxError};
 
 /// The version of what [`Mdx`] reads a file into.
-pub const MDX_PARSER: &str = "mdx/1";
+pub const MDX_PARSER: &str = "mdx/2";
 
 /// The manager a part is named under: a script file's, since an MDX page
 /// is a module a bundler compiles beside them.
@@ -109,6 +109,7 @@ fn read(source: &str, place: &Place, reading: Reading) -> Result<FileItems, Synt
         references: mut uses,
         duplicates: mut doubled,
         unnamed: script_unnamed,
+        endpoints,
         ..
     } = script;
     let mut sections = Sections {
@@ -153,6 +154,7 @@ fn read(source: &str, place: &Place, reading: Reading) -> Result<FileItems, Synt
         surface: surface.finish(),
         duplicates: doubled,
         unnamed: script_unnamed.saturating_add(unnamed),
+        endpoints,
     })
 }
 

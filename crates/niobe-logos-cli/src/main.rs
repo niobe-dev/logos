@@ -137,7 +137,9 @@ and says best effort; a TypeScript, JavaScript, Go, Java, Kotlin, C, C++ or C#
 file's links come from its compiler alone, a Java call of a Kotlin function
 joined as a best effort; Swift's, Objective-C's, PHP's, SQL's and Prisma's parts and the
 schemas' are read with no compiler and no links, an MDX page's imports and the
-components its sections use are joined by path as a best effort, a file generated from a
+components its sections use are joined by path as a best effort, an HTTP
+request a script writes is joined as a best effort to the Python or script
+handler serving its method and path, a file generated from a
 schema (.pb.go, _pb2.py, __generated__/) is counted as the schema's and not
 read, and a .m file of MATLAB is counted as unread.
 

@@ -37,7 +37,9 @@ use niobe_logos_core::symbol::Descriptor;
 use niobe_logos_core::{Label, NonEmpty, RepoPath, Sha256, Symbol};
 use niobe_logos_index::{Index, IndexError, Precise, Snapshot};
 use niobe_logos_scip::{Document, Occurrence, Role};
-use niobe_logos_syntax::{Candidate, FileItems, Item, Language, Languages, ReadFile, Root, Rule};
+use niobe_logos_syntax::{
+    Candidate, Endpoint, FileItems, Item, Language, Languages, ReadFile, Root, Rule,
+};
 
 /// What the index holds of a repository, read back to build its graph from.
 #[derive(Debug, Clone)]
@@ -327,6 +329,7 @@ pub fn build(
         );
     }
     uses.extend(imported_paths(files, compiled, &parts));
+    uses.extend(http_paths(files, &parts));
     Ok(Graph { tree, uses, counts })
 }
 
@@ -383,6 +386,137 @@ fn imported_paths(
         }
     }
     joined
+}
+
+/// Each HTTP route a file requests, joined to the parts that serve a route
+/// it meets, by its method and path, best effort, whichever language each
+/// is written in: no compiler follows a request to its handler. A part that serves
+/// what it requests itself is not joined to itself.
+fn http_paths(files: &[File<'_>], parts: &Parts) -> Vec<Use> {
+    let Some(label) = Rule::HttpPath.label() else {
+        return Vec::new();
+    };
+    let mut served = Served::default();
+    for file in files {
+        for endpoint in file.items.endpoints() {
+            if endpoint.role() == niobe_logos_syntax::Role::Serves {
+                served.add(endpoint, endpoint_node(file, endpoint));
+            }
+        }
+    }
+    let mut seen: HashSet<(NodeId, NodeId)> = HashSet::new();
+    let mut joined = Vec::new();
+    for file in files {
+        for request in file.items.endpoints() {
+            if request.role() != niobe_logos_syntax::Role::Requests {
+                continue;
+            }
+            let from = endpoint_node(file, request);
+            let meeting: Vec<&Handler<'_>> = served
+                .meeting(request.path())
+                .filter(|(server, to)| {
+                    *to != from && server.meets(request) && parts.holds(&from, to)
+                })
+                .collect();
+            let Some(closest) = meeting
+                .iter()
+                .map(|(server, _)| apart(server.path(), request.path()))
+                .min()
+                .filter(|closest| *closest <= 1)
+            else {
+                continue;
+            };
+            let joined_to: Vec<&NodeId> = meeting
+                .iter()
+                .filter(|(server, _)| apart(server.path(), request.path()) == closest)
+                .map(|(_, to)| to)
+                .collect();
+            if closest > 0 && joined_to.len() > VAGUE {
+                continue;
+            }
+            for to in joined_to {
+                if seen.insert((from.clone(), (*to).clone())) {
+                    joined.push(Use {
+                        from: from.clone(),
+                        to: (*to).clone(),
+                        kind: LinkKind::Calls,
+                        known: Known::BestEffort(label.clone()),
+                        route: Route::Direct,
+                    });
+                }
+            }
+        }
+    }
+    joined
+}
+
+/// The most handlers a request is joined to where it meets each only by a
+/// parameter on one side: past it the request names none of them, as a
+/// path built from a choice the code makes at run time does not.
+const VAGUE: usize = 3;
+
+/// How many places of two paths that meet hold a parameter in one and a
+/// segment in the other: a request is joined to the handlers it is
+/// fewest apart from, and to none it is more than one apart from, as a
+/// router takes `/shapes/latest` over
+/// `/shapes/{id}` for the request it names and `/shapes/{id}` for one
+/// whose segment there is a parameter too.
+fn apart(one: &[String], other: &[String]) -> usize {
+    one.iter()
+        .zip(other)
+        .filter(|(one, other)| (one.as_str() == "*") != (other.as_str() == "*"))
+        .count()
+}
+
+/// The part a route is served or requested from, or its file.
+fn endpoint_node(file: &File<'_>, endpoint: &Endpoint) -> NodeId {
+    endpoint.from().map_or_else(
+        || NodeId::Path(file.path.clone()),
+        |symbol| NodeId::Symbol(Box::new(symbol.clone())),
+    )
+}
+
+/// The routes served, by the segment each writes at each place of a path
+/// of its length, so that a request is held against the routes that write
+/// what it writes at one place, or a parameter there, rather than all.
+#[derive(Default)]
+struct Served<'a> {
+    written: HashMap<(usize, usize, String), Vec<Handler<'a>>>,
+    wild: HashMap<(usize, usize), Vec<Handler<'a>>>,
+}
+
+/// A route served, and the part serving it.
+type Handler<'a> = (&'a Endpoint, NodeId);
+
+impl<'a> Served<'a> {
+    fn add(&mut self, endpoint: &'a Endpoint, node: NodeId) {
+        let length = endpoint.path().len();
+        for (at, segment) in endpoint.path().iter().enumerate() {
+            let held = (endpoint, node.clone());
+            match segment.as_str() {
+                "*" => self.wild.entry((length, at)).or_default().push(held),
+                written => self
+                    .written
+                    .entry((length, at, written.to_owned()))
+                    .or_default()
+                    .push(held),
+            }
+        }
+    }
+
+    /// The routes that may meet a request for `path`: those writing its
+    /// first written segment at its place, or a parameter there.
+    fn meeting(&self, path: &[String]) -> impl Iterator<Item = &Handler<'a>> {
+        let length = path.len();
+        let first = path
+            .iter()
+            .enumerate()
+            .find(|(_, segment)| segment.as_str() != "*");
+        let written =
+            first.and_then(|(at, segment)| self.written.get(&(length, at, segment.clone())));
+        let wild = first.and_then(|(at, _)| self.wild.get(&(length, at)));
+        written.into_iter().chain(wild).flatten()
+    }
 }
 
 /// The file of `present` a path written from `importer`'s folder names: the

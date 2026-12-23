@@ -1264,6 +1264,37 @@ fn mdx_backticks_open_fences_and_one_heading_written_many_times_read_in_linear_t
     );
 }
 
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn many_python_routes_each_on_its_own_handler_read_in_linear_time() {
+    assert_linear_python("python routes", |count| {
+        (0..count)
+            .map(|at| {
+                format!(
+                    "@app.get(\"/api/shapes{at}/{{shape_id}}\")\n@router.post(f\"/api/{{v}}/drawings{at}\")\n\
+                     def handler{at}(shape_id):\n    return {at}\n\n"
+                )
+            })
+            .collect()
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn many_script_routes_served_and_requested_read_in_linear_time() {
+    assert_linear_in("script routes", read_typescript_file, |count| {
+        (0..count)
+            .map(|at| {
+                format!(
+                    "function handler{at}(req, res) {{\n  return fetch(`${{API}}/api/shapes{at}/${{id}}?q=1`);\n}}\n\
+                     app.get('/api/shapes{at}/:id', auth, handler{at});\n\
+                     export const load{at} = () => api.get(\"https://h/api/drawings{at}\");\n"
+                )
+            })
+            .collect()
+    });
+}
+
 fn read_c_file(source: &str) {
     read_script_file(&Cpp, "m.c", source);
 }

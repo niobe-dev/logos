@@ -66,10 +66,10 @@ use niobe_logos_core::link::LinkKind;
 /// The version of what [`TypeScript`] reads a file into: an index keys
 /// every TypeScript store by it, so raising it has every TypeScript file
 /// read again.
-pub const TYPESCRIPT_PARSER: &str = "typescript/3";
+pub const TYPESCRIPT_PARSER: &str = "typescript/4";
 
 /// The version of what [`JavaScript`] reads a file into.
-pub const JAVASCRIPT_PARSER: &str = "javascript/3";
+pub const JAVASCRIPT_PARSER: &str = "javascript/4";
 
 /// The package manager a TypeScript or JavaScript symbol names.
 const MANAGER: &str = "npm";
@@ -377,6 +377,7 @@ pub(crate) fn read_in(
         file.references = import_lines(root, source.as_bytes());
         file.references
             .extend(loaded_paths(root, source.as_bytes(), file.items()));
+        file.endpoints = crate::routes::script(root, source.as_bytes(), &file);
     }
     Ok(file)
 }

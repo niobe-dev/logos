@@ -53,7 +53,7 @@ use crate::{
 /// The version of what [`Python`] reads a file into, in the stored form
 /// [`crate::PARSER`] versions for Rust: an index keys every Python store by
 /// it, so raising it has every Python file read again.
-pub const PYTHON_PARSER: &str = "python/3";
+pub const PYTHON_PARSER: &str = "python/4";
 
 /// The package manager a Python symbol names.
 const MANAGER: &str = "python";
@@ -211,6 +211,7 @@ fn read(source: &str, place: &Place, reading: Reading) -> Result<FileItems, Synt
         surface,
         duplicates,
         unnamed,
+        endpoints: Vec::new(),
     };
     if reading == Reading::Whole {
         let mut references = uses::read(root, source.as_bytes(), &place.module().join("."));
@@ -220,6 +221,7 @@ fn read(source: &str, place: &Place, reading: Reading) -> Result<FileItems, Synt
                 .map(|item| item.symbol().clone());
         }
         file.references = references;
+        file.endpoints = crate::routes::python(root, source.as_bytes(), &file);
     }
     Ok(file)
 }

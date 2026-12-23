@@ -182,6 +182,7 @@ fn read(
         surface,
         duplicates,
         unnamed,
+        endpoints: Vec::new(),
     })
 }
 

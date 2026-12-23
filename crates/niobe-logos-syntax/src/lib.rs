@@ -24,6 +24,10 @@
 //! across a set of files to the parts they reach. Every use it joins is best
 //! effort, labelled with the rule that joined it, until a compiler's answer
 //! replaces it.
+//!
+//! A Python, TypeScript or JavaScript file's HTTP routes, served and
+//! requested, are read with its parts as [`Endpoint`]s, for a request to be
+//! joined to the handler another language serves it with.
 
 mod components;
 mod cpp;
@@ -45,6 +49,7 @@ mod proto;
 mod python;
 mod reference;
 mod resolve;
+mod routes;
 mod rust;
 mod script;
 mod sql;
@@ -81,6 +86,7 @@ pub use proto::{PROTO_PARSER, Protobuf};
 pub use python::{PYTHON_PARSER, Python, module_name};
 pub use reference::{Candidate, Path, Reference, Root, Rule};
 pub use resolve::{ReadFile, Resolution, Resolved, resolve};
+pub use routes::{Endpoint, Role};
 pub use rust::{Rust, read_rust, read_rust_parts};
 pub use script::{JAVASCRIPT_PARSER, JavaScript, TYPESCRIPT_PARSER, TypeScript};
 pub use sql::{SQL_PARSER, Sql};
@@ -261,6 +267,7 @@ pub struct FileItems {
     surface: Sha256,
     duplicates: Vec<Symbol>,
     unnamed: usize,
+    endpoints: Vec<Endpoint>,
 }
 
 impl FileItems {
@@ -294,6 +301,7 @@ impl FileItems {
             surface,
             duplicates: Vec::new(),
             unnamed: 0,
+            endpoints: Vec::new(),
         })
     }
 
@@ -340,6 +348,13 @@ impl FileItems {
     #[must_use]
     pub const fn unnamed(&self) -> usize {
         self.unnamed
+    }
+
+    /// The HTTP routes the file serves and requests, in the order they are
+    /// written.
+    #[must_use]
+    pub fn endpoints(&self) -> &[Endpoint] {
+        &self.endpoints
     }
 
     /// The parts holding the lines of `ranges`, each first and last line
@@ -404,6 +419,41 @@ impl FileItems {
                     item.span.bytes.len(),
                 )
             })
+    }
+}
+
+impl FileItems {
+    /// The narrowest part holding each of `lines`, as [`FileItems::narrowest`]
+    /// finds it for one, found in one pass over the parts rather than one
+    /// for each line, where every part's lines lie inside its parent's or
+    /// apart from them, as a syntax tree's do.
+    pub(crate) fn narrowest_each(&self, lines: &[usize]) -> Vec<Option<&Item>> {
+        let mut order: Vec<usize> = (0..lines.len()).collect();
+        order.sort_by_key(|&at| lines.get(at).copied().unwrap_or_default());
+        let mut found = vec![None; lines.len()];
+        let mut open: Vec<&Item> = Vec::new();
+        let mut next = self.items.iter().peekable();
+        for at in order {
+            let Some(&line) = lines.get(at) else {
+                continue;
+            };
+            while let Some(item) = next.next_if(|item| item.span.first_line <= line) {
+                while open
+                    .last()
+                    .is_some_and(|last| last.span.last_line < item.span.first_line)
+                {
+                    open.pop();
+                }
+                open.push(item);
+            }
+            while open.last().is_some_and(|last| last.span.last_line < line) {
+                open.pop();
+            }
+            if let Some(slot) = found.get_mut(at) {
+                *slot = open.last().copied();
+            }
+        }
+        found
     }
 }
 
@@ -544,6 +594,46 @@ mod tests {
                 surface
             )
             .is_ok()
+        );
+    }
+
+    #[test]
+    fn the_narrowest_part_of_each_line_is_the_one_found_for_it_alone() {
+        let source = "\
+import os
+
+class Outer:
+    def one(self):
+        def inner():
+            return 1
+        return inner
+
+    class Nested:
+        def two(self):
+            pass
+
+def three():
+    pass
+# after
+";
+        let place = Place::new("shapes", &["m"]);
+        let file = crate::Python
+            .read(source, &place, Reading::Parts)
+            .unwrap_or_else(|error| unreachable!("{error}"));
+        let lines: Vec<usize> = (1..=17).rev().chain([5, 1, 10]).collect();
+        let each: Vec<Option<&Symbol>> = file
+            .narrowest_each(&lines)
+            .into_iter()
+            .map(|item| item.map(Item::symbol))
+            .collect();
+        let alone: Vec<Option<&Symbol>> = lines
+            .iter()
+            .map(|&line| file.narrowest(line, line).map(Item::symbol))
+            .collect();
+        assert_eq!(each, alone);
+        assert!(
+            each.iter().flatten().count() > 8,
+            "most lines are in a part"
         );
     }
 }

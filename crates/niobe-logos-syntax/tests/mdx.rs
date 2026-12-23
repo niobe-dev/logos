@@ -217,7 +217,7 @@ fn a_dot_mdx_file_is_claimed_by_mdx() {
 /// The SHA-256 of the fixture's files stored one after another, in the
 /// order the README lists them, under the parser version that stores them so.
 const STORED: (&str, &str) = (
-    "mdx/1",
+    "mdx/2",
     "sha256:c13d15303e7e6e0d30886642661607d175f0201e530adec80b3ef6455aeba1ad",
 );
 

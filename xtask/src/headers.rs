@@ -94,7 +94,7 @@ pub fn rule_for(path: &str) -> Option<Rule> {
         Some("toml" | "yml" | "yaml" | "py" | "graphql" | "gql") => Some(Rule::LineComment("# ")),
         Some("lua" | "sql") => Some(Rule::LineComment("-- ")),
         Some("md") if is_agent_definition => Some(Rule::Frontmatter),
-        Some("md") => Some(Rule::HtmlComment),
+        Some("md" | "vue") => Some(Rule::HtmlComment),
         Some("sh") => Some(Rule::Script),
         Some("php") => Some(Rule::Php),
         Some("mdx") => Some(Rule::Expression),
@@ -242,6 +242,10 @@ mod tests {
             );
         }
         assert_eq!(rule_for("AGENTS.md"), Some(Rule::HtmlComment));
+        assert_eq!(
+            rule_for("crates/niobe-logos-syntax/tests/fixtures/routes/web/src/Gallery.vue"),
+            Some(Rule::HtmlComment)
+        );
     }
 
     #[test]

@@ -415,6 +415,24 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   Frontmatter, fenced code, inline code and `{…}` expressions on lines of their own hold no heading
   and no component. Hashes take each word, a heading among them as its level and its name; a
   heading's signature is its level, its body the words under it, and the surface every word.
+  `routes.rs` is the HTTP routes a Python, TypeScript or JavaScript file serves and requests,
+  read from its syntax tree when the file is read whole and stored with its parts as an
+  `Endpoint` each — whether it serves or requests, its method where the code states one as a
+  literal, and its path, each parameter (`{id}`, `<int:id>`, `:id`, `[id]`, `${id}`) one `*`
+  segment. A Python decorator `@x.get("/…")`, `post`, `put`, `patch`, `delete`, `head`,
+  `options`, `route`, `api_route` or `websocket` serves its path from the function it decorates,
+  after the prefix the module's top gives the router it is called on (`APIRouter(prefix=…)`,
+  `Blueprint(…, url_prefix=…)`), a `route`'s method the one its `methods` names; a script call
+  `get`, `post`, … or `all` on an object named as a server is (`app`, `server`, `fastify`, `hono`,
+  `routes`, or a name ending in `router` or `app`) serves its path from the function its last
+  bare argument names, or the part it is written in; `fetch`, `$fetch`, `ofetch` and `useFetch`,
+  and `get`, `post`, … on an object named as a client is (`axios`, `ky`, `request`, or a name
+  ending in `api`, `http`, `client`, `axios`, `instance` or `fetcher`), request theirs — `fetch`'s
+  method its `method` option, `GET` with none — after a URL's host, or a leading `${NAME}` that a
+  string constant at the script's top holds, put in its place, or that is otherwise taken for a
+  host. Only a path written as a literal from `/` is read; a prefix given in another file, a path
+  built by `+` and a framework's routes by folder are not. The parts are placed in one pass over
+  the file's parts (`FileItems::narrowest_each`).
   `cpp.rs` is `Cpp`, C and C++ read as one
   language (`.c` with tree-sitter's C grammar; `.h`, `.cc`, `.cpp`, `.cxx`, `.hpp` and the other
   C++ extensions, in any case, with its C++ grammar, which reads a C header with fewer errors than
@@ -518,7 +536,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   scope, an import followed through four more at most and sixteen scopes looked through at most,
   so no file makes a use cost more. `reference.rs` is that use, its paths and the `Rule` that gave
   each, which a joined use is labelled with — Python's own among them: `import-statement`,
-  `enclosing-scope`, `self-attribute` and `re-export`, and TypeScript's `import-path`. `resolve.rs` joins the uses of a set of
+  `enclosing-scope`, `self-attribute` and `re-export`, TypeScript's `import-path`, and
+  `http-path`, a request joined to a handler by its route. `resolve.rs` joins the uses of a set of
   Rust files to the
   parts they reach by name — a call among functions, a type among types and modules, an import
   among both, a path opening with another crate's library name in that package, and
@@ -531,7 +550,9 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   or binary each a crate's root — with no `Cargo.toml` or `#[path]` read — and `Place::key`, a
   place written so no other writes it alike, each name after its length. `stored.rs` is what a
   file was read into as bytes an index keeps — Logos's own form, every length held to the bytes
-  left before anything is reserved for it, bytes that are not one whole store refused — and
+  left before anything is reserved for it, bytes that are not one whole store refused, a file's
+  routes written after everything else and only where it has any, so a store of a file with
+  none is the bytes it was before routes were read, and a count of none refused — and
   `PARSER`, the version an index keys every store by, so that a store is read only by the
   reader that wrote it; `tests/stored.rs` reads the fixture's files back as they were stored,
   refuses every store cut short or run on, reads every store with a byte changed without a
@@ -607,6 +628,10 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   with frontmatter, imports, exports and headings and components in code, and one repeating a
   heading — to its README's tables of parts and uses, worked out by hand, with its heading, naming,
   import, component and hashing rules on small pages, and seeded random pages and respacings;
+  `tests/routes.rs` holds the `tests/fixtures/routes/` service — a Python module of FastAPI and
+  Flask decorators and a router made with a prefix, an Express server, and a TypeScript client and
+  a Vue component calling them — to its README's tables of routes, worked out by hand, with its
+  method, base, placement and storage rules on small sources;
   `tests/cpp.rs` holds the `tests/fixtures/cppshapes/` repository — a C
   file and header, a C++ header and source: definitions in and outside their classes, overloads,
   a template and its specialization, an anonymous namespace and `static` functions, a `typedef`'d
@@ -840,7 +865,14 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   under `import-path` and direct, to the file it names — itself, a `.ts` or `.tsx` written as the
   `.js` it compiles to, with one of `TRIED`'s extensions after it, or a folder's `index` — from a
   file whose content is not what the compiler read, or to one the compiler never read, a
-  component among them, and never where the compiler read both,
+  component among them, and never where the compiler read both, and each HTTP route a file
+  requests (`http_paths`) joined, best effort under `http-path` and as a call, to the parts that
+  serve a route it meets — the same method or either any, the same number of segments, each the
+  same or a parameter on either side, one at least the same on both — whatever language either is
+  written in: to those whose parameters line up with its own most closely, a handler written for
+  the segment it writes before one with a parameter there, and to none more than one place apart,
+  nor to any where it meets more than three by a parameter of its own alone (`VAGUE`), a path
+  built from a choice the code makes naming none of them,
   a call where it reaches a function named as written and nothing writes the way, a `const`
   holding an arrow function among them; a name written once is one use, however many
   declarations the compiler names there — the first of them that adds to none
@@ -1006,6 +1038,10 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   reads joined by the path it is imported by and imports by, an MDX page's imports and the one
   section that writes a component joined to the component, and for the `tsmerge` fixture, one use for each
   name written, of the declaration that is not an addition, to that README.
+  `tests/routes_graph.rs` builds the graph for the syntax crate's `routes` fixture and holds each
+  request joined across Python, JavaScript, TypeScript and Vue to the handler serving its method
+  and path, with a request made twice, a part serving what it requests, handlers whose parameters
+  line up and requests too vague or crossing to name one, on small sources.
   `tests/language.rs` hands the indexer a toy language beside Rust, read through the `Language`
   interface alone — claimed, parsed, in the tree, decided on and read through its history — and
   indexes a Python file with the built-in set, its parts in the tree, each language handed the
@@ -1184,7 +1220,7 @@ Every file that can carry a comment starts with the SPDX header, followed by a b
 - Shell scripts (`.sh`): the same two lines with `#`, directly under the `#!` line.
 - PHP (`.php`): the same two lines with `//`, directly under the `<?php` line, since PHP prints
   whatever comes before it as the page's text.
-- Markdown: the two lines inside a leading `<!-- … -->` block.
+- Markdown and a Vue component: the two lines inside a leading `<!-- … -->` block.
 - MDX (`.mdx`): the two lines inside a leading `{/*` … `*/}` block, the comment MDX takes, directly
   under the YAML frontmatter where the page has one, with a blank line between.
 - A skill or agent definition under `.claude/` (`*.md`): the same block directly under the YAML
@@ -1253,7 +1289,8 @@ Where tests live:
   tables, views, routines, indexes and triggers, and comments, unclosed brackets, dollar tags,
   delimiters and duplicates, in Prisma many models, views, types and enums, and comments, open
   brackets and strings and duplicates, in MDX many sections, exports and components, and backticks,
-  an open fence and one heading written many times, and in
+  an open fence and one heading written many times, in Python and TypeScript many routes served
+  and requested, and in
   C and C++ many classes, methods, overloads and definitions outside their classes, many C
   functions and comments above one, and `#ifdef`s and namespaces nested deep, and in C# many
   types, members and overloads, a class of many overloads and comments above one member, and

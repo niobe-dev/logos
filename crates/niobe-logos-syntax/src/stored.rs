@@ -10,7 +10,9 @@
 //! the index keys each store by [`PARSER`], so a store is only ever read by
 //! the reader that wrote it. Reading never trusts a length: each is held to
 //! the bytes left before anything is reserved for it, and bytes left over
-//! after a whole store refuse it.
+//! after a whole store refuse it. A file's routes come last and only where
+//! it has any, so a store of a file with none is the bytes it was before
+//! routes were read; a count of none is therefore refused.
 
 use std::fmt;
 use std::ops::Range;
@@ -19,6 +21,7 @@ use niobe_logos_core::link::LinkKind;
 use niobe_logos_core::{NodeKind, Sha256, Symbol};
 
 use crate::reference::{Candidate, Path, Reference, Root, Rule};
+use crate::routes::{Endpoint, Role};
 use crate::{FileItems, Item, Span};
 
 /// The version of what [`crate::read_rust`] reads a file into and how it is
@@ -44,6 +47,12 @@ impl FileItems {
         out.count(self.duplicates.len());
         self.duplicates.iter().for_each(|symbol| out.symbol(symbol));
         out.count(self.unnamed);
+        if !self.endpoints.is_empty() {
+            out.count(self.endpoints.len());
+            self.endpoints
+                .iter()
+                .for_each(|endpoint| out.endpoint(endpoint));
+        }
         out.bytes
     }
 
@@ -58,6 +67,10 @@ impl FileItems {
         let surface = read.hash()?;
         let duplicates = read.many(Reader::symbol)?;
         let unnamed = read.count()?;
+        let endpoints = match read.left() {
+            0 => Vec::new(),
+            _ => read.endpoints()?,
+        };
         match read.at == bytes.len() {
             true => Ok(Self {
                 package,
@@ -67,6 +80,7 @@ impl FileItems {
                 surface,
                 duplicates,
                 unnamed,
+                endpoints,
             }),
             false => Err(Undecodable { at: read.at }),
         }
@@ -155,6 +169,15 @@ impl Writer {
         self.hash(&item.signature_hash);
         self.maybe(item.body_hash.as_ref(), Self::hash);
         self.maybe(item.surface_hash.as_ref(), Self::hash);
+    }
+
+    fn endpoint(&mut self, endpoint: &Endpoint) {
+        self.maybe(endpoint.from.as_ref(), Self::symbol);
+        self.tag(role(endpoint.role));
+        self.count(endpoint.line);
+        self.maybe(endpoint.method.as_ref(), |out, method| out.text(method));
+        self.count(endpoint.path.len());
+        endpoint.path.iter().for_each(|segment| self.text(segment));
     }
 
     fn reference(&mut self, reference: &Reference) {
@@ -352,6 +375,27 @@ impl Reader<'_> {
         })
     }
 
+    /// The routes a store ends with, where it has any: written only then,
+    /// so a count of none is not a store's.
+    fn endpoints(&mut self) -> Result<Vec<Endpoint>, Undecodable> {
+        let start = self.at;
+        let endpoints = self.many(Self::endpoint)?;
+        match endpoints.is_empty() {
+            true => Err(Undecodable { at: start }),
+            false => Ok(endpoints),
+        }
+    }
+
+    fn endpoint(&mut self) -> Result<Endpoint, Undecodable> {
+        Ok(Endpoint {
+            from: self.maybe(Self::symbol)?,
+            role: self.known(role_of)?,
+            line: self.count()?,
+            method: self.maybe(Self::text)?,
+            path: self.many(Self::text)?,
+        })
+    }
+
     fn reference(&mut self) -> Result<Reference, Undecodable> {
         Ok(Reference {
             from: self.maybe(Self::symbol)?,
@@ -402,6 +446,21 @@ const fn link_kind_of(tag: u8) -> Option<LinkKind> {
     }
 }
 
+const fn role(role: Role) -> u8 {
+    match role {
+        Role::Serves => 0,
+        Role::Requests => 1,
+    }
+}
+
+const fn role_of(tag: u8) -> Option<Role> {
+    match tag {
+        0 => Some(Role::Serves),
+        1 => Some(Role::Requests),
+        _ => None,
+    }
+}
+
 const fn rule(rule: Rule) -> u8 {
     match rule {
         Rule::UseDeclaration => 0,
@@ -417,6 +476,7 @@ const fn rule(rule: Rule) -> u8 {
         Rule::ReExport => 10,
         Rule::ImportPath => 11,
         Rule::JvmName => 12,
+        Rule::HttpPath => 13,
     }
 }
 
@@ -475,6 +535,9 @@ mod tests {
         }
         for known in Rule::ALL {
             assert_eq!(rule_of(rule(known)), Some(known));
+        }
+        for known in [Role::Serves, Role::Requests] {
+            assert_eq!(role_of(role(known)), Some(known));
         }
     }
 }

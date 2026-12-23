@@ -248,11 +248,11 @@ fn each_line_range_maps_to_the_node_written_by_hand() {
 /// that stores them so.
 const STORED: [(&str, &str); 2] = [
     (
-        "typescript/3",
+        "typescript/4",
         "sha256:d4a1711bd5b5945593838695c3e5897d6d63bb3a360392f760c6d419630b75fc",
     ),
     (
-        "javascript/3",
+        "javascript/4",
         "sha256:68101ddfffc41fdb154eef8aeacea77d8ce8fdb4a86c6c6416d4db77b7590516",
     ),
 ];

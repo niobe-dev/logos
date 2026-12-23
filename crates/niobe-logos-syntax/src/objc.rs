@@ -188,6 +188,7 @@ fn read(source: &str, path: &str) -> Result<FileItems, SyntaxError> {
         surface,
         duplicates,
         unnamed,
+        endpoints: Vec::new(),
     })
 }
 

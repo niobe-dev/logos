@@ -248,6 +248,7 @@ impl Language for Described {
             surface,
             duplicates,
             unnamed,
+            endpoints: Vec::new(),
         })
     }
 }

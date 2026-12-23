@@ -138,11 +138,14 @@ pub enum Rule {
     /// a Kotlin function called from Java, which javac names as a type of
     /// the function's name.
     JvmName,
+    /// An HTTP route one file requests, reaching the handler another
+    /// serves it with by its path, written whole in both.
+    HttpPath,
 }
 
 impl Rule {
     /// Every rule, for a test to hold each label to [`Label::new`].
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::UseDeclaration,
         Self::ImportedName,
         Self::GlobImport,
@@ -156,6 +159,7 @@ impl Rule {
         Self::ReExport,
         Self::ImportPath,
         Self::JvmName,
+        Self::HttpPath,
     ];
 
     /// The words the rule is shown by.
@@ -175,6 +179,7 @@ impl Rule {
             Self::ReExport => "re-export",
             Self::ImportPath => "import-path",
             Self::JvmName => "jvm-name",
+            Self::HttpPath => "http-path",
         }
     }
 
