@@ -298,7 +298,58 @@ fn a_repository_holding_only_code_a_language_reads_says_nothing_is_unread() {
     let status = text(&logos(&scratch, &cache, &["status"]).stdout);
 
     assert!(!indexed.contains("unread"), "{indexed}");
+    assert!(!indexed.contains("generated"), "{indexed}");
     assert!(status.contains("\nunread     none\n"), "{status}");
+    assert!(status.contains("\ngenerated  none\n"), "{status}");
+}
+
+#[test]
+fn code_generated_from_a_schema_is_counted_as_the_schemas_and_read_as_no_languages() {
+    let scratch = repository();
+    for (path, text) in [
+        (
+            "api/shapes.proto",
+            "syntax = \"proto3\";\npackage acme;\nmessage Square { int32 side = 1; }\n",
+        ),
+        (
+            "api/shapes.pb.go",
+            "package acme\n\ntype Square struct{ Side int32 }\n",
+        ),
+        ("gen/shapes_pb2.py", "class Square:\n    pass\n"),
+        (
+            "web/__generated__/SquareQuery.graphql.ts",
+            "export type SquareQuery = { side: number };\n",
+        ),
+        ("web/src/square.ts", "export const side = 1;\n"),
+        (
+            "app/lib/__generated__/square.data.gql.dart",
+            "class GSquareData {}\n",
+        ),
+    ] {
+        scratch.write(path, text.as_bytes());
+    }
+    scratch.commit_all();
+    let cache = scratch.cache("c");
+
+    let indexed = text(&logos(&scratch, &cache, &["index"]).stdout);
+    let status = text(&logos(&scratch, &cache, &["status"]).stdout);
+
+    assert!(!indexed.contains(" Go files"), "{indexed}");
+    assert!(!indexed.contains(" Python files"), "{indexed}");
+    assert!(indexed.contains("1 TypeScript files"), "{indexed}");
+    assert!(!indexed.contains("unread"), "{indexed}");
+    assert!(indexed.contains("1 Protobuf files"), "{indexed}");
+    assert!(
+        indexed.contains(
+            "\n  generated: 2 files from GraphQL, 2 files from Protobuf, \
+             counted as their schema's and not read\n"
+        ),
+        "{indexed}"
+    );
+    assert!(
+        status.contains("\ngenerated  2 files from GraphQL, 2 files from Protobuf\n"),
+        "{status}"
+    );
 }
 
 #[test]

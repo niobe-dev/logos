@@ -243,6 +243,21 @@ pub struct Tier {
     /// no part of it is in the graph and no use reaches it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unread: Vec<Unread>,
+    /// The code a generator wrote from a schema, counted by the schema
+    /// language, the most first: none of it is in the graph, since its
+    /// parts are the schema's own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub generated: Vec<Generated>,
+}
+
+/// How many files a generator wrote from one schema language.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Generated {
+    /// The schema language: `Protobuf`, `GraphQL`.
+    pub from: String,
+    /// How many files it was written into.
+    pub files: usize,
 }
 
 /// How many files hold code of one kind Logos does not read.

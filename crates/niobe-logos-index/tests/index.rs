@@ -18,8 +18,8 @@ use std::time::Duration;
 
 use niobe_logos_core::{CommitId, RepoPath, Sha256};
 use niobe_logos_index::{
-    HistoryCommit, HistoryPart, Index, IndexError, Indexed, PackageFile, Precise, PreciseFile,
-    Skipped, Snapshot, Stat, Store, Unread,
+    Generated, HistoryCommit, HistoryPart, Index, IndexError, Indexed, PackageFile, Precise,
+    PreciseFile, Skipped, Snapshot, Stat, Store, Unread,
 };
 
 /// A directory of its own under the system's temporary directory, taken
@@ -108,6 +108,10 @@ fn snapshot(files: &[(&str, &str)]) -> Snapshot {
                 files: 1,
             },
         ]),
+        generated: Some(vec![Generated {
+            from: "Protobuf".to_owned(),
+            files: 3,
+        }]),
         manifests: vec![
             PackageFile {
                 path: RepoPath::new("package.json").expect("a path"),
@@ -576,7 +580,9 @@ fn an_index_laid_out_before_unread_code_was_counted_keeps_its_snapshot_and_says_
         .expect("opens")
         .execute_batch(
             "DROP TABLE unread;
+             DROP TABLE generated;
              ALTER TABLE repositories DROP COLUMN counted;
+             ALTER TABLE repositories DROP COLUMN generated_counted;
              PRAGMA user_version = 4;",
         )
         .expect("laid out as before unread code was counted");
@@ -588,6 +594,38 @@ fn an_index_laid_out_before_unread_code_was_counted_keeps_its_snapshot_and_says_
         .expect("reads")
         .expect("the snapshot is kept");
     assert_eq!(read.unread, None, "never counted, which is not none");
+    assert_eq!(read.generated, None, "never counted either");
+    assert_eq!(read.files, saved.files);
+}
+
+#[test]
+fn an_index_laid_out_before_generated_code_was_counted_keeps_its_unread_code_and_says_it_was_not() {
+    let scratch = Scratch::new();
+    let mut index = scratch.open();
+    let files = [("a.rs", "fn a() {}")];
+    let saved = snapshot(&files);
+    index
+        .save(Path::new(ROOT), &saved, &stores(&files))
+        .expect("saves");
+    drop(index);
+    let file = scratch.cache().join("index.sqlite");
+    rusqlite::Connection::open(&file)
+        .expect("opens")
+        .execute_batch(
+            "DROP TABLE generated;
+             ALTER TABLE repositories DROP COLUMN generated_counted;
+             PRAGMA user_version = 5;",
+        )
+        .expect("laid out as before generated code was counted");
+
+    let index = scratch.open();
+
+    let read = index
+        .snapshot(Path::new(ROOT))
+        .expect("reads")
+        .expect("the snapshot is kept");
+    assert_eq!(read.generated, None, "never counted, which is not none");
+    assert_eq!(read.unread, saved.unread);
     assert_eq!(read.files, saved.files);
 }
 

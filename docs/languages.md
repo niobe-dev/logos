@@ -62,6 +62,10 @@ An added language that claims an extension a built-in language claims is not rea
 that claims an extension a language added before it claims. A language Logos is built with always
 reads its own files.
 
+No language, built in or added, reads a file a schema's generator wrote — `shapes.pb.go`,
+`shapes_pb2.py`, anything under `__generated__/` or `GPBMetadata/`. Such a file is counted as
+generated from its schema, whose own reader names its parts.
+
 ## The description
 
 Here is the description of Lua:

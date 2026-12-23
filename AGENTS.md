@@ -436,7 +436,12 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   more — so the index can say what it left out, beside the files a language refused as another
   kind (`SyntaxError::Holds`, MATLAB's `.m`): a file with no extension, a dotfile and one of a
   kind the table does not name are counted as nothing; a Vue, Svelte or Astro file is read, and
-  so counted by no kind. `grammar.rs` is the node
+  so counted by no kind. `generated.rs` names a file a generator wrote from a schema by the path
+  the generator writes, in its own case — `.pb.go`, `_pb2.py`, `.pb.swift`, every file under
+  `GPBMetadata/` or `__generated__/`, `models_gen.go` — and the schema language it was written
+  from, so the index counts it as the schema's and reads it as no language's, since its parts are
+  the schema's own; a generator whose files are named as hand-written code is — protoc's Java and
+  C#, gqlgen's `generated.go` — is not named, and its files are read. `grammar.rs` is the node
   kinds the reader acts on, per grammar — a `Grammar` borrows its tables, so a described
   language's is made from its description — and the kinds a hash marks where they start and end
   (`marked`): Python's blocks and statements, since indentation is no token, so a statement
@@ -637,7 +642,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   it looked like on disk and whether it lies over the commit, each file skipped and why, and each
   manifest listed with the package it names (`PackageFile`, read back alone by `manifests_of`),
   and how many files of each kind of code no language reads it holds (`Unread`, `None` for a
-  snapshot an index laid out before they were counted kept, which says so) —
+  snapshot an index laid out before they were counted kept, which says so), and how many files a
+  generator wrote from each schema language (`Generated`, `None` the same way) —
   replaced in one transaction, which writes only the rows that differ, so a writer killed on the
   way or another saving at once leaves the old snapshot or the new, and refused where it names a file whose store is kept
   nowhere. Beside each snapshot, what each compiler-grade indexer last found (`Precise`), keyed by
@@ -727,7 +733,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   an unknown argument shown through `printable.rs`, since a terminal acts on what it is sent.
   `index` builds the index of the repository the working directory is in, and `status` says what
   it covers — the commit, when it was taken, the files lying over the commit and those not read
-  and why, and the code no language reads by its kind, the most first (`unread`) — both
+  and why, the code no language reads by its kind, the most first (`unread`), and the code
+  generated from a schema by the schema language, which no language reads (`generated`) — both
   from the index in the cache directory `cache.rs` names: `LOGOS_CACHE_DIR`, else
   `$XDG_CACHE_HOME/logos`, else the platform's own, an absolute path only, refused where it lies
   inside the repository. Every run reads its languages as the built-in set and those the user
@@ -854,7 +861,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   that commit (`changed_since`); its work facet, the commits that changed it per type of work,
   its own and with the parts under it; and attention said as not read, never as nothing; and
   `graph`, a level's parts and links; `node` and `graph` each with the tier its uses were read
-  at and the code no language reads, by kind; each cut to its budget. `history.rs` reads the newest 5,000
+  at, the code no language reads, by kind, and the code generated from a schema, by the schema
+  language; each cut to its budget. `history.rs` reads the newest 5,000
   commits into the index where it does not keep them, a hundred at a time: each version of a
   file a language claims that a batch stands on parsed once by the syntax tier, a removed line put on the narrowest
   part holding it before the commit and an added one on the narrowest after, and the parts the

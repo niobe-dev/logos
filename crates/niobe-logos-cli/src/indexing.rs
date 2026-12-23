@@ -17,7 +17,7 @@ use std::thread;
 
 use niobe_logos_core::{CommitId, RepoPath, Sha256};
 use niobe_logos_index::{
-    Index, IndexError, Indexed, PackageFile, Skipped, Snapshot, Stat, Store, Unread,
+    Generated, Index, IndexError, Indexed, PackageFile, Skipped, Snapshot, Stat, Store, Unread,
 };
 use niobe_logos_repo::{Git, GitError, Limits, Root};
 use niobe_logos_syntax::{
@@ -103,6 +103,10 @@ pub struct Report {
     /// The files listed that no language claims and that hold code of a
     /// kind Logos names, counted by kind, the most first.
     pub unread: Vec<Unread>,
+    /// The files listed that a generator wrote from a schema, counted by
+    /// the schema language, the most first: neither claimed nor unread, since
+    /// their parts are the schema's.
+    pub generated: Vec<Generated>,
 }
 
 /// Indexes the repository at `root`, which git listed as `listed`, into
@@ -131,6 +135,7 @@ pub fn index(
     let claimed: Vec<Claimed<'_>> = listed
         .paths
         .iter()
+        .filter(|path| niobe_logos_syntax::generated::source(path).is_none())
         .filter_map(|path| {
             let language = languages.of(path)?;
             let place = language.place(path, &around);
@@ -162,6 +167,7 @@ pub fn index(
     let outcome = parse_new(index, read)?;
     refused(&mut report, &outcome.held);
     report.unread = unread(&listed.paths, languages, &outcome.held);
+    report.generated = generated(&listed.paths);
     report.reused = outcome.reused;
     report.parsed = outcome.stores.len();
     report.skipped = outcome.skipped.len();
@@ -181,6 +187,7 @@ pub fn index(
         skipped,
         manifests,
         unread: Some(report.unread.clone()),
+        generated: Some(report.generated.clone()),
     };
     index
         .save(root, &snapshot, &outcome.stores)
@@ -211,7 +218,9 @@ fn unread(paths: &[RepoPath], languages: &Languages, held: &[Held]) -> Vec<Unrea
     let mut counted: BTreeMap<&'static str, usize> = BTreeMap::new();
     let kinds = paths
         .iter()
-        .filter(|path| languages.of(path).is_none())
+        .filter(|path| {
+            languages.of(path).is_none() && niobe_logos_syntax::generated::source(path).is_none()
+        })
         .filter_map(niobe_logos_syntax::unread::kind)
         .chain(held.iter().map(|file| file.kind));
     for kind in kinds {
@@ -227,6 +236,29 @@ fn unread(paths: &[RepoPath], languages: &Languages, held: &[Held]) -> Vec<Unrea
         .collect();
     unread.sort_by(|a, b| b.files.cmp(&a.files).then_with(|| a.kind.cmp(&b.kind)));
     unread
+}
+
+/// The files of `paths` a generator wrote from a schema, counted by the
+/// schema language, the most first and languages of as many files in the
+/// order of their names.
+fn generated(paths: &[RepoPath]) -> Vec<Generated> {
+    let mut counted: BTreeMap<&'static str, usize> = BTreeMap::new();
+    for from in paths
+        .iter()
+        .filter_map(niobe_logos_syntax::generated::source)
+    {
+        let files = counted.entry(from).or_default();
+        *files = files.saturating_add(1);
+    }
+    let mut generated: Vec<Generated> = counted
+        .into_iter()
+        .map(|(from, files)| Generated {
+            from: from.to_owned(),
+            files,
+        })
+        .collect();
+    generated.sort_by(|a, b| b.files.cmp(&a.files).then_with(|| a.from.cmp(&b.from)));
+    generated
 }
 
 /// What the files of the repository at `root` are placed by: the root's

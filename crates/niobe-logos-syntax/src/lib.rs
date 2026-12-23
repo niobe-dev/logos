@@ -28,6 +28,7 @@ mod components;
 mod cpp;
 mod csharp;
 mod described;
+pub mod generated;
 mod go;
 mod grammar;
 mod graphql;

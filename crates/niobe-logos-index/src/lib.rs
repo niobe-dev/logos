@@ -104,6 +104,19 @@ pub struct Snapshot {
     /// Logos names, counted by kind, the most first; `None` where the
     /// snapshot was saved before they were counted, which is not none.
     pub unread: Option<Vec<Unread>>,
+    /// The files listed that a generator wrote from a schema, counted by
+    /// the schema language, the most first, and read as no language's code;
+    /// `None` where the snapshot was saved before they were counted.
+    pub generated: Option<Vec<Generated>>,
+}
+
+/// How many files listed a generator wrote from one schema language.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Generated {
+    /// The schema language, as its reader is named: `Protobuf`, `GraphQL`.
+    pub from: String,
+    /// How many files it was written into.
+    pub files: usize,
 }
 
 /// How many files listed hold code of one kind no reader reads.
@@ -161,7 +174,7 @@ pub const FILE: &str = "index.sqlite";
 
 /// The version of the tables below. An index of another version is
 /// emptied and laid out again, since it is a cache.
-const SCHEMA: i64 = 5;
+const SCHEMA: i64 = 6;
 
 /// How long a writer waits for another to finish before giving up.
 const BUSY: Duration = Duration::from_secs(30);
@@ -180,7 +193,8 @@ const TABLES: &str = "
         head TEXT,
         taken INTEGER NOT NULL,
         listed INTEGER NOT NULL,
-        counted INTEGER NOT NULL DEFAULT 0
+        counted INTEGER NOT NULL DEFAULT 0,
+        generated_counted INTEGER NOT NULL DEFAULT 0
     );
     CREATE TABLE IF NOT EXISTS files (
         repository INTEGER NOT NULL REFERENCES repositories (id) ON DELETE CASCADE,
@@ -206,6 +220,12 @@ const TABLES: &str = "
         kind TEXT NOT NULL,
         files INTEGER NOT NULL,
         PRIMARY KEY (repository, kind)
+    ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS generated (
+        repository INTEGER NOT NULL REFERENCES repositories (id) ON DELETE CASCADE,
+        source TEXT NOT NULL,
+        files INTEGER NOT NULL,
+        PRIMARY KEY (repository, source)
     ) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS skipped (
         repository INTEGER NOT NULL REFERENCES repositories (id) ON DELETE CASCADE,
@@ -274,6 +294,14 @@ const FROM_BEFORE_UNREAD: &str = "
     ALTER TABLE repositories ADD COLUMN counted INTEGER NOT NULL DEFAULT 0;
 ";
 
+/// The layout before the code generated from a schema was counted:
+/// everything is kept, each snapshot marked as never having counted it.
+const BEFORE_GENERATED: i64 = 5;
+
+const FROM_BEFORE_GENERATED: &str = "
+    ALTER TABLE repositories ADD COLUMN generated_counted INTEGER NOT NULL DEFAULT 0;
+";
+
 const FROM_BEFORE_INDEXERS: &str = "
     ALTER TABLE precise_files RENAME TO precise_files_before;
     ALTER TABLE precise RENAME TO precise_before;
@@ -295,6 +323,7 @@ const DROP: &str = "
     DROP TABLE IF EXISTS precise_files;
     DROP TABLE IF EXISTS precise;
     DROP TABLE IF EXISTS unread;
+    DROP TABLE IF EXISTS generated;
     DROP TABLE IF EXISTS skipped;
     DROP TABLE IF EXISTS manifests;
     DROP TABLE IF EXISTS files;
@@ -368,13 +397,17 @@ impl Index {
             transaction.pragma_query_value(None, "user_version", |row| row.get(0))?;
         let carried = version == BEFORE_INDEXERS;
         let uncounted = carried || version == BEFORE_UNREAD;
+        let ungenerated = uncounted || version == BEFORE_GENERATED;
         if carried {
             transaction.execute_batch(FROM_BEFORE_INDEXERS)?;
-        } else if version != SCHEMA && !uncounted {
+        } else if version != SCHEMA && !ungenerated {
             transaction.execute_batch(DROP)?;
         }
         if uncounted {
             transaction.execute_batch(FROM_BEFORE_UNREAD)?;
+        }
+        if ungenerated {
+            transaction.execute_batch(FROM_BEFORE_GENERATED)?;
         }
         transaction.pragma_update(None, "user_version", SCHEMA)?;
         transaction.execute_batch(TABLES)?;
@@ -412,10 +445,11 @@ impl Index {
     /// The repository at `root` as last indexed, its files in path order.
     pub fn snapshot(&self, root: &Path) -> Result<Option<Snapshot>, IndexError> {
         let key = root.as_os_str().as_encoded_bytes();
-        let found: Option<(i64, Option<String>, i64, i64, bool)> = self
+        let found: Option<(i64, Option<String>, i64, i64, bool, bool)> = self
             .connection
             .query_row(
-                "SELECT id, head, taken, listed, counted FROM repositories WHERE root = ?1",
+                "SELECT id, head, taken, listed, counted, generated_counted
+                 FROM repositories WHERE root = ?1",
                 params![key],
                 |row| {
                     Ok((
@@ -424,12 +458,13 @@ impl Index {
                         row.get(2)?,
                         row.get(3)?,
                         row.get(4)?,
+                        row.get(5)?,
                     ))
                 },
             )
             .optional()
             .map_err(|error| self.failed("read a repository", &error))?;
-        let Some((id, head, taken, listed, counted)) = found else {
+        let Some((id, head, taken, listed, counted, generated)) = found else {
             return Ok(None);
         };
         let head = head
@@ -443,32 +478,60 @@ impl Index {
             skipped: self.skipped(id)?,
             manifests: self.manifests(id)?,
             unread: counted.then(|| self.unread(id)).transpose()?,
+            generated: generated.then(|| self.generated(id)).transpose()?,
         }))
     }
 
     fn unread(&self, id: i64) -> Result<Vec<Unread>, IndexError> {
-        let read = |what: &dyn fmt::Display| self.failed("read the unread code", what);
+        let counted = self.counted(
+            "SELECT kind, files FROM unread WHERE repository = ?1 ORDER BY files DESC, kind",
+            id,
+            "read the unread code",
+        )?;
+        Ok(counted
+            .into_iter()
+            .map(|(kind, files)| Unread { kind, files })
+            .collect())
+    }
+
+    fn generated(&self, id: i64) -> Result<Vec<Generated>, IndexError> {
+        let counted = self.counted(
+            "SELECT source, files FROM generated WHERE repository = ?1
+             ORDER BY files DESC, source",
+            id,
+            "read the generated code",
+        )?;
+        Ok(counted
+            .into_iter()
+            .map(|(from, files)| Generated { from, files })
+            .collect())
+    }
+
+    /// The names and counts `query` selects for the repository `id`, in
+    /// its order; `doing` says what failed where one cannot be read.
+    fn counted(
+        &self,
+        query: &str,
+        id: i64,
+        doing: &'static str,
+    ) -> Result<Vec<(String, usize)>, IndexError> {
+        let read = |what: &dyn fmt::Display| self.failed(doing, what);
         let mut statement = self
             .connection
-            .prepare(
-                "SELECT kind, files FROM unread WHERE repository = ?1
-                 ORDER BY files DESC, kind",
-            )
+            .prepare(query)
             .map_err(|error| read(&error))?;
         let rows = statement
             .query_map(params![id], |row| {
                 Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
             })
             .map_err(|error| read(&error))?;
-        let mut unread = Vec::new();
+        let mut counted = Vec::new();
         for row in rows {
-            let (kind, files) = row.map_err(|error| read(&error))?;
-            unread.push(Unread {
-                kind,
-                files: usize::try_from(files).map_err(|_| self.corrupt("a count"))?,
-            });
+            let (name, files) = row.map_err(|error| read(&error))?;
+            let files = usize::try_from(files).map_err(|_| self.corrupt("a count"))?;
+            counted.push((name, files));
         }
-        Ok(unread)
+        Ok(counted)
     }
 
     fn files(&self, id: i64) -> Result<Vec<Indexed>, IndexError> {
@@ -890,6 +953,14 @@ fn write(
         let files = i64::try_from(counted.files).unwrap_or(i64::MAX);
         unread.execute(params![id, counted.kind, files])?;
     }
+    transaction.execute("DELETE FROM generated WHERE repository = ?1", params![id])?;
+    let mut generated = transaction.prepare(
+        "INSERT OR REPLACE INTO generated (repository, source, files) VALUES (?1, ?2, ?3)",
+    )?;
+    for counted in snapshot.generated.iter().flatten() {
+        let files = i64::try_from(counted.files).unwrap_or(i64::MAX);
+        generated.execute(params![id, counted.from, files])?;
+    }
     Ok(())
 }
 
@@ -933,12 +1004,20 @@ fn repository(transaction: &Connection, root: &Path, snapshot: &Snapshot) -> Res
     let listed = i64::try_from(snapshot.listed).unwrap_or(i64::MAX);
     let head = snapshot.head.as_ref().map(CommitId::as_str);
     let id = transaction.query_row(
-        "INSERT INTO repositories (root, head, taken, listed, counted) VALUES (?1, ?2, ?3, ?4, ?5)
+        "INSERT INTO repositories (root, head, taken, listed, counted, generated_counted)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
          ON CONFLICT (root) DO UPDATE SET
              head = excluded.head, taken = excluded.taken, listed = excluded.listed,
-             counted = excluded.counted
+             counted = excluded.counted, generated_counted = excluded.generated_counted
          RETURNING id",
-        params![key, head, snapshot.taken, listed, snapshot.unread.is_some()],
+        params![
+            key,
+            head,
+            snapshot.taken,
+            listed,
+            snapshot.unread.is_some(),
+            snapshot.generated.is_some()
+        ],
         |row| row.get(0),
     )?;
     Ok(id)

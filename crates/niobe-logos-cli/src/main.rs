@@ -24,7 +24,7 @@ use niobe_logos_cli::graph::{self, Graph, Loaded};
 use niobe_logos_cli::{cache, history, indexing, languages, precise};
 use niobe_logos_core::printable::{Shape, defuse, defuse_bytes};
 use niobe_logos_core::{Link, NodeId, RepoPath};
-use niobe_logos_index::{Index, Snapshot, Unread};
+use niobe_logos_index::{Generated, Index, Snapshot, Unread};
 use niobe_logos_repo::{Git, Limits, Program};
 use niobe_logos_syntax::{Indexer, Language, Languages};
 
@@ -136,7 +136,9 @@ since its compiler last ran, or never compiled, is read from the text alone,
 and says best effort; a TypeScript, JavaScript, Go, Java, Kotlin, C, C++ or C#
 file's links come from its compiler alone, a Java call of a Kotlin function
 joined as a best effort; Swift's, Objective-C's and PHP's parts and the
-schemas' are read with no compiler and no links, and a .m file of MATLAB is counted as unread.
+schemas' are read with no compiler and no links, a file generated from a
+schema (.pb.go, _pb2.py, __generated__/) is counted as the schema's and not
+read, and a .m file of MATLAB is counted as unread.
 
 A language Logos is not built with is added in the user's config directory
 (LOGOS_CONFIG_DIR, else XDG_CONFIG_HOME, else ~/.config, under logos/languages):
@@ -489,7 +491,7 @@ fn index_syntax(place: &mut Place, started: Instant) -> Result<String, Failure> 
         None => "no commit yet".to_owned(),
     };
     Ok(format!(
-        "indexed {}\n  {} of {} listed: {} parsed, {} found in the index, {} unchanged, {} not read\n{}{}  {commit}, {} of the files lying over it\n  index {}, {} ms\n",
+        "indexed {}\n  {} of {} listed: {} parsed, {} found in the index, {} unchanged, {} not read\n{}{}{}  {commit}, {} of the files lying over it\n  index {}, {} ms\n",
         shown(&place.root),
         claimed(
             report
@@ -505,6 +507,13 @@ fn index_syntax(place: &mut Place, started: Instant) -> Result<String, Failure> 
         match report.unread.is_empty() {
             true => String::new(),
             false => format!("  unread: {}\n", unread_counted(&report.unread)),
+        },
+        match report.generated.is_empty() {
+            true => String::new(),
+            false => format!(
+                "  generated: {}, counted as their schema's and not read\n",
+                generated_counted(&report.generated)
+            ),
         },
         match place.refused_languages {
             0 => String::new(),
@@ -526,6 +535,21 @@ fn unread_counted(unread: &[Unread]) -> String {
                 "{} {} files",
                 kind.files,
                 defuse(&kind.kind, Shape::Line, PATH_SHOWN)
+            )
+        })
+        .collect();
+    counted.join(", ")
+}
+
+/// The code generated from a schema, in words: `12 files from Protobuf`.
+fn generated_counted(generated: &[Generated]) -> String {
+    let counted: Vec<String> = generated
+        .iter()
+        .map(|from| {
+            format!(
+                "{} files from {}",
+                from.files,
+                defuse(&from.from, Shape::Line, PATH_SHOWN)
             )
         })
         .collect();
@@ -926,6 +950,12 @@ fn described(snapshot: &Snapshot, languages: &Languages, now: i64) -> String {
         Some(unread) => unread_counted(unread),
     };
     out.push_str(&format!("unread     {unread}\n"));
+    let generated = match snapshot.generated.as_deref() {
+        None => "not counted yet: `logos index` counts it".to_owned(),
+        Some([]) => "none".to_owned(),
+        Some(generated) => generated_counted(generated),
+    };
+    out.push_str(&format!("generated  {generated}\n"));
     let overlaid: Vec<&str> = snapshot
         .files
         .iter()

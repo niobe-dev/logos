@@ -39,7 +39,10 @@ no links, and a `.m` file of MATLAB is told from Objective-C by its text; PHP's 
 hashed too, named as `scip-php` would name them, which Logos does not run, since it loads the
 repository's code through Composer's autoloader, so PHP files make no links either; a schema's messages, services and RPCs, or its types and fields,
 are read and hashed as parts of their own, the one place two services in different languages both
-write down what passes between them, and make no links yet), says what the index covers, the code no language reads among it (`logos status`), and the
+write down what passes between them, and make no links yet, while the code generated from them —
+`.pb.go`, `_pb2.py`, `__generated__/` — is counted as the schema's rather than read), says what the
+index covers, the code no language reads among it and the code generated from a schema
+(`logos status`), and the
 links between the parts under a path (`logos links`), and keeps decisions as records on the part
 they are about (`logos decide`, `logos decisions`, `logos init`; the format is in
 [`docs/records.md`](docs/records.md)). It reads from git what kind of work changed each part, and
