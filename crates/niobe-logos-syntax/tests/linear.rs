@@ -3,7 +3,8 @@
 
 //! Reading a file four times as long, and resolving its uses, takes about
 //! four times as long, in Rust, Python, TypeScript, JavaScript, Go, Java,
-//! Kotlin, Swift, Objective-C, C, C++, C#, PHP, Protobuf, GraphQL and SQL, for
+//! Kotlin, Swift, Objective-C, C, C++, C#, PHP, Protobuf, GraphQL, SQL and
+//! Prisma, for
 //! each shape of file that a reader going back over what it read would
 //! take sixteen times as long on.
 //!
@@ -21,8 +22,8 @@ use std::time::{Duration, Instant};
 
 use niobe_logos_core::RepoPath;
 use niobe_logos_syntax::{
-    CSharp, Cpp, Go, GraphQl, Java, JavaScript, Kotlin, Language, ObjectiveC, Php, Protobuf,
-    Python, ReadFile, Reading, Sql, Surroundings, Swift, TypeScript, read_rust, resolve,
+    CSharp, Cpp, Go, GraphQl, Java, JavaScript, Kotlin, Language, ObjectiveC, Php, Prisma,
+    Protobuf, Python, ReadFile, Reading, Sql, Surroundings, Swift, TypeScript, read_rust, resolve,
 };
 
 /// How many items the shorter file of each pair holds.
@@ -1172,6 +1173,49 @@ fn sql_comments_brackets_dollars_delimiters_and_one_name_written_many_times_read
                 "$a $b$ ".repeat(count),
                 "DELIMITER //\nCREATE PROCEDURE p() BEGIN SELECT 1; END //\nDELIMITER ;\nGO\n"
                     .repeat(count / 10),
+                "(".repeat(count)
+            )
+        },
+    );
+}
+
+fn read_prisma_file(source: &str) {
+    read_script_file(&Prisma, "m.prisma", source);
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn many_prisma_models_views_types_and_enums_read_in_linear_time() {
+    assert_linear_in("prisma blocks", read_prisma_file, |count| {
+        (0..count)
+            .map(|at| {
+                format!(
+                    "/// Doc {at}.\nmodel M{at} {{\n  id Int @id @default(autoincrement())\n  \
+                     // Why.\n  name String @default(\"}}{{\") // said\n  \
+                     rel M{at}[] @relation(fields: [id],\n    references: [id])\n  \
+                     @@index([name])\n}}\nview V{at} {{\n  n Int @unique\n}}\n\
+                     type T{at} {{\n  x Float\n}}\nenum E{at} {{\n  A\n  B\n}}\n\
+                     generator g{at} {{\n  provider = \"x\"\n}}\n"
+                )
+            })
+            .collect()
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn prisma_comments_open_brackets_and_one_name_written_many_times_read_in_linear_time() {
+    assert_linear_in(
+        "prisma comments, open brackets and duplicates",
+        read_prisma_file,
+        |count| {
+            format!(
+                "model\n{}{}{}model A {{\n{}{}\n{}",
+                "// Said.\n".repeat(count),
+                "model A {\n  a Int\n}\n".repeat(count),
+                "datasource d {\n".repeat(count / 10),
+                "  a Int\n".repeat(count),
+                "  b Int @default(\"".repeat(count),
                 "(".repeat(count)
             )
         },

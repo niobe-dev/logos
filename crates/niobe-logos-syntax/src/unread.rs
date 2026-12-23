@@ -62,7 +62,6 @@ const KINDS: &[(&str, &[&str])] = &[
     ("Sass", &["scss", "sass"]),
     ("Less", &["less"]),
     ("Thrift", &["thrift"]),
-    ("Prisma", &["prisma"]),
     ("Terraform", &["tf"]),
     ("HCL", &["hcl"]),
     ("Nix", &["nix"]),

@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) Viacheslav Shynkarenko
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+/// A drawing and the shapes on it.
+model Drawing {
+  id     Int     @id @default(autoincrement())
+  title  String  @db.VarChar(200)
+  shapes Shape[]
+
+  @@map("drawings")
+}
+
+// A shape on a drawing.
+model Shape {
+  id        Int      @id @default(autoincrement())
+  label     String   @default("{none}")
+  fill      Fill     @default(NONE)
+  drawing   Drawing  @relation(fields: [drawingId],
+                              references: [id])
+  drawingId Int
+
+  @@index([drawingId])
+}
+
+enum Fill {
+  NONE
+  SOLID
+}
+
+view ShapeCount {
+  drawingId Int @unique
+  shapes    Int
+}

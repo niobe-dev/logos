@@ -159,7 +159,7 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   (`file_named`) and which it names where they are declared as it names a use
   (`declared_outside_functions`), and resolves the uses of the files it read by its
   own rules (`Language::resolve`); `Languages` is the set a run reads in — Rust, Python,
-  TypeScript, JavaScript, Vue, Svelte, Astro, Go, Java, Kotlin, Swift, Objective-C, C and C++, C#, PHP, Protobuf, GraphQL and SQL built in, no two naming one parser, a file read in the first that claims it, and its uses resolved by
+  TypeScript, JavaScript, Vue, Svelte, Astro, Go, Java, Kotlin, Swift, Objective-C, C and C++, C#, PHP, Protobuf, GraphQL, SQL and Prisma built in, no two naming one parser, a file read in the first that claims it, and its uses resolved by
   that language alone (`Languages::resolve`), so no Rust rule joins a Python use — and nothing
   outside a language's own module names its extension, its reader or its indexer. A language
   the user adds joins the set after the built-in ones (`Languages::built_in_and`), refused
@@ -391,6 +391,18 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   left out of the hash, which takes every token but comments, each unquoted word in lower case.
   Any other statement — `ALTER`, `INSERT`, `CREATE SCHEMA` — is no part, so a migration's `ALTER
   TABLE` leaves the table's hashes as its `CREATE` wrote them. Its surface is every statement.
+  `prisma.rs` is `Prisma`, `.prisma` read with no grammar as SQL is, since a schema is a sequence
+  of blocks, `keyword Name { … }`, each field one line of its body: a lexer of double-quoted
+  strings with backslash escapes and `//` comments, `///` documentation among them, and the
+  braces and brackets counted, so a brace in an attribute's string ends no block and a field whose
+  attribute's arguments break over lines runs on to the line that closes them. The manager
+  `prisma`, the package `.`, a name kept as written; a `model`, a `view`, a composite `type` and an
+  `enum` each a type, and each field of the first three a term under it; a `datasource`, a
+  `generator`, a block attribute (`@@index`) and an enum's value no part. A comment opening its
+  line directly above a block or a field is in its span, and one after code on its line is that
+  code's. A signature is the block's head or the field's line, its name left out of the hash, which
+  takes every token but comments; a block's body its braces and all in them. Its surface is the
+  whole file but its comments.
   `cpp.rs` is `Cpp`, C and C++ read as one
   language (`.c` with tree-sitter's C grammar; `.h`, `.cc`, `.cpp`, `.cxx`, `.hpp` and the other
   C++ extensions, in any case, with its C++ grammar, which reads a C header with fewer errors than
@@ -452,7 +464,7 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   `Directory.Packages.props` MSBuild would import from above the work directory turned off by the
   environment, which MSBuild reads as properties before importing any. A type a package defines
   or a file a source generator writes is not there. `unread.rs` names the kind of code a file no
-  language reads holds by its extension, case ignored — a Kotlin script, Objective-C++, MDX, Prisma and some forty
+  language reads holds by its extension, case ignored — a Kotlin script, Objective-C++, MDX and some forty
   more — so the index can say what it left out, beside the files a language refused as another
   kind (`SyntaxError::Holds`, MATLAB's `.m`): a file with no extension, a dotfile and one of a
   kind the table does not name are counted as nothing; a Vue, Svelte or Astro file is read, and
@@ -575,7 +587,11 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   `tests/fixtures/sqlshapes/` files — a PostgreSQL schema, MySQL procedures between `DELIMITER`
   lines, T-SQL objects in `GO` batches and two migrations — to its README's tables, worked out by
   hand, how statements are split, its naming, hashing and surface rules on small sources, and
-  seeded random sources and respacings as Go's are;
+  seeded random sources and respacings as Go's are; `tests/prisma.rs` holds the
+  `tests/fixtures/prismashapes/` files — a schema with its datasource, generator, models, an enum
+  and a view, and a composite type in a second file — to its README's tables, worked out by hand,
+  with its block, comment, hashing and surface rules on small sources, and seeded random sources
+  and respacings as Go's are;
   `tests/cpp.rs` holds the `tests/fixtures/cppshapes/` repository — a C
   file and header, a C++ header and source: definitions in and outside their classes, overloads,
   a template and its specialization, an anonymous namespace and `static` functions, a `typedef`'d
@@ -1141,9 +1157,9 @@ Every file that can carry a comment starts with the SPDX header, followed by a b
 ```
 
 - Rust (`.rs`): `//` comments, before any `//!` doc comment or `#![…]` attribute.
-- TypeScript, JavaScript, Go, Java, Kotlin, Swift, Objective-C, Protobuf, C, C++ and C# (`.ts`,
+- TypeScript, JavaScript, Go, Java, Kotlin, Swift, Objective-C, Protobuf, C, C++, C# and Prisma (`.ts`,
   `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.go`, `.java`, `.kt`, `.swift`, `.m`,
-  `.proto`, `.c`, `.h`, `.cc`, `.cpp`, `.hpp`, `.cs`) and a
+  `.proto`, `.c`, `.h`, `.cc`, `.cpp`, `.hpp`, `.cs`), Prisma (`.prisma`) and a
   `go.mod`:
   the same two lines with `//`.
 - TOML, YAML, Python, GraphQL (`.graphql`, `.gql`), `.gitignore`, `.gitattributes`: the same two
@@ -1217,7 +1233,8 @@ Where tests live:
   messages, services and RPCs, and comments, duplicates and messages nested deep, in GraphQL many
   definitions of every kind, and a type of many fields, comments and duplicates, in SQL many
   tables, views, routines, indexes and triggers, and comments, unclosed brackets, dollar tags,
-  delimiters and duplicates, and in
+  delimiters and duplicates, in Prisma many models, views, types and enums, and comments, open
+  brackets and strings and duplicates, and in
   C and C++ many classes, methods, overloads and definitions outside their classes, many C
   functions and comments above one, and `#ifdef`s and namespaces nested deep, and in C# many
   types, members and overloads, a class of many overloads and comments above one member, and

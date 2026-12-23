@@ -22,7 +22,7 @@ meant for any coding agent.
 ## Status
 
 **Early.** This build indexes a repository's Rust, Python, TypeScript, JavaScript, Go, Java, Kotlin,
-Swift, Objective-C, C, C++, C# and PHP files, its Protocol Buffers and GraphQL schemas, the tables, views and routines its SQL creates, and the scripts of its Vue, Svelte and Astro components (`logos index`, with `--precise` for the compiler's view through `rust-analyzer` for
+Swift, Objective-C, C, C++, C# and PHP files, its Protocol Buffers and GraphQL schemas, the tables, views and routines its SQL creates, its Prisma models, and the scripts of its Vue, Svelte and Astro components (`logos index`, with `--precise` for the compiler's view through `rust-analyzer` for
 Rust, `scip-python` for Python, `scip-typescript` for TypeScript and JavaScript, `scip-go` for Go,
 `scip-java` for Java, which compiles with the JDK's `javac` and runs no Maven or Gradle build,
 `scip-java` again for Kotlin, its Kotlin analysis handed the classes `javac` built of the Java, and
@@ -41,7 +41,8 @@ repository's code through Composer's autoloader, so PHP files make no links eith
 are read and hashed as parts of their own, the one place two services in different languages both
 write down what passes between them, and make no links yet, as are the tables and their columns, the
 views, types, routines, indexes and triggers a SQL file's `CREATE` statements make, in any of the
-common dialects, read by their statements rather than by a grammar, while the code generated from a schema —
+common dialects, read by their statements rather than by a grammar, and a Prisma schema's models,
+views, types and enums and their fields, while the code generated from a schema —
 `.pb.go`, `_pb2.py`, `__generated__/` — is counted as the schema's rather than read), says what the
 index covers, the code no language reads among it and the code generated from a schema
 (`logos status`), and the

@@ -13,7 +13,8 @@
 //! ([`Kotlin`]), Swift ([`Swift`]), Objective-C ([`ObjectiveC`]), C and C++
 //! ([`Cpp`]), C# ([`CSharp`]) and PHP ([`Php`]), the schemas of Protocol
 //! Buffers ([`Protobuf`]) and GraphQL ([`GraphQl`]), the objects SQL
-//! creates ([`Sql`]), and each language a description adds. A part is named as
+//! creates ([`Sql`]), the models of Prisma ([`Prisma`]), and each language a
+//! description adds. A part is named as
 //! its language's compiler-grade indexer names it, so that the compiler
 //! tier's answer joins it by name, and is found again by its hashes where
 //! the two names differ.
@@ -38,6 +39,7 @@ mod language;
 mod layout;
 mod objc;
 mod php;
+mod prisma;
 mod proto;
 mod python;
 mod reference;
@@ -72,6 +74,7 @@ pub use language::{
 pub use layout::{Place, place};
 pub use objc::{MATLAB, OBJC_PARSER, ObjectiveC, objective_c};
 pub use php::{PHP_PARSER, Php};
+pub use prisma::{PRISMA_PARSER, Prisma};
 pub use proto::{PROTO_PARSER, Protobuf};
 pub use python::{PYTHON_PARSER, Python, module_name};
 pub use reference::{Candidate, Path, Reference, Root, Rule};

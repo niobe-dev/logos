@@ -84,7 +84,7 @@ pub fn rule_for(path: &str) -> Option<Rule> {
     match Path::new(name).extension().and_then(|e| e.to_str()) {
         Some(
             "rs" | "ts" | "tsx" | "mts" | "cts" | "js" | "jsx" | "mjs" | "cjs" | "go" | "java"
-            | "kt" | "swift" | "m" | "proto" | "c" | "h" | "cc" | "cpp" | "hpp" | "cs",
+            | "kt" | "swift" | "m" | "proto" | "c" | "h" | "cc" | "cpp" | "hpp" | "cs" | "prisma",
         ) => Some(Rule::LineComment("// ")),
         Some("toml" | "yml" | "yaml" | "py" | "graphql" | "gql") => Some(Rule::LineComment("# ")),
         Some("lua" | "sql") => Some(Rule::LineComment("-- ")),
@@ -254,6 +254,10 @@ mod tests {
         assert_eq!(
             rule_for("crates/niobe-logos-syntax/tests/fixtures/sqlshapes/schema.sql"),
             Some(Rule::LineComment("-- "))
+        );
+        assert_eq!(
+            rule_for("crates/niobe-logos-syntax/tests/fixtures/prismashapes/schema.prisma"),
+            Some(Rule::LineComment("// "))
         );
         assert_eq!(
             rule_for("crates/niobe-logos-cli/tests/snapshots/empty-80x24.txt"),
