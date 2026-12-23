@@ -22,8 +22,10 @@ use std::time::{Duration, Instant};
 use niobe_logos_core::{CommitId, RepoPath, Sha256};
 use rusqlite::{Connection, ErrorCode, OptionalExtension, TransactionBehavior, params};
 
+mod attention;
 mod history;
 
+pub use attention::{AttentionPlace, AttentionRead, AttentionTurn, KeptTurn, Spent};
 pub use history::{HistoryCommit, HistoryPart};
 
 /// What a file was read into, kept by the file's content, the parser
@@ -214,7 +216,7 @@ pub const FILE: &str = "index.sqlite";
 
 /// The version of the tables below. An index of another version is
 /// emptied and laid out again, since it is a cache.
-const SCHEMA: i64 = 8;
+const SCHEMA: i64 = 9;
 
 /// How long a writer waits for another to finish before giving up.
 const BUSY: Duration = Duration::from_secs(30);
@@ -297,6 +299,32 @@ const TABLES: &str = "
         taken INTEGER NOT NULL,
         PRIMARY KEY (repository, indexer)
     ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS attention_sources (
+        repository INTEGER NOT NULL,
+        source TEXT NOT NULL,
+        mark TEXT NOT NULL,
+        PRIMARY KEY (repository, source)
+    ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS attention_spent (
+        repository INTEGER NOT NULL,
+        source TEXT NOT NULL,
+        ordinal INTEGER NOT NULL,
+        model TEXT NOT NULL,
+        input INTEGER NOT NULL,
+        output INTEGER NOT NULL,
+        cache_write INTEGER NOT NULL,
+        cache_read INTEGER NOT NULL,
+        PRIMARY KEY (repository, source, ordinal, model)
+    ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS attention_places (
+        repository INTEGER NOT NULL,
+        source TEXT NOT NULL,
+        ordinal INTEGER NOT NULL,
+        place INTEGER NOT NULL,
+        node TEXT NOT NULL,
+        file TEXT NOT NULL,
+        PRIMARY KEY (repository, source, ordinal, place)
+    ) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS history_commits (
         reader TEXT NOT NULL,
         commit_id TEXT NOT NULL,
@@ -366,6 +394,10 @@ const BEFORE_GENERATED_FILES: i64 = 6;
 /// kept: everything is kept, and the table is laid out beside the rest.
 const BEFORE_ALIASES: i64 = 7;
 
+/// The layout before the attention each turn paid was kept: everything is
+/// kept, and the tables are laid out beside the rest.
+const BEFORE_ATTENTION: i64 = 8;
+
 const FROM_BEFORE_INDEXERS: &str = "
     ALTER TABLE precise_files RENAME TO precise_files_before;
     ALTER TABLE precise RENAME TO precise_before;
@@ -388,6 +420,9 @@ const DROP: &str = "
     DROP TABLE IF EXISTS precise;
     DROP TABLE IF EXISTS unread;
     DROP TABLE IF EXISTS aliases;
+    DROP TABLE IF EXISTS attention_places;
+    DROP TABLE IF EXISTS attention_spent;
+    DROP TABLE IF EXISTS attention_sources;
     DROP TABLE IF EXISTS generated_files;
     DROP TABLE IF EXISTS generated;
     DROP TABLE IF EXISTS skipped;
@@ -467,6 +502,7 @@ impl Index {
         let kept = ungenerated
             || version == BEFORE_GENERATED_FILES
             || version == BEFORE_ALIASES
+            || version == BEFORE_ATTENTION
             || version == SCHEMA;
         if carried {
             transaction.execute_batch(FROM_BEFORE_INDEXERS)?;

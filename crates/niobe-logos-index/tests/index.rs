@@ -18,8 +18,9 @@ use std::time::Duration;
 
 use niobe_logos_core::{CommitId, RepoPath, Sha256};
 use niobe_logos_index::{
-    Generated, GeneratedFile, HistoryCommit, HistoryPart, ImportAlias, Index, IndexError, Indexed,
-    PackageFile, Precise, PreciseFile, Skipped, Snapshot, Stat, Store, Unread,
+    AttentionPlace, AttentionRead, AttentionTurn, Generated, GeneratedFile, HistoryCommit,
+    HistoryPart, ImportAlias, Index, IndexError, Indexed, KeptTurn, PackageFile, Precise,
+    PreciseFile, Skipped, Snapshot, Spent, Stat, Store, Unread,
 };
 
 /// A directory of its own under the system's temporary directory, taken
@@ -942,5 +943,137 @@ fn a_commit_kept_again_replaces_what_was_kept_of_it() {
             .history("r", std::slice::from_ref(&again.id))
             .expect("reads"),
         [Some(again)]
+    );
+}
+
+fn turn(ordinal: u64, spent: &[(&str, u64)], places: &[&str]) -> AttentionTurn {
+    AttentionTurn {
+        ordinal,
+        spent: spent
+            .iter()
+            .map(|(model, tokens)| Spent {
+                model: (*model).to_owned(),
+                input: *tokens,
+                output: tokens * 2,
+                cache_write: tokens * 3,
+                cache_read: tokens * 4,
+            })
+            .collect(),
+        places: places
+            .iter()
+            .map(|place| AttentionPlace {
+                node: (*place).to_owned(),
+                file: (*place).to_owned(),
+            })
+            .collect(),
+    }
+}
+
+fn kept(source: &str, turn: AttentionTurn) -> KeptTurn {
+    KeptTurn {
+        source: source.to_owned(),
+        turn,
+    }
+}
+
+#[test]
+fn the_attention_of_each_turn_reads_back_by_source_and_ordinal_with_its_places_in_order() {
+    let scratch = Scratch::new();
+    let files = [("a.rs", "fn a() {}")];
+    let mut index = scratch.open();
+    let none = index.attention(Path::new(ROOT)).expect("reads");
+    assert_eq!(none, [], "a repository never indexed has none");
+    let read = [AttentionRead {
+        source: "niobe:1".to_owned(),
+        mark: "7".to_owned(),
+        from: 0,
+        turns: vec![
+            turn(1, &[("opus", 10)], &[]),
+            turn(0, &[("opus", 5), ("haiku", 1)], &["b.rs", "a.rs", "b.rs"]),
+        ],
+    }];
+    assert!(
+        index.save_attention(Path::new(ROOT), &read).is_err(),
+        "a repository never indexed is refused"
+    );
+    index
+        .save(Path::new(ROOT), &snapshot(&files), &stores(&files))
+        .expect("saves");
+
+    index.save_attention(Path::new(ROOT), &read).expect("saves");
+
+    let mut first = turn(0, &[("haiku", 1), ("opus", 5)], &["b.rs", "a.rs", "b.rs"]);
+    first.spent.sort_by(|a, b| a.model.cmp(&b.model));
+    assert_eq!(
+        index.attention(Path::new(ROOT)).expect("reads"),
+        [
+            kept("niobe:1", first),
+            kept("niobe:1", turn(1, &[("opus", 10)], &[]))
+        ]
+    );
+    assert_eq!(
+        index.attention_marks(Path::new(ROOT)).expect("reads"),
+        [("niobe:1".to_owned(), "7".to_owned())]
+            .into_iter()
+            .collect()
+    );
+}
+
+#[test]
+fn a_source_read_again_from_a_turn_replaces_that_turn_and_every_one_after_it() {
+    let scratch = Scratch::new();
+    let files = [("a.rs", "fn a() {}")];
+    let mut index = scratch.open();
+    index
+        .save(Path::new(ROOT), &snapshot(&files), &stores(&files))
+        .expect("saves");
+    let first = |source: &str, mark: &str, from, turns| AttentionRead {
+        source: source.to_owned(),
+        mark: mark.to_owned(),
+        from,
+        turns,
+    };
+    index
+        .save_attention(
+            Path::new(ROOT),
+            &[
+                first(
+                    "claude:s",
+                    "1",
+                    0,
+                    vec![
+                        turn(0, &[("opus", 1)], &["a.rs"]),
+                        turn(1, &[("opus", 2)], &["a.rs"]),
+                        turn(2, &[("opus", 3)], &["a.rs"]),
+                    ],
+                ),
+                first("niobe:1", "1", 0, vec![turn(0, &[("opus", 9)], &[])]),
+            ],
+        )
+        .expect("saves");
+
+    index
+        .save_attention(
+            Path::new(ROOT),
+            &[first(
+                "claude:s",
+                "2",
+                1,
+                vec![turn(1, &[("opus", 20)], &["b.rs"])],
+            )],
+        )
+        .expect("saves");
+
+    assert_eq!(
+        index.attention(Path::new(ROOT)).expect("reads"),
+        [
+            kept("claude:s", turn(0, &[("opus", 1)], &["a.rs"])),
+            kept("claude:s", turn(1, &[("opus", 20)], &["b.rs"])),
+            kept("niobe:1", turn(0, &[("opus", 9)], &[])),
+        ]
+    );
+    assert_eq!(
+        index.attention_marks(Path::new(ROOT)).expect("reads")["claude:s"],
+        "2"
     );
 }
