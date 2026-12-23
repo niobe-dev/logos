@@ -6,6 +6,7 @@
 //! how the parts it holds stand now, where records are kept, and how a
 //! JSON-RPC line is read and answered.
 
+pub mod aliases;
 pub mod anchoring;
 pub mod cache;
 pub mod freshness;

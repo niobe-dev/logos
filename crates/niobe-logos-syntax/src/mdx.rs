@@ -43,7 +43,7 @@ use crate::script::{self, Dialect};
 use crate::{FileItems, Item, LARGEST, Manifest, Place, Span, Surroundings, SyntaxError};
 
 /// The version of what [`Mdx`] reads a file into.
-pub const MDX_PARSER: &str = "mdx/2";
+pub const MDX_PARSER: &str = "mdx/3";
 
 /// The manager a part is named under: a script file's, since an MDX page
 /// is a module a bundler compiles beside them.
@@ -608,7 +608,7 @@ fn imports(text: &str, imported: &mut HashMap<String, Candidate>) {
             end = end.saturating_add(1);
         }
         let path = match tokens.get(end) {
-            Some(Token::Text(path)) => script::folder_path(path),
+            Some(Token::Text(path)) => script::module_path(path),
             Some(_) | None => None,
         };
         if let Some(path) = path {

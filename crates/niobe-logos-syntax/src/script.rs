@@ -40,11 +40,12 @@
 //! the compiler tier answers a TypeScript or JavaScript file's uses,
 //! scip-typescript run by `index --precise` over every project the
 //! repository lists, deepest first, so a file is compiled under the nearest
-//! `tsconfig.json` above it. An import written as a path from the file's
-//! folder (`./`, `../`) — a static `import`, an `export … from`, an
-//! `import()` or a `require()` — names that path too, which the graph joins
-//! to the file it names wherever no compiler can, as for a Vue, Svelte or
-//! Astro component, which scip-typescript does not read.
+//! `tsconfig.json` above it. An import — a static `import`, an `export …
+//! from`, an `import()` or a `require()` — names what it writes too: a path
+//! from the file's folder (`./`, `../`), or a specifier, which an alias or a
+//! workspace package's name may make one of the repository's files; the
+//! graph joins either to the file it names wherever no compiler can, as for
+//! a Vue, Svelte or Astro component, which scip-typescript does not read.
 
 use std::borrow::Cow;
 use std::cmp::Reverse;
@@ -67,10 +68,10 @@ use niobe_logos_core::link::LinkKind;
 /// The version of what [`TypeScript`] reads a file into: an index keys
 /// every TypeScript store by it, so raising it has every TypeScript file
 /// read again.
-pub const TYPESCRIPT_PARSER: &str = "typescript/4";
+pub const TYPESCRIPT_PARSER: &str = "typescript/5";
 
 /// The version of what [`JavaScript`] reads a file into.
-pub const JAVASCRIPT_PARSER: &str = "javascript/4";
+pub const JAVASCRIPT_PARSER: &str = "javascript/5";
 
 /// The package manager a TypeScript or JavaScript symbol names.
 const MANAGER: &str = "npm";
@@ -398,7 +399,7 @@ fn import_lines(root: Node<'_>, source: &[u8]) -> Vec<Reference> {
             let first = node.start_position().row;
             let path = node
                 .child_by_field_name("source")
-                .and_then(|written| relative_path(written, source));
+                .and_then(|written| module_path_of(written, source));
             (first..=last_row(node)).map(move |row| Reference {
                 from: None,
                 kind: LinkKind::Imports,
@@ -427,7 +428,7 @@ fn loaded_paths(root: Node<'_>, source: &[u8], items: &[Item]) -> Vec<Reference>
                     && function.utf8_text(source).ok() == Some("require")))
             && let Some(arguments) = node.child_by_field_name("arguments")
             && let Some(first) = arguments.named_child(0)
-            && let Some(path) = relative_path(first, source)
+            && let Some(path) = module_path_of(first, source)
         {
             let at = node.start_byte();
             let from = items
@@ -447,35 +448,49 @@ fn loaded_paths(root: Node<'_>, source: &[u8], items: &[Item]) -> Vec<Reference>
     found
 }
 
-/// The path a string literal writes from the file's folder, `./` or
-/// `../` first, as a candidate the graph joins to the file it names.
-fn relative_path(written: Node<'_>, source: &[u8]) -> Option<Candidate> {
+/// What a string literal names as a module, as [`module_path`] reads it.
+fn module_path_of(written: Node<'_>, source: &[u8]) -> Option<Candidate> {
     if written.kind() != "string" {
         return None;
     }
     let text = written.utf8_text(source).ok()?;
-    folder_path(text.get(1..text.len().checked_sub(1)?)?)
+    module_path(text.get(1..text.len().checked_sub(1)?)?)
 }
 
-/// The path `inner`, a module specifier as written between its quotes,
-/// names from the file's folder, `./` or `../` first, as a candidate the
-/// graph joins to the file it names.
-pub(crate) fn folder_path(inner: &str) -> Option<Candidate> {
-    if !(inner.starts_with("./") || inner.starts_with("../")) {
-        return None;
-    }
+/// What `inner`, a module specifier as written between its quotes, names,
+/// as a candidate the graph joins to the file it names: a path from the
+/// file's folder where it opens `./` or `../`, and otherwise the specifier,
+/// split at its `/`. Nothing for an address with a scheme (`node:fs`,
+/// `https://…`), a path from the filesystem's root, or no name at all, none
+/// of which an alias or a package of the repository's names.
+pub(crate) fn module_path(inner: &str) -> Option<Candidate> {
     let path = inner.split(['?', '#']).next().unwrap_or_default();
-    let segments: Vec<String> = path
+    let (root, rule, rest) = if inner.starts_with("./") || inner.starts_with("../") {
+        (Root::Folder, Rule::ImportPath, path)
+    } else if path.starts_with('/') || has_scheme(path) {
+        return None;
+    } else {
+        (Root::Specifier, Rule::ImportAlias, path)
+    };
+    let segments: Vec<String> = rest
         .split('/')
         .filter(|segment| !segment.is_empty() && *segment != ".")
         .map(str::to_owned)
         .collect();
     (!segments.is_empty()).then_some(Candidate {
-        path: Path {
-            root: Root::Folder,
-            segments,
-        },
-        rule: Rule::ImportPath,
+        path: Path { root, segments },
+        rule,
+    })
+}
+
+/// Whether `specifier` opens with a URL's scheme, `node:` or `https:`,
+/// which no alias names: letters, then a colon before any `/`.
+fn has_scheme(specifier: &str) -> bool {
+    specifier.split_once(':').is_some_and(|(scheme, _)| {
+        scheme.len() > 1
+            && scheme
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'-' | b'.'))
     })
 }
 
@@ -1163,9 +1178,10 @@ fn decorators(definition: Definition<'_>) -> Vec<Node<'_>> {
 mod tests {
     use niobe_logos_core::RepoPath;
 
-    use super::{package_name, place, scip_typescript_arguments};
+    use super::{module_path, package_name, place, scip_typescript_arguments};
     use crate::Surroundings;
     use crate::language::Invocation;
+    use crate::reference::{Root, Rule};
 
     fn path(text: &str) -> RepoPath {
         RepoPath::new(text).expect("a test path")
@@ -1258,5 +1274,41 @@ mod tests {
                 "."
             ]
         );
+    }
+
+    fn named(inner: &str) -> Option<(Root, Rule, String)> {
+        module_path(inner).map(|candidate| {
+            (
+                candidate.path().root().clone(),
+                candidate.rule(),
+                candidate.path().segments().join(" "),
+            )
+        })
+    }
+
+    #[test]
+    fn a_relative_import_is_a_path_from_the_folder_and_any_other_a_specifier() {
+        let folder = |segments: &str| Some((Root::Folder, Rule::ImportPath, segments.to_owned()));
+        let specifier =
+            |segments: &str| Some((Root::Specifier, Rule::ImportAlias, segments.to_owned()));
+        assert_eq!(named("./a/b.svelte"), folder("a b.svelte"));
+        assert_eq!(named("../x?raw"), folder(".. x"));
+        assert_eq!(named("$lib/ui/button"), specifier("$lib ui button"));
+        assert_eq!(named("@scope/pkg/sub"), specifier("@scope pkg sub"));
+        assert_eq!(named("~/utils#frag"), specifier("~ utils"));
+        assert_eq!(named("@/components/x.vue"), specifier("@ components x.vue"));
+        assert_eq!(named("vue"), specifier("vue"));
+        assert_eq!(named("c:/x"), specifier("c: x"), "one letter is no scheme");
+        for nothing in [
+            "node:fs",
+            "https://esm.sh/x",
+            "virtual:icons",
+            "/abs/x",
+            "",
+            "./",
+            "?x",
+        ] {
+            assert_eq!(named(nothing), None, "{nothing}");
+        }
     }
 }

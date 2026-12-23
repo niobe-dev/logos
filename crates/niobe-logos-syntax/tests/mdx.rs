@@ -217,7 +217,7 @@ fn a_dot_mdx_file_is_claimed_by_mdx() {
 /// The SHA-256 of the fixture's files stored one after another, in the
 /// order the README lists them, under the parser version that stores them so.
 const STORED: (&str, &str) = (
-    "mdx/2",
+    "mdx/3",
     "sha256:c13d15303e7e6e0d30886642661607d175f0201e530adec80b3ef6455aeba1ad",
 );
 
@@ -433,6 +433,7 @@ fn every_kind_of_import_binds_a_component_and_only_a_component_is_a_use() {
             (9, "Page/".to_owned(), "a".to_owned()),
             (9, "Page/".to_owned(), "../b".to_owned()),
             (9, "Page/".to_owned(), "c".to_owned()),
+            (9, "Page/".to_owned(), "package".to_owned()),
             (10, "Page/".to_owned(), "a".to_owned()),
         ]
     );

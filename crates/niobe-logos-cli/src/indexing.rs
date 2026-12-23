@@ -190,6 +190,9 @@ pub fn index(
         unread: Some(report.unread.clone()),
         generated: Some(report.generated.clone()),
         generated_files: generated_files(&reader, &listed.paths),
+        aliases: crate::aliases::read(&listed.paths, |path| {
+            reader.read_text(path, MANIFEST_MOST).ok()
+        }),
     };
     index
         .save(root, &snapshot, &outcome.stores)

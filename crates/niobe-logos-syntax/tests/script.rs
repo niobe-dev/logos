@@ -248,11 +248,11 @@ fn each_line_range_maps_to_the_node_written_by_hand() {
 /// that stores them so.
 const STORED: [(&str, &str); 2] = [
     (
-        "typescript/4",
+        "typescript/5",
         "sha256:d4a1711bd5b5945593838695c3e5897d6d63bb3a360392f760c6d419630b75fc",
     ),
     (
-        "javascript/4",
+        "javascript/5",
         "sha256:68101ddfffc41fdb154eef8aeacea77d8ce8fdb4a86c6c6416d4db77b7590516",
     ),
 ];
@@ -556,7 +556,8 @@ fn line_breaks_inside_jsx_text_change_no_hash() {
 }
 
 /// Each import a file holds, as the line it is on, whom it is written in
-/// and the path from the file's folder it names, segments joined by `/`.
+/// and the path from the file's folder it names, segments joined by `/`,
+/// or the specifier it names after `specifier `.
 fn imports(items: &FileItems) -> Vec<(usize, Option<String>, Vec<String>)> {
     items
         .references()
@@ -567,9 +568,18 @@ fn imports(items: &FileItems) -> Vec<(usize, Option<String>, Vec<String>)> {
                 .candidates()
                 .iter()
                 .map(|candidate| {
-                    assert_eq!(candidate.rule(), Rule::ImportPath);
-                    assert_eq!(candidate.path().root(), &Root::Folder);
-                    candidate.path().segments().join("/")
+                    let joined = candidate.path().segments().join("/");
+                    match candidate.path().root() {
+                        Root::Folder => {
+                            assert_eq!(candidate.rule(), Rule::ImportPath);
+                            joined
+                        }
+                        Root::Specifier => {
+                            assert_eq!(candidate.rule(), Rule::ImportAlias);
+                            format!("specifier {joined}")
+                        }
+                        other => panic!("an import names no {other:?}"),
+                    }
                 })
                 .collect();
             (
@@ -582,7 +592,7 @@ fn imports(items: &FileItems) -> Vec<(usize, Option<String>, Vec<String>)> {
 }
 
 #[test]
-fn each_line_of_an_import_or_a_re_export_at_the_top_is_read_as_an_import_its_first_naming_a_relative_path()
+fn each_line_of_an_import_or_a_re_export_at_the_top_is_read_as_an_import_its_first_naming_what_it_imports()
  {
     let read = read(
         "import a from \"./a\";\nimport {\n  b,\n  c,\n} from \"../up/b.js\";\nexport { d } from \"./d?raw\";\nexport * from \"pkg\";\nexport const f = 1;\nnamespace N {\n  export import g = h.g;\n}\n",
@@ -595,14 +605,13 @@ fn each_line_of_an_import_or_a_re_export_at_the_top_is_read_as_an_import_its_fir
         (4, None, vec![]),
         (5, None, vec![]),
         (6, None, vec!["d".to_owned()]),
-        (7, None, vec![]),
+        (7, None, vec!["specifier pkg".to_owned()]),
     ];
     assert_eq!(found, expected);
 }
 
 #[test]
-fn an_import_or_a_require_called_anywhere_names_its_relative_path_from_the_narrowest_part_holding_it()
- {
+fn an_import_or_a_require_called_anywhere_names_what_it_loads_from_the_narrowest_part_holding_it() {
     let read = read(
         "const i = require(\"./i\");\nexport function load() {\n  const run = () => import(\"./lazy/./j\");\n  return require(`./k`), require(\"l\"), run;\n}\n",
     );
@@ -615,14 +624,14 @@ fn an_import_or_a_require_called_anywhere_names_its_relative_path_from_the_narro
     assert_eq!(i.2, ["i"]);
     assert_ne!(i.1.as_deref(), Some(load.as_str()));
     assert!(
-        found.contains(&(3, Some(load), vec!["lazy/j".to_owned()])),
+        found.contains(&(3, Some(load.clone()), vec!["lazy/j".to_owned()])),
         "{found:?}"
     );
-    assert_eq!(
-        found.len(),
-        2,
-        "a template or a package names no path: {found:?}"
+    assert!(
+        found.contains(&(4, Some(load), vec!["specifier l".to_owned()])),
+        "{found:?}"
     );
+    assert_eq!(found.len(), 3, "a template names nothing: {found:?}");
 }
 
 #[test]
@@ -839,13 +848,19 @@ fn assert_well_formed(source: &str, items: &FileItems, origin: &str) {
     let lines = source.lines().count().max(1);
     for reference in items.references() {
         assert_eq!(
-            (
-                reference.kind(),
-                reference.from(),
-                reference.candidates().len()
-            ),
-            (LinkKind::Imports, None, 0),
-            "{origin}: only an import line is read, naming no path"
+            (reference.kind(), reference.from()),
+            (LinkKind::Imports, None),
+            "{origin}: only an import line is read"
+        );
+        assert!(
+            reference.candidates().iter().all(|candidate| matches!(
+                (candidate.path().root(), candidate.rule()),
+                (Root::Folder, Rule::ImportPath) | (Root::Specifier, Rule::ImportAlias)
+            ) && !candidate
+                .path()
+                .segments()
+                .is_empty()),
+            "{origin}: an import names a path or a specifier, and something in it"
         );
         assert!(
             (1..=lines).contains(&reference.line()),

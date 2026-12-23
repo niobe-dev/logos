@@ -18,8 +18,8 @@ use std::time::Duration;
 
 use niobe_logos_core::{CommitId, RepoPath, Sha256};
 use niobe_logos_index::{
-    Generated, GeneratedFile, HistoryCommit, HistoryPart, Index, IndexError, Indexed, PackageFile,
-    Precise, PreciseFile, Skipped, Snapshot, Stat, Store, Unread,
+    Generated, GeneratedFile, HistoryCommit, HistoryPart, ImportAlias, Index, IndexError, Indexed,
+    PackageFile, Precise, PreciseFile, Skipped, Snapshot, Stat, Store, Unread,
 };
 
 /// A directory of its own under the system's temporary directory, taken
@@ -122,6 +122,20 @@ fn snapshot(files: &[(&str, &str)]) -> Snapshot {
                 path: RepoPath::new("gen/shapes_pb2.py").expect("a path"),
                 content: Sha256::of(b"# no source named"),
                 schema: None,
+            },
+        ],
+        aliases: vec![
+            ImportAlias {
+                scope: String::new(),
+                pattern: "@shapes/*".to_owned(),
+                target: "packages/shapes/src/*".to_owned(),
+                config: RepoPath::new("tsconfig.json").expect("a path"),
+            },
+            ImportAlias {
+                scope: "app".to_owned(),
+                pattern: "$lib".to_owned(),
+                target: "app/src/lib".to_owned(),
+                config: RepoPath::new("app/svelte.config.js").expect("a path"),
             },
         ],
         manifests: vec![
@@ -594,6 +608,7 @@ fn an_index_laid_out_before_unread_code_was_counted_keeps_its_snapshot_and_says_
             "DROP TABLE unread;
              DROP TABLE generated;
              DROP TABLE generated_files;
+             DROP TABLE aliases;
              ALTER TABLE repositories DROP COLUMN counted;
              ALTER TABLE repositories DROP COLUMN generated_counted;
              PRAGMA user_version = 4;",
@@ -627,6 +642,7 @@ fn an_index_laid_out_before_generated_code_was_counted_keeps_its_unread_code_and
         .execute_batch(
             "DROP TABLE generated;
              DROP TABLE generated_files;
+             DROP TABLE aliases;
              ALTER TABLE repositories DROP COLUMN generated_counted;
              PRAGMA user_version = 5;",
         )
@@ -658,6 +674,7 @@ fn an_index_laid_out_before_generated_files_were_kept_keeps_its_snapshot_with_no
         .expect("opens")
         .execute_batch(
             "DROP TABLE generated_files;
+             DROP TABLE aliases;
              PRAGMA user_version = 6;",
         )
         .expect("laid out as before generated files were kept");
@@ -679,6 +696,44 @@ fn an_index_laid_out_before_generated_files_were_kept_keeps_its_snapshot_with_no
         .expect("reads")
         .expect("saved");
     assert_eq!(again.generated_files, saved.generated_files);
+}
+
+#[test]
+fn an_index_laid_out_before_aliases_were_kept_keeps_its_snapshot_with_none() {
+    let scratch = Scratch::new();
+    let mut index = scratch.open();
+    let files = [("a.rs", "fn a() {}")];
+    let saved = snapshot(&files);
+    index
+        .save(Path::new(ROOT), &saved, &stores(&files))
+        .expect("saves");
+    drop(index);
+    let file = scratch.cache().join("index.sqlite");
+    rusqlite::Connection::open(&file)
+        .expect("opens")
+        .execute_batch(
+            "DROP TABLE aliases;
+             PRAGMA user_version = 7;",
+        )
+        .expect("laid out as before aliases were kept");
+
+    let mut index = scratch.open();
+
+    let read = index
+        .snapshot(Path::new(ROOT))
+        .expect("reads")
+        .expect("the snapshot is kept");
+    assert_eq!(read.aliases, Vec::new());
+    assert_eq!(read.generated_files, saved.generated_files);
+    assert_eq!(read.files, saved.files);
+    index
+        .save(Path::new(ROOT), &saved, &stores(&files))
+        .expect("saves into the table laid out");
+    let again = index
+        .snapshot(Path::new(ROOT))
+        .expect("reads")
+        .expect("saved");
+    assert_eq!(again.aliases, saved.aliases);
 }
 
 fn turns() -> [Vec<(String, String)>; 2] {

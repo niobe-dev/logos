@@ -35,12 +35,15 @@ use niobe_logos_core::link::{Known, LinkKind, Route, Use};
 use niobe_logos_core::node::{Node, NodeError, NodeId, NodeKind, Tree, TreeError};
 use niobe_logos_core::symbol::Descriptor;
 use niobe_logos_core::{Label, NonEmpty, RepoPath, Sha256, Symbol};
-use niobe_logos_index::{GeneratedFile, Index, IndexError, Precise, Snapshot};
+use niobe_logos_index::{
+    GeneratedFile, ImportAlias, Index, IndexError, PackageFile, Precise, Snapshot,
+};
 use niobe_logos_scip::{Document, Occurrence, Role};
 use niobe_logos_syntax::{
     Candidate, Endpoint, FileItems, Item, Language, Languages, ReadFile, Root, Rule,
 };
 
+mod aliased;
 mod generated;
 mod jni;
 
@@ -120,7 +123,12 @@ impl Loaded {
                 )
             })
             .collect();
-        build_with(&files, &compiled, languages, &self.snapshot.generated_files)
+        let beside = Beside {
+            generated: &self.snapshot.generated_files,
+            aliases: &self.snapshot.aliases,
+            manifests: &self.snapshot.manifests,
+        };
+        build_with(&files, &compiled, languages, &beside)
     }
 }
 
@@ -294,19 +302,35 @@ pub fn build(
     compiled: &HashMap<RepoPath, Compiled<'_>>,
     languages: &Languages,
 ) -> Result<Graph, GraphError> {
-    build_with(files, compiled, languages, &[])
+    build_with(files, compiled, languages, &Beside::default())
 }
 
-/// The graph of `files` as [`build`] makes it, a use of what one of the
-/// files a generator wrote, `generated`, defines being one of the schema it
-/// was written from, best effort, where `compiled` holds what the compiler
-/// read of the file with the content it has now.
+/// What the repository holds beside the files read that the graph joins
+/// uses through.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Beside<'a> {
+    /// The files a generator wrote, each with the schema it names.
+    pub generated: &'a [GeneratedFile],
+    /// The aliases an import may name a file through, in the order tried.
+    pub aliases: &'a [ImportAlias],
+    /// The manifests listed, each with the package it names: a
+    /// `package.json`'s name is a workspace package an import may name.
+    pub manifests: &'a [PackageFile],
+}
+
+/// The graph of `files` as [`build`] makes it, and, from what is `beside`
+/// them, a use of what one of the files a generator wrote defines being one
+/// of the schema it was written from, and an import through an alias or of
+/// a workspace package's name being one of the file it names, best effort,
+/// where `compiled` holds what the compiler read of the file with the
+/// content it has now.
 pub fn build_with(
     files: &[File<'_>],
     compiled: &HashMap<RepoPath, Compiled<'_>>,
     languages: &Languages,
-    generated: &[GeneratedFile],
+    beside: &Beside<'_>,
 ) -> Result<Graph, GraphError> {
+    let generated = beside.generated;
     let mut counts = Counts::default();
     let (nodes, parts) = nodes(files, &mut counts)?;
     let tree = Tree::new(nodes).map_err(GraphError::Tree)?;
@@ -354,7 +378,8 @@ pub fn build_with(
                 .map(|resolved| resolved.used().clone()),
         );
     }
-    uses.extend(imported_paths(files, compiled, &parts));
+    let aliased = aliased::Aliased::of(beside.aliases, beside.manifests);
+    uses.extend(imported_paths(files, compiled, &parts, &aliased));
     uses.extend(http_paths(files, &parts));
     uses.extend(jni::uses(files, &parts));
     Ok(Graph { tree, uses, counts })
@@ -366,31 +391,42 @@ const TRIED: [&str; 11] = [
     "ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs", "vue", "svelte", "astro",
 ];
 
-/// Each import written as a path from the importing file's folder, joined
-/// to the file it names, best effort, wherever the compiler did not join
-/// it: from a file it did not read as it is now, or to one it never read,
-/// such as a component.
+/// Each import written as a path from the importing file's folder, or as
+/// a specifier an alias or a workspace package's name makes a path of the
+/// repository's, joined to the file it names, best effort and labelled by
+/// how it was found, wherever the compiler did not join it: from a file it
+/// did not read as it is now, or to one it never read, such as a component.
 fn imported_paths(
     files: &[File<'_>],
     compiled: &HashMap<RepoPath, Compiled<'_>>,
     parts: &Parts,
+    aliased: &aliased::Aliased<'_>,
 ) -> Vec<Use> {
     let present: HashSet<&RepoPath> = files.iter().map(|file| file.path).collect();
-    let Some(label) = Rule::ImportPath.label() else {
-        return Vec::new();
-    };
     let mut joined = Vec::new();
     for file in files {
         let read = compiled
             .get(file.path)
             .is_some_and(|read| read.content == file.content);
         for reference in file.items.references() {
-            let Some(target) = reference
-                .candidates()
-                .iter()
-                .filter(|candidate| matches!(candidate.path().root(), Root::Folder))
-                .find_map(|candidate| named_file(file.path, candidate.path().segments(), &present))
+            let Some((target, rule)) =
+                reference
+                    .candidates()
+                    .iter()
+                    .find_map(|candidate| match candidate.path().root() {
+                        Root::Folder => {
+                            named_file(file.path, candidate.path().segments(), &present)
+                                .map(|target| (target, Rule::ImportPath))
+                        }
+                        Root::Specifier => {
+                            aliased.reached(file.path, candidate.path().segments(), &present)
+                        }
+                        Root::This | Root::Other(_) => None,
+                    })
             else {
+                continue;
+            };
+            let Some(label) = rule.label() else {
                 continue;
             };
             if read && compiled.contains_key(&target) {
@@ -571,7 +607,13 @@ fn named_file(
             names.push(segment.clone());
         }
     }
-    let written = names.join("/");
+    file_at(&names.join("/"), present)
+}
+
+/// The file of `present` that `written`, a path from the root, names: the
+/// file itself, a `.ts` one written as the `.js` it compiles to, the file
+/// with one of [`TRIED`] after it, or the `index` file of the folder it is.
+fn file_at(written: &str, present: &HashSet<&RepoPath>) -> Option<RepoPath> {
     let found = |path: &str| {
         RepoPath::new(path)
             .ok()
@@ -589,7 +631,7 @@ fn named_file(
             .iter()
             .find_map(|extension| found(&format!("{stem}.{extension}")))
     });
-    found(&written)
+    found(written)
         .or(compiled_from)
         .or_else(|| {
             TRIED
@@ -749,7 +791,7 @@ impl Parts {
         let package = match root {
             Root::This => package,
             Root::Other(library) => self.libraries.get(library)?,
-            Root::Folder => return None,
+            Root::Folder | Root::Specifier => return None,
         };
         self.modules.get(&(package.to_owned(), names.to_vec()))
     }
@@ -1387,6 +1429,7 @@ mod tests {
                 content,
                 schema: None,
             }],
+            aliases: Vec::new(),
         };
 
         assert_eq!(

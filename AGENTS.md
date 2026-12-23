@@ -245,9 +245,11 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   the text, so its links come from the compiler tier alone, but for its imports by path; read
   whole, each line of an import or a re-export at the top of a file is kept as an import, so a use
   the compiler reads there is an import, since scip-typescript marks none, the first line naming
-  the path written where it opens `./` or `../` (`Root::Folder`, `Rule::ImportPath`), its `?` or
-  `#` part cut, and so is each `import()` or `require()` of such a path, from the narrowest part
-  holding it. `components.rs` is `Vue` (`.vue`), `Svelte` (`.svelte`) and `Astro` (`.astro`),
+  the path written where it opens `./` or `../` (`Root::Folder`, `Rule::ImportPath`), and any
+  other specifier but one opening `/` or a scheme split at its `/` (`Root::Specifier`,
+  `Rule::ImportAlias`), which the graph joins through an alias or a workspace package's name, its
+  `?` or `#` part cut, and so is each `import()` or `require()` of such a path, from the narrowest
+  part holding it. `components.rs` is `Vue` (`.vue`), `Svelte` (`.svelte`) and `Astro` (`.astro`),
   each a parser of its own and placed and named as a TypeScript file of that name is: a Vue or
   Svelte file's `<script>` blocks, found by a scan that passes over comments and a `<style>`'s
   text, all read with one grammar — TSX's where a block's `lang` is `tsx`, TypeScript's where one
@@ -577,7 +579,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   scope, an import followed through four more at most and sixteen scopes looked through at most,
   so no file makes a use cost more. `reference.rs` is that use, its paths and the `Rule` that gave
   each, which a joined use is labelled with — Python's own among them: `import-statement`,
-  `enclosing-scope`, `self-attribute` and `re-export`, TypeScript's `import-path`, and
+  `enclosing-scope`, `self-attribute` and `re-export`, TypeScript's `import-path`, `import-alias` and
+  `workspace-package`, and
   `http-path`, a request joined to a handler by its route, `jni-name`, a Java or Kotlin
   method joined to the function implementing it by the name JNI finds it by, and
   `generated-from`, a use of generated code joined to the schema part it was written from. `resolve.rs` joins the uses of a set of
@@ -776,7 +779,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   snapshot an index laid out before they were counted kept, which says so), and how many files a
   generator wrote from each schema language (`Generated`, `None` the same way), and each such
   file with its bytes' SHA-256 and the schema it names (`GeneratedFile`, none for a snapshot an
-  index laid out before they were kept) —
+  index laid out before they were kept), and each import alias read, in the order it is tried
+  (`ImportAlias`, none the same way) —
   replaced in one transaction, which writes only the rows that differ, so a writer killed on the
   way or another saving at once leaves the old snapshot or the new, and refused where it names a file whose store is kept
   nowhere. Beside each snapshot, what each compiler-grade indexer last found (`Precise`), keyed by
@@ -885,7 +889,15 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   being opened; any other is read and hashed, and parsed only where no store of those bytes,
   that parser and that place is kept, the reading and the parsing spread over the machine's processors;
   and each file a generator wrote is read to the same bound, hashed and kept with the schema its
-  first comments name (`generated_files`), one that cannot be read left out. Nothing
+  first comments name (`generated_files`), one that cannot be read left out, and the import
+  aliases the repository sets (`aliases.rs`, kept as `aliases`): each `tsconfig.json`,
+  `jsconfig.json` and `tsconfig.*.json`'s `compilerOptions.paths` and `baseUrl`, a mebibyte at
+  most, under those it `extends` inside the repository, sixteen deep at most — one naming a
+  package passed over — each scoped to its folder, its targets from its `baseUrl` or else the
+  folder of the file that set `paths`, a `baseUrl` alone a `*` tried last, and SvelteKit's `$lib`
+  beside a `svelte.config.*` and Nuxt's `~`, `@`, `~~` and `@@` beside a `nuxt.config.*`; a Vite
+  `resolve.alias` or SvelteKit's `kit.alias` is code and not read, nor a target climbing out of
+  the repository or a pattern of two `*`s, 1,024 patterns a file at most. Nothing
   is answered from git hooks or a process left running: the index is as new as the last `logos
   index`. `index --precise` runs `precise.rs` after it: the indexer of each language that has one and
   claimed a file indexed, in the set's order, run once for all the languages sharing it
@@ -919,7 +931,13 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   path the file writes on its line, an import where the syntax tier read an import on the line,
   and an import written as a path from the file's folder (`imported_paths`) joined, best effort
   under `import-path` and direct, to the file it names — itself, a `.ts` or `.tsx` written as the
-  `.js` it compiles to, with one of `TRIED`'s extensions after it, or a folder's `index` — from a
+  `.js` it compiles to, with one of `TRIED`'s extensions after it, or a folder's `index` — and one
+  written as a specifier (`graph/aliased.rs`) joined the same way under `import-alias` through the
+  alias of the nearest scope holding the file that fits it, an exact pattern before the longest
+  part before a `*`, its targets in order, a scope that reaches no file giving way to the next out,
+  or else under `workspace-package` to the folder, or its `src`, of the one `package.json` that
+  names the package it opens with, a name two give naming neither and a manifest's `exports`
+  and `main` not read — from a
   file whose content is not what the compiler read, or to one the compiler never read, a
   component among them, and never where the compiler read both, and each HTTP route a file
   requests (`http_paths`) joined, best effort under `http-path` and as a call, to the parts that

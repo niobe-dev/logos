@@ -112,6 +112,28 @@ pub struct Snapshot {
     /// order once read back, with the schema it names; none where the
     /// snapshot was saved before they were kept.
     pub generated_files: Vec<GeneratedFile>,
+    /// What an import may name a file of the repository's by other than
+    /// its path, in the order each is tried: the `paths` of each
+    /// `tsconfig.json` or `jsconfig.json`, and a framework's own; none
+    /// where the snapshot was saved before they were kept.
+    pub aliases: Vec<ImportAlias>,
+}
+
+/// One way an import's specifier is made a path of the repository's: a
+/// pattern and one of the paths it stands for, which an alias of several
+/// paths has a row each for, in the order they are tried.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportAlias {
+    /// The folder whose files it is read for, empty for the root's.
+    pub scope: String,
+    /// The specifier it stands for, holding one `*` where it stands for
+    /// any that open and end as it does.
+    pub pattern: String,
+    /// The path from the repository's root it makes of the specifier, a
+    /// `*` in it standing for what the pattern's did.
+    pub target: String,
+    /// The file it was read from.
+    pub config: RepoPath,
 }
 
 /// One file a generator wrote from a schema, which no reader reads.
@@ -192,7 +214,7 @@ pub const FILE: &str = "index.sqlite";
 
 /// The version of the tables below. An index of another version is
 /// emptied and laid out again, since it is a cache.
-const SCHEMA: i64 = 7;
+const SCHEMA: i64 = 8;
 
 /// How long a writer waits for another to finish before giving up.
 const BUSY: Duration = Duration::from_secs(30);
@@ -251,6 +273,15 @@ const TABLES: &str = "
         content BLOB NOT NULL,
         schema TEXT,
         PRIMARY KEY (repository, path)
+    ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS aliases (
+        repository INTEGER NOT NULL REFERENCES repositories (id) ON DELETE CASCADE,
+        ordinal INTEGER NOT NULL,
+        scope TEXT NOT NULL,
+        pattern TEXT NOT NULL,
+        target TEXT NOT NULL,
+        config TEXT NOT NULL,
+        PRIMARY KEY (repository, ordinal)
     ) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS skipped (
         repository INTEGER NOT NULL REFERENCES repositories (id) ON DELETE CASCADE,
@@ -331,6 +362,10 @@ const FROM_BEFORE_GENERATED: &str = "
 /// names: everything is kept, and the table is laid out beside the rest.
 const BEFORE_GENERATED_FILES: i64 = 6;
 
+/// The layout before the aliases an import may name a file through were
+/// kept: everything is kept, and the table is laid out beside the rest.
+const BEFORE_ALIASES: i64 = 7;
+
 const FROM_BEFORE_INDEXERS: &str = "
     ALTER TABLE precise_files RENAME TO precise_files_before;
     ALTER TABLE precise RENAME TO precise_before;
@@ -352,6 +387,7 @@ const DROP: &str = "
     DROP TABLE IF EXISTS precise_files;
     DROP TABLE IF EXISTS precise;
     DROP TABLE IF EXISTS unread;
+    DROP TABLE IF EXISTS aliases;
     DROP TABLE IF EXISTS generated_files;
     DROP TABLE IF EXISTS generated;
     DROP TABLE IF EXISTS skipped;
@@ -428,7 +464,10 @@ impl Index {
         let carried = version == BEFORE_INDEXERS;
         let uncounted = carried || version == BEFORE_UNREAD;
         let ungenerated = uncounted || version == BEFORE_GENERATED;
-        let kept = ungenerated || version == BEFORE_GENERATED_FILES || version == SCHEMA;
+        let kept = ungenerated
+            || version == BEFORE_GENERATED_FILES
+            || version == BEFORE_ALIASES
+            || version == SCHEMA;
         if carried {
             transaction.execute_batch(FROM_BEFORE_INDEXERS)?;
         } else if !kept {
@@ -511,7 +550,40 @@ impl Index {
             unread: counted.then(|| self.unread(id)).transpose()?,
             generated: generated.then(|| self.generated(id)).transpose()?,
             generated_files: self.generated_files(id)?,
+            aliases: self.aliases(id)?,
         }))
+    }
+
+    fn aliases(&self, id: i64) -> Result<Vec<ImportAlias>, IndexError> {
+        let read = |what: &dyn fmt::Display| self.failed("read the import aliases", what);
+        let mut statement = self
+            .connection
+            .prepare(
+                "SELECT scope, pattern, target, config FROM aliases
+                 WHERE repository = ?1 ORDER BY ordinal",
+            )
+            .map_err(|error| read(&error))?;
+        let rows = statement
+            .query_map(params![id], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                ))
+            })
+            .map_err(|error| read(&error))?;
+        let mut aliases = Vec::new();
+        for row in rows {
+            let (scope, pattern, target, config) = row.map_err(|error| read(&error))?;
+            aliases.push(ImportAlias {
+                scope,
+                pattern,
+                target,
+                config: RepoPath::new(&config).map_err(|_| self.corrupt("an alias's file"))?,
+            });
+        }
+        Ok(aliases)
     }
 
     fn generated_files(&self, id: i64) -> Result<Vec<GeneratedFile>, IndexError> {
@@ -1039,6 +1111,21 @@ fn write(
             file.path.as_str(),
             file.content.bytes().as_slice(),
             file.schema.as_ref().map(RepoPath::as_str)
+        ])?;
+    }
+    transaction.execute("DELETE FROM aliases WHERE repository = ?1", params![id])?;
+    let mut alias = transaction.prepare(
+        "INSERT INTO aliases (repository, ordinal, scope, pattern, target, config)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+    )?;
+    for (ordinal, kept) in snapshot.aliases.iter().enumerate() {
+        alias.execute(params![
+            id,
+            i64::try_from(ordinal).unwrap_or(i64::MAX),
+            kept.scope,
+            kept.pattern,
+            kept.target,
+            kept.config.as_str()
         ])?;
     }
     Ok(())

@@ -97,6 +97,12 @@ pub enum Root {
     /// written from `./` or `../`, its segments the folders and the file
     /// as written, `..` among them, which names a file rather than a part.
     Folder,
+    /// Nothing the text says: a module's import written neither from `./`
+    /// nor `../`, its segments the specifier's parts as written — `$lib`,
+    /// `ui`, `button.svelte` — which an alias the repository's configuration
+    /// sets or a workspace package's name may make a file of the
+    /// repository's, and which otherwise names a package from outside it.
+    Specifier,
 }
 
 /// The rule a path was worked out by from the text, which is what a guessed
@@ -148,11 +154,18 @@ pub enum Rule {
     /// A use of code a generator wrote from a schema, reaching the part of
     /// the schema the generator named it after, or the schema itself.
     GeneratedFrom,
+    /// The file a module's import names through an alias: a `paths` entry
+    /// of the nearest `tsconfig.json` or `jsconfig.json`, or the one a
+    /// framework sets by default, SvelteKit's `$lib` or Nuxt's `~`.
+    ImportAlias,
+    /// The file a module's import names by the name of a package of the
+    /// repository's workspace, read from the `package.json` naming it.
+    WorkspacePackage,
 }
 
 impl Rule {
     /// Every rule, for a test to hold each label to [`Label::new`].
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 18] = [
         Self::UseDeclaration,
         Self::ImportedName,
         Self::GlobImport,
@@ -169,6 +182,8 @@ impl Rule {
         Self::HttpPath,
         Self::JniName,
         Self::GeneratedFrom,
+        Self::ImportAlias,
+        Self::WorkspacePackage,
     ];
 
     /// The words the rule is shown by.
@@ -191,6 +206,8 @@ impl Rule {
             Self::HttpPath => "http-path",
             Self::JniName => "jni-name",
             Self::GeneratedFrom => "generated-from",
+            Self::ImportAlias => "import-alias",
+            Self::WorkspacePackage => "workspace-package",
         }
     }
 

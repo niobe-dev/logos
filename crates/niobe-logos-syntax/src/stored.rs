@@ -193,6 +193,7 @@ impl Writer {
                     self.text(name);
                 }
                 Root::Folder => self.tag(2),
+                Root::Specifier => self.tag(3),
             }
             self.count(candidate.path.segments.len());
             candidate
@@ -359,6 +360,7 @@ impl Reader<'_> {
             0 => Ok(Root::This),
             1 => self.text().map(Root::Other),
             2 => Ok(Root::Folder),
+            3 => Ok(Root::Specifier),
             _ => {
                 self.at = self.at.saturating_sub(1);
                 self.refused()
@@ -479,6 +481,8 @@ const fn rule(rule: Rule) -> u8 {
         Rule::HttpPath => 13,
         Rule::JniName => 14,
         Rule::GeneratedFrom => 15,
+        Rule::ImportAlias => 16,
+        Rule::WorkspacePackage => 17,
     }
 }
 

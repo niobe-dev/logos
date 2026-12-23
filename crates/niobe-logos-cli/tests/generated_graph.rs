@@ -163,7 +163,10 @@ fn graph_of(changed: &[&str]) -> Graph {
         &files(&read),
         &compiled(&read, &written, &scip, changed),
         &Languages::built_in(),
-        &written,
+        &graph::Beside {
+            generated: &written,
+            ..graph::Beside::default()
+        },
     )
     .expect("a graph")
 }
@@ -314,6 +317,7 @@ fn snapshot(changed: Option<&str>) -> Snapshot {
         unread: None,
         generated: None,
         generated_files,
+        aliases: Vec::new(),
     }
 }
 
