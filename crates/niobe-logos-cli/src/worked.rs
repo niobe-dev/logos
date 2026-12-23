@@ -217,7 +217,12 @@ fn is_under(tree: &Tree, part: &NodeId, node: &NodeId) -> bool {
 /// the part it is now, through `aliases`, where the tree holds it; else the
 /// narrowest part around it the tree still holds in the same file; else the
 /// file, or the nearest folder around it the tree holds.
-fn placed_on(tree: &Tree, node: &str, file: &str, aliases: &HashMap<String, String>) -> NodeId {
+pub(crate) fn placed_on(
+    tree: &Tree,
+    node: &str,
+    file: &str,
+    aliases: &HashMap<String, String>,
+) -> NodeId {
     let now = |written: &str| {
         aliases
             .get(written)

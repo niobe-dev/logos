@@ -40,6 +40,7 @@ fn logos(scratch: &Scratch, args: &[&str]) -> Command {
         .args(args)
         .current_dir(scratch.repo())
         .env("LOGOS_CACHE_DIR", scratch.cache("cache"))
+        .env("CLAUDE_CONFIG_DIR", scratch.cache("claude"))
         .env("LOGOS_DATA_DIR", scratch.cache("data"));
     command
 }
@@ -342,9 +343,13 @@ fn each_decision_is_quoted_with_who_recorded_it_when_and_the_commit_that_brought
         json!({ "said": "kept on this machine alone, never committed" })
     );
     assert_eq!(read["result"]["work"]["read"], true, "work is read");
+    let attention = &read["result"]["attention"];
+    assert_eq!(attention["read"], true, "{attention}");
+    assert_eq!(attention["turns_read"], 0, "no session was recorded here");
     assert_eq!(
-        read["result"]["attention"]["read"], false,
-        "attention is unread, not zero"
+        attention["measured"],
+        json!([]),
+        "nothing measured, no zero"
     );
 }
 

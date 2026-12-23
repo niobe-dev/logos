@@ -40,6 +40,7 @@ fn logos(scratch: &Scratch, config: &Path, args: &[&str]) -> Output {
         .args(args)
         .current_dir(scratch.repo())
         .env("LOGOS_CACHE_DIR", scratch.cache("cache"))
+        .env("CLAUDE_CONFIG_DIR", scratch.cache("claude"))
         .env("LOGOS_DATA_DIR", scratch.cache("data"))
         .env("LOGOS_CONFIG_DIR", config)
         .output()

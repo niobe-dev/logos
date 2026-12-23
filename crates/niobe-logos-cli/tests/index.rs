@@ -175,6 +175,7 @@ fn logos(scratch: &Scratch, cache: &Path, args: &[&str]) -> Output {
         .args(args)
         .current_dir(scratch.repo().join("crates"))
         .env("LOGOS_CACHE_DIR", cache)
+        .env("CLAUDE_CONFIG_DIR", scratch.cache("claude"))
         .output()
         .expect("logos runs")
 }
@@ -408,6 +409,7 @@ fn outside_a_repository_index_fails_with_what_git_said() {
         .arg("index")
         .current_dir(scratch.repo())
         .env("LOGOS_CACHE_DIR", scratch.cache("c"))
+        .env("CLAUDE_CONFIG_DIR", scratch.cache("claude"))
         .output()
         .expect("logos runs");
 
@@ -439,6 +441,7 @@ fn two_runs_at_once_both_index_and_leave_a_whole_index() {
             .arg("index")
             .current_dir(scratch.repo())
             .env("LOGOS_CACHE_DIR", &cache)
+            .env("CLAUDE_CONFIG_DIR", scratch.cache("claude"))
             .output()
     };
 

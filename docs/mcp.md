@@ -83,7 +83,21 @@ one that names somebody is refused.
   newest 200 not read before, so a repository never indexed answers in seconds; `commits_read`,
   `commits_in_all` and `oldest_read` say how far back that reaches. `logos history <part>` lists
   the same commits.
-- **`attention`**: not read by this version. It says `"read": false` and why, never a zero.
+- **`attention`**: the tokens each model spent on the part — input, output, cache writes and
+  cache reads, apart — `own` and `with_parts_under`, beside the repository's `measured` totals per
+  model and what of them is `untied`, spent in a turn none of whose calls worked on a place in the
+  repository. The totals are measured, from each request's usage record in the sessions Niobe
+  recorded in the repository's `.niobe/sessions.db` and in the transcripts the Claude Code CLI
+  keeps of sessions run at the repository's root, a conversation Niobe drove read from Niobe's
+  store alone; a part's figure is an estimate by the `rule` it names, `turn-places`: each turn's
+  tokens are shared among the places its calls worked on, a place once for each call there, by
+  largest remainder, so every part's own shares and the untied add up to the totals exactly, and a
+  part's figure with the parts under it is its own and theirs. A read with a line range is placed
+  on the narrowest part holding those lines, an edit on the part holding the text it wrote, a
+  search on the file or folder it names and a shell command on the files and folders its words
+  name; anything else on the file. `turns_read` counts the turns that spent tokens and
+  `turns_tied` those that worked on a place; `unread` says why Niobe's store could not be read,
+  where it could not. Codex's sessions are not read.
 
 ### `graph`
 

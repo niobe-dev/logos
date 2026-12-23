@@ -792,7 +792,12 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   only rust-analyzer wrote, carries it over as rust-analyzer's and keeps its stores and history. `history.rs` keeps what was read of each commit — its author,
   time and subject, the lines it added and removed on each part with the file the part was in,
   and the parts it renamed or moved, or why it could not be read — by the reader that read it and
-  the commit's name, so a commit is read once, all of a batch in one transaction. A file there that is no SQLite database, or an index of another
+  the commit's name, so a commit is read once, all of a batch in one transaction. `attention.rs`
+  keeps each turn read of a session — its tokens per model and the places its calls worked on, a
+  part by its id beside the file it is in — by the source that recorded it, a Niobe session or a
+  CLI transcript, and the turn's place in it, with the mark that says how far the source was read
+  (`AttentionRead`, `KeptTurn`); a source read again from a turn replaces that turn and every one
+  after it, in one transaction, and a repository never indexed is refused. A file there that is no SQLite database, or an index of another
   layout, is emptied and laid out again. `tests/index.rs` runs it on a real file: a store and a snapshot read back,
   a reopened index, a file that is no index and one of another version, eight threads opening a
   new index at once — SQLite refuses a change to write-ahead logging that meets another's lock
@@ -1040,7 +1045,9 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   with who recorded it, when, how each part it holds stands, and the commit that brought its file
   in (`Git::added`), and for one on code changed since, the commits that changed that code after
   that commit (`changed_since`); its work facet, the commits that changed it per type of work,
-  its own and with the parts under it; and attention said as not read, never as nothing; and
+  its own and with the parts under it; its attention facet, the tokens each model spent on it,
+  its own and with the parts under it, beside the repository's measured totals and what no turn
+  tied to code, with the rule that shared them; and
   `graph`, a level's parts and links; `node` and `graph` each with the tier its uses were read
   at, the code no language reads, by kind, and the code generated from a schema, by the schema
   language; each cut to its budget. `history.rs` reads the newest 5,000
@@ -1062,7 +1069,35 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   moved to another file, a commit typed by an emoji, one typed by nothing, and a decision on code
   changed after it — and holds each part's counts to the tables `tests/fixtures/history/`'s
   README works out by hand, each commit's lines to `git log --numstat`, and the decision's
-  `changed_since` to the commit after it. `serving.rs` is `logos mcp` — the
+  `changed_since` to the commit after it. `attention.rs` reads the tokens each turn of a session
+  spent, and the calls it made, from what recorded it since the index last read it:
+  `attention/niobe.rs` the repository's `.niobe/sessions.db`, opened read-only and only as a
+  regular file, each session's `user_message`, `usage` and `tool_call_start` events from the first
+  of its last turn read, a prompt opening a turn, and the CLI conversations Niobe drove; and
+  `attention/claude.rs` the CLI's transcripts of the repository's root, under `CLAUDE_CONFIG_DIR`
+  or `~/.claude`, in the folder named by the root with each character not a letter or digit made
+  `-`, all but the conversations Niobe recorded, each a regular file to 256 MiB, a line to 16 MiB,
+  4,096 files at most: a turn opened by a `user` record that is no tool result, the CLI's own or a
+  sub-agent's, a message's usage the last of its records gives, `<synthetic>` left out, and a
+  sub-agent's file under the session's folder laid on the turn whose prompt came last before it,
+  each read again whole where its length or time moved. `attention/places.rs` puts each call on
+  the places it worked on — a read with a line range on the narrowest part holding those lines,
+  an edit on the part holding the text it wrote as the file holds it now, a write on the file, a
+  search on the file or folder it names, a shell command on the files and folders git lists that
+  its words name, 64 at most, and a path that is not inside the root nowhere — and
+  `attention/shared.rs` shares each turn that spent tokens out among them, a place once for each
+  call there, by largest remainder for each model and kind of token apart, the places laid on the
+  tree as it is now as `worked.rs` lays a commit's, summed up the tree and settled against the
+  measured totals in the `Ledger`, what no place was given its untied; `logos index` brings it up
+  to date and says how many turns it read. `attention_command.rs` is `logos attention`: a part's
+  tokens per model with the parts under it and its own, the parts under it the most first, and
+  the repository's measured totals and untied. `tests/attention.rs` reads the
+  `tests/fixtures/attention/` sessions — Niobe's store dumped as SQL and the CLI's transcripts,
+  a sub-agent's among them, both recorded against a stand-in API — and holds the shares to the
+  figures its README works out by hand, the same from either record, every part's own and the
+  untied adding up to the totals and a part's figure to its own and its children's, and a
+  transcript written by hand to a message's last usage, a place counted once for each call and a
+  turn that spent nothing counting for none. `serving.rs` is `logos mcp` — the
   protocol versions it speaks, the instructions the harness shows the model, the three tools with
   their argument schemas as published less their file's own name, and a tool's failure as an
   error result the agent reads — and `logos serve`, whose `decide` also takes who decided.

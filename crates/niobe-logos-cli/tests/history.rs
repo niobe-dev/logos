@@ -65,6 +65,7 @@ fn logos(scratch: &Scratch, args: &[&str]) -> Command {
         .args(args)
         .current_dir(scratch.repo())
         .env("LOGOS_CACHE_DIR", scratch.cache("cache"))
+        .env("CLAUDE_CONFIG_DIR", scratch.cache("claude"))
         .env("LOGOS_DATA_DIR", scratch.cache("data"));
     command
 }

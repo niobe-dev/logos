@@ -57,7 +57,10 @@ index covers, the code no language reads among it and the code generated from a 
 links between the parts under a path (`logos links`), and keeps decisions as records on the part
 they are about (`logos decide`, `logos decisions`, `logos init`; the format is in
 [`docs/records.md`](docs/records.md)). It reads from git what kind of work changed each part, and
-how many lines, following renames and moved functions (`logos history`). An agent reaches the same through an MCP server
+how many lines, following renames and moved functions (`logos history`). It reads the tokens each
+model spent from the sessions Niobe recorded in the repository and those the Claude Code CLI keeps
+of it, and shares each turn's out among the parts its calls read, searched and edited, an estimate
+that says so, beside the measured totals and what no turn tied to code (`logos attention`). An agent reaches the same through an MCP server
 (`logos mcp`, which `logos init` registers for Claude Code and Codex) and a program through
 `logos serve`; both are described in [`docs/mcp.md`](docs/mcp.md). A language Logos is not built
 with is added without rebuilding it: a description and the WebAssembly build of its tree-sitter

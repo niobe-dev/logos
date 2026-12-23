@@ -8,6 +8,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::Instant;
 
+use niobe_logos_cli::attention::shared::{RULE, RULE_SAID, Shared};
 use niobe_logos_cli::freshness::Now;
 use niobe_logos_cli::graph::{self, Graph, Loaded};
 use niobe_logos_cli::history;
@@ -17,11 +18,13 @@ use niobe_logos_core::ids::{ModelId, SessionId};
 use niobe_logos_core::node::{NodeKind, Tree};
 use niobe_logos_core::time::Timestamp;
 use niobe_logos_core::work::{CodeChanges, WorkType};
-use niobe_logos_core::{About, Anchor, Author, CommitId, HeldBy, NodeId, RepoPath};
+use niobe_logos_core::{
+    About, Anchor, Attention, Author, CommitId, HeldBy, NodeId, RepoPath, Tokens,
+};
 use niobe_logos_proto::answer::{
-    ChangedSince, Code, CommitSeen, Compiler, Decided, Decision, Decisions, Generated, GraphRead,
-    Held, Introduced, Kept, Landed, LeftOut, Link, NodeRead, NotRead, Part, Place, Quoted, Tier,
-    Unread, Work, WorkRow,
+    AttentionRead, ChangedSince, Code, CommitSeen, Compiler, Decided, Decision, Decisions,
+    Generated, GraphRead, Held, Introduced, Kept, Landed, LeftOut, Link, NodeRead, Part, Place,
+    Quoted, Tier, TokenRow, Unread, Work, WorkRow,
 };
 use niobe_logos_proto::ask::{self, By};
 use niobe_logos_proto::budget::Spend;
@@ -29,7 +32,7 @@ use niobe_logos_records::written_time;
 use niobe_logos_repo::{Added, Limits, Root};
 
 use crate::deciding::{self, Decide, Gathered, Listed, Outcome, Stand};
-use crate::{Failure, Place as Here, failed, index_syntax, place};
+use crate::{Failure, Place as Here, bring_attention, failed, index_syntax, place};
 
 /// What `work` says of how it was read.
 const WORK_SAID: &str = "read from git, merges left out: each commit's type of work is its subject's conventional type or emoji, else unknown; its lines are put on the parts that held them, a part since renamed or moved followed to where it is now and one since gone counted on the narrowest part still there that held it; lines add up the tree, and a commit is counted once on each part however many of the parts under it it changed; a question reads at most 200 commits not read before, the newest, and `logos index` the newest 5,000";
@@ -37,10 +40,6 @@ const WORK_SAID: &str = "read from git, merges left out: each commit's type of w
 /// The most commits a decision's answer names as having changed its parts
 /// since; the rest are counted.
 const CHANGED_SHOWN: usize = 5;
-
-/// What `attention` says until Logos reads the attention a part had.
-const ATTENTION_UNREAD: &str =
-    "not read yet: this version of logos does not read how much attention a part has had";
 
 /// Records the decision `asked`, by `by`: an agent whose model and session
 /// are not known where none.
@@ -188,9 +187,16 @@ pub(crate) fn node(asked: &ask::Node) -> Result<NodeRead, Failure> {
         &read.here.languages,
     )
     .map_err(failed)?;
+    let brought = bring_attention(&mut read.here)?;
+    let kept = read.here.index.attention(&read.here.root).map_err(failed)?;
     let tree = read.graph.tree();
     let worked = Worked::new(tree, &history);
     let id = part_named(tree, asked.part.as_deref())?;
+    let attention = attention(
+        &Shared::new(tree, &kept).map_err(failed)?,
+        &id,
+        brought.unread,
+    );
     let found = tree
         .get(&id)
         .ok_or_else(|| failed("the part left the tree while it was read"))?;
@@ -264,10 +270,7 @@ pub(crate) fn node(asked: &ask::Node) -> Result<NodeRead, Failure> {
             shown,
         },
         work: work(&worked, &id),
-        attention: NotRead {
-            read: false,
-            why: ATTENTION_UNREAD.to_owned(),
-        },
+        attention,
         budget: spend.budget(),
     })
 }
@@ -379,6 +382,48 @@ fn work(worked: &Worked, id: &NodeId) -> Work {
         said: WORK_SAID.to_owned(),
         own: rows(worked.own(id)),
         with_parts_under: rows(worked.all(id)),
+    }
+}
+
+/// The tokens shared out to `id` and the repository's ledger, `unread`
+/// saying why a source was not read where one was not.
+fn attention(shared: &Shared, id: &NodeId, unread: Option<String>) -> AttentionRead {
+    let rows = |given: &Attention| -> Vec<TokenRow> {
+        given
+            .iter()
+            .map(|(model, tokens)| token_row(model, tokens))
+            .collect()
+    };
+    let ledger = shared.ledger();
+    AttentionRead {
+        read: true,
+        turns_read: u64::try_from(shared.turns()).unwrap_or(u64::MAX),
+        turns_tied: u64::try_from(shared.tied()).unwrap_or(u64::MAX),
+        rule: RULE.to_owned(),
+        said: format!(
+            "an estimate: {RULE_SAID}; the measured totals are read from each request's usage record, in Niobe's store and in the Claude Code CLI's transcripts, and every part's own shares and the untied add up to them exactly"
+        ),
+        unread,
+        own: rows(&shared.own(id)),
+        with_parts_under: rows(&shared.all(id)),
+        measured: ledger
+            .iter()
+            .map(|(model, entry)| token_row(model, &entry.measured))
+            .collect(),
+        untied: ledger
+            .iter()
+            .map(|(model, entry)| token_row(model, &entry.untied))
+            .collect(),
+    }
+}
+
+fn token_row(model: &ModelId, tokens: &Tokens) -> TokenRow {
+    TokenRow {
+        model: model.as_str().to_owned(),
+        input: tokens.input,
+        output: tokens.output,
+        cache_write: tokens.cache_write,
+        cache_read: tokens.cache_read,
     }
 }
 

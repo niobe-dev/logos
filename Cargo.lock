@@ -564,6 +564,7 @@ dependencies = [
  "niobe-logos-repo",
  "niobe-logos-scip",
  "niobe-logos-syntax",
+ "rusqlite",
  "serde",
  "serde_json",
  "toml",

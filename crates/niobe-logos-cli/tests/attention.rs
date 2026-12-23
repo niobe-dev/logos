@@ -1,0 +1,447 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) Viacheslav Shynkarenko
+
+//! The attention each part had, from the `attention` fixture: two sessions
+//! Niobe recorded in its store and the `claude` CLI it ran recorded in its
+//! transcripts, shared out over the tree and checked against the figures
+//! the fixture's README works out by hand — the same from either record.
+
+#![allow(
+    clippy::expect_used,
+    reason = "test helpers: a failed expectation is the test failing"
+)]
+
+mod common;
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use common::{Scratch, index_into, listed};
+use niobe_logos_cli::attention::shared::Shared;
+use niobe_logos_cli::attention::{self, Environment};
+use niobe_logos_cli::graph;
+use niobe_logos_core::node::{Total, Tree};
+use niobe_logos_core::{Attention, ModelId, NodeId, RepoPath, Symbol, Tokens};
+use niobe_logos_index::Index;
+use niobe_logos_syntax::Languages;
+
+const OPUS: &str = "claude-opus-5-5";
+const HAIKU: &str = "claude-haiku-5-5";
+
+fn fixture() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/attention")
+}
+
+/// Every file under `dir`, by its path from it.
+fn under(dir: &Path) -> Vec<(String, PathBuf)> {
+    let mut found = Vec::new();
+    let mut walk = vec![dir.to_path_buf()];
+    while let Some(at) = walk.pop() {
+        for entry in fs::read_dir(&at).expect("the fixture is there") {
+            let path = entry.expect("an entry").path();
+            if path.is_dir() {
+                walk.push(path);
+            } else {
+                let written = path
+                    .strip_prefix(dir)
+                    .expect("under the fixture")
+                    .to_string_lossy()
+                    .into_owned();
+                found.push((written, path));
+            }
+        }
+    }
+    found
+}
+
+/// The fixture's repository laid out and committed, with Niobe's store in it
+/// where `niobe` says, and the CLI's transcripts under a config directory of
+/// the scratch's own; that directory.
+fn laid_out(scratch: &Scratch, niobe: bool) -> PathBuf {
+    scratch.git(&["init", "-q"]);
+    for (written, path) in under(&fixture().join("repo")) {
+        scratch.write(&written, &fs::read(path).expect("a fixture file"));
+    }
+    scratch.commit_all();
+    scratch.age();
+    let root = scratch.repo();
+    let rooted = |text: String| text.replace("{root}", &root.to_string_lossy());
+    if niobe {
+        scratch.write(".niobe/.gitignore", b"*\n");
+        let dump = fs::read_to_string(fixture().join("niobe-sessions.sql")).expect("the dump");
+        rusqlite::Connection::open(root.join(".niobe/sessions.db"))
+            .expect("the store opens")
+            .execute_batch(&rooted(dump))
+            .expect("the dump loads");
+    }
+    let config = scratch.cache("claude");
+    let projects = attention::claude::directory(&root, Some(config.clone().into()), None)
+        .expect("a directory");
+    for (written, path) in under(&fixture().join("claude")) {
+        let at = projects.join(written);
+        fs::create_dir_all(at.parent().expect("a folder")).expect("made");
+        fs::write(at, rooted(fs::read_to_string(path).expect("a transcript"))).expect("written");
+    }
+    config
+}
+
+/// The tree of the repository and the attention shared out over it.
+fn shared(scratch: &Scratch, config: PathBuf) -> (Tree, Shared) {
+    let (tree, shared, _) = shared_and_read(scratch, config);
+    (tree, shared)
+}
+
+/// The same, and how many turns reading the records said it read.
+fn shared_and_read(scratch: &Scratch, config: PathBuf) -> (Tree, Shared, usize) {
+    let root = scratch.repo();
+    let cache = scratch.cache("cache");
+    let listed = listed(&root);
+    index_into(&cache, &root, &listed);
+    let mut index = Index::open(&cache).expect("the index opens");
+    let environment = Environment {
+        config: Some(config.into()),
+        home: None,
+    };
+    let brought = attention::bring_up_to_date(&root, &listed.paths, &mut index, &environment)
+        .expect("the turns are read");
+    let loaded = graph::load(&index, &root)
+        .expect("the index reads")
+        .expect("indexed");
+    let tree = loaded
+        .graph(&Languages::built_in())
+        .expect("a graph")
+        .tree()
+        .clone();
+    let kept = index.attention(&root).expect("the attention reads");
+    let shared = Shared::new(&tree, &kept).expect("the turns settle");
+    (tree, shared, brought.turns)
+}
+
+fn tokens(input: u64, output: u64, cache_write: u64, cache_read: u64) -> Tokens {
+    Tokens {
+        input,
+        output,
+        cache_write,
+        cache_read,
+    }
+}
+
+fn path(written: &str) -> NodeId {
+    NodeId::Path(RepoPath::new(written).expect("a plain path"))
+}
+
+fn area() -> NodeId {
+    NodeId::from(Symbol::parse("python repo . `src.shapes`/area().").expect("a symbol"))
+}
+
+/// Each model's tokens in `figure`.
+fn by_model(figure: &Attention) -> BTreeMap<String, Tokens> {
+    figure
+        .iter()
+        .map(|(model, tokens)| (model.as_str().to_owned(), *tokens))
+        .collect()
+}
+
+fn models(opus: Tokens, haiku: Tokens) -> BTreeMap<String, Tokens> {
+    BTreeMap::from([(OPUS.to_owned(), opus), (HAIKU.to_owned(), haiku)])
+}
+
+/// The figures the README works out.
+fn as_the_readme_works_them_out(shared: &Shared) {
+    assert_eq!(shared.turns(), 2, "two turns, each read once");
+    assert_eq!(shared.tied(), 1);
+    assert_eq!(
+        by_model(&shared.own(&area())),
+        models(tokens(30, 32, 262, 1142), tokens(3, 3, 4, 4))
+    );
+    assert_eq!(
+        by_model(&shared.own(&path("src/shapes.py"))),
+        models(tokens(31, 32, 262, 1142), tokens(3, 3, 4, 4))
+    );
+    assert_eq!(
+        by_model(&shared.all(&path("src/shapes.py"))),
+        models(tokens(61, 64, 524, 2284), tokens(6, 6, 8, 8))
+    );
+    assert_eq!(
+        by_model(&shared.own(&path("src/report.py"))),
+        models(tokens(31, 33, 263, 1143), tokens(3, 4, 4, 5))
+    );
+    assert_eq!(
+        by_model(&shared.own(&path("src"))),
+        models(tokens(31, 33, 263, 1143), tokens(3, 4, 4, 5))
+    );
+    assert_eq!(
+        by_model(&shared.all(&path("src"))),
+        models(tokens(123, 130, 1050, 4570), tokens(12, 14, 16, 18))
+    );
+    let ledger = |pick: fn(&niobe_logos_core::attention::Entry) -> Tokens| {
+        shared
+            .ledger()
+            .iter()
+            .map(|(model, entry)| (model.as_str().to_owned(), pick(entry)))
+            .collect::<BTreeMap<_, _>>()
+    };
+    assert_eq!(
+        ledger(|entry| entry.measured),
+        models(tokens(130, 139, 1050, 4870), tokens(12, 14, 16, 18))
+    );
+    assert_eq!(
+        ledger(|entry| entry.untied),
+        models(tokens(7, 9, 0, 300), Tokens::default())
+    );
+}
+
+#[test]
+fn niobes_store_shares_each_turn_out_as_the_readme_works_it_and_the_clis_copy_is_left_unread() {
+    let scratch = Scratch::new();
+    let config = laid_out(&scratch, true);
+    let (_, shared) = shared(&scratch, config);
+    as_the_readme_works_them_out(&shared);
+}
+
+#[test]
+fn the_clis_transcripts_alone_give_the_same_figures_as_niobes_store() {
+    let scratch = Scratch::new();
+    let config = laid_out(&scratch, false);
+    let (_, shared) = shared(&scratch, config);
+    as_the_readme_works_them_out(&shared);
+}
+
+#[test]
+fn every_parts_figure_is_its_own_and_its_childrens_and_all_of_them_and_the_untied_are_the_total() {
+    let scratch = Scratch::new();
+    let config = laid_out(&scratch, true);
+    let (tree, shared) = shared(&scratch, config);
+    let mut given = Attention::default();
+    let mut walk = vec![tree.root().id().clone()];
+    while let Some(node) = walk.pop() {
+        let mut summed = shared.own(&node);
+        for child in tree.children(&node) {
+            summed.add(&shared.all(child.id()));
+            walk.push(child.id().clone());
+        }
+        assert_eq!(by_model(&summed), by_model(&shared.all(&node)), "{node}");
+        given.add(&shared.own(&node));
+    }
+    for (model, entry) in shared.ledger().iter() {
+        let mut tied = given.get(model).copied().unwrap_or_default();
+        tied.add(&entry.untied);
+        assert_eq!(tied, entry.measured, "{}", model.as_str());
+    }
+    assert!(
+        ModelId::new(OPUS).is_ok_and(|opus| shared.ledger().get(&opus).is_some()),
+        "the walk saw the figures"
+    );
+}
+
+#[test]
+fn turns_read_again_with_nothing_new_are_neither_lost_nor_counted_twice() {
+    let scratch = Scratch::new();
+    let config = laid_out(&scratch, true);
+    let _ = shared(&scratch, config.clone());
+    let (_, shared) = shared(&scratch, config);
+    as_the_readme_works_them_out(&shared);
+}
+
+/// `logos` run in the fixture's repository, its caches and the CLI's config
+/// directory the scratch's own.
+fn logos(scratch: &Scratch, config: &Path, args: &[&str]) -> std::process::Command {
+    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_logos"));
+    command
+        .args(args)
+        .current_dir(scratch.repo())
+        .env("LOGOS_CACHE_DIR", scratch.cache("cache"))
+        .env("LOGOS_DATA_DIR", scratch.cache("data"))
+        .env("CLAUDE_CONFIG_DIR", config);
+    command
+}
+
+fn row(model: &str, figure: Tokens) -> serde_json::Value {
+    serde_json::json!({
+        "model": model,
+        "input": figure.input,
+        "output": figure.output,
+        "cache_write": figure.cache_write,
+        "cache_read": figure.cache_read,
+    })
+}
+
+#[test]
+fn a_parts_answer_carries_its_shares_and_the_ledger_they_come_out_of() {
+    use std::io::Write as _;
+    let scratch = Scratch::new();
+    let config = laid_out(&scratch, true);
+    let mut child = logos(&scratch, &config, &["serve"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .expect("logos serve starts");
+    let request = serde_json::json!({
+        "jsonrpc": "2.0", "id": 1, "method": "node", "params": { "part": "src/shapes.py" }
+    });
+    let mut input = child.stdin.take().expect("its input");
+    writeln!(input, "{request}").expect("the request is written");
+    drop(input);
+    let output = child.wait_with_output().expect("logos serve ends");
+    let text = String::from_utf8(output.stdout).expect("UTF-8");
+    let answer: serde_json::Value =
+        serde_json::from_str(text.lines().next().expect("an answer")).expect("JSON");
+    let attention = &answer["result"]["attention"];
+    assert_eq!(attention["read"], true, "{answer}");
+    assert_eq!(attention["rule"], "turn-places");
+    assert_eq!(attention["turns_read"], 2);
+    assert_eq!(attention["turns_tied"], 1);
+    assert!(attention.get("unread").is_none(), "{attention}");
+    assert_eq!(
+        attention["own"],
+        serde_json::json!([
+            row(HAIKU, tokens(3, 3, 4, 4)),
+            row(OPUS, tokens(31, 32, 262, 1142))
+        ])
+    );
+    assert_eq!(
+        attention["with_parts_under"],
+        serde_json::json!([
+            row(HAIKU, tokens(6, 6, 8, 8)),
+            row(OPUS, tokens(61, 64, 524, 2284))
+        ])
+    );
+    assert_eq!(
+        attention["measured"],
+        serde_json::json!([
+            row(HAIKU, tokens(12, 14, 16, 18)),
+            row(OPUS, tokens(130, 139, 1050, 4870))
+        ])
+    );
+    assert_eq!(
+        attention["untied"],
+        serde_json::json!([
+            row(HAIKU, tokens(0, 0, 0, 0)),
+            row(OPUS, tokens(7, 9, 0, 300))
+        ])
+    );
+}
+
+#[test]
+fn logos_attention_prints_a_parts_figures_the_parts_under_it_and_the_ledger() {
+    let scratch = Scratch::new();
+    let config = laid_out(&scratch, false);
+    let output = logos(&scratch, &config, &["attention", "src"])
+        .output()
+        .expect("logos runs");
+    let text = String::from_utf8(output.stdout).expect("UTF-8");
+    assert!(output.status.success(), "{text}");
+    let expected = "\
+attention on src, shared out as an estimate: each turn's tokens shared among the places its calls worked on, a place once for each call that worked there
+  2 turns read, 1 of them on a place in the repository
+                                                  input       output  cache writes   cache reads
+  with the parts under it
+    claude-haiku-5-5                                 12           14            16            18
+    claude-opus-5-5                                 123          130         1,050         4,570
+  itself
+    claude-haiku-5-5                                  3            4             4             5
+    claude-opus-5-5                                  31           33           263         1,143
+  under it, the models added together, the most first
+    src/shapes.py                                    67           70           532         2,292
+    src/report.py                                    34           37           267         1,148
+  the repository, measured
+    claude-haiku-5-5                                 12           14            16            18
+    claude-opus-5-5                                 130          139         1,050         4,870
+  of which no turn tied to code
+    claude-haiku-5-5                                  0            0             0             0
+    claude-opus-5-5                                   7            9             0           300
+";
+    assert_eq!(text, expected);
+}
+
+/// A transcript of one turn: a message the CLI wrote in two records, the
+/// first with the usage it had streamed so far and the last with all of it,
+/// reading one file twice and another once; then a prompt that spent
+/// nothing.
+fn written_by_hand(root: &Path) -> String {
+    let root = root.to_string_lossy();
+    let read = |id: &str, file: &str| {
+        serde_json::json!({
+            "type": "tool_use", "id": id, "name": "Read",
+            "input": { "file_path": format!("{root}/{file}") }
+        })
+    };
+    let assistant = |at: &str, content: serde_json::Value, input: u64, output: u64| {
+        serde_json::json!({
+            "type": "assistant", "isSidechain": false, "timestamp": at, "cwd": root,
+            "message": {
+                "id": "msg_1", "role": "assistant", "model": OPUS, "content": content,
+                "usage": {
+                    "input_tokens": input, "output_tokens": output,
+                    "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0
+                }
+            }
+        })
+    };
+    let lines = [
+        serde_json::json!({
+            "type": "user", "isSidechain": false, "timestamp": "2026-12-23T10:00:00.000Z",
+            "cwd": root, "message": { "role": "user", "content": "Read them" }
+        }),
+        assistant(
+            "2026-12-23T10:00:01.000Z",
+            serde_json::json!([read("toolu_1", "src/report.py")]),
+            3,
+            1,
+        ),
+        assistant(
+            "2026-12-23T10:00:02.000Z",
+            serde_json::json!([
+                read("toolu_2", "src/report.py"),
+                read("toolu_3", "src/shapes.py")
+            ]),
+            30,
+            6,
+        ),
+        serde_json::json!({
+            "type": "user", "isSidechain": false, "timestamp": "2026-12-23T10:01:00.000Z",
+            "cwd": root, "message": { "role": "user", "content": "/context" }
+        }),
+    ];
+    lines.iter().map(|line| format!("{line}\n")).collect()
+}
+
+#[test]
+fn a_message_counts_its_last_records_usage_a_place_once_for_each_call_and_a_turn_only_where_it_spent()
+ {
+    let scratch = Scratch::new();
+    let config = laid_out(&scratch, false);
+    let projects = attention::claude::directory(&scratch.repo(), Some(config.clone().into()), None)
+        .expect("a directory");
+    fs::remove_dir_all(&projects).expect("the fixture's transcripts go");
+    fs::create_dir_all(&projects).expect("made");
+    fs::write(
+        projects.join("5d1f6a0e-1111-4222-8333-944455556666.jsonl"),
+        written_by_hand(&scratch.repo()),
+    )
+    .expect("written");
+    let (_, shared, read) = shared_and_read(&scratch, config);
+    assert_eq!(
+        (read, shared.turns(), shared.tied()),
+        (1, 1, 1),
+        "a turn that spent nothing is no turn"
+    );
+    let only_opus = |figure: Tokens| BTreeMap::from([(OPUS.to_owned(), figure)]);
+    assert_eq!(
+        by_model(&shared.own(&path("src/report.py"))),
+        only_opus(tokens(20, 4, 0, 0)),
+        "two calls read it of the three"
+    );
+    assert_eq!(
+        by_model(&shared.own(&path("src/shapes.py"))),
+        only_opus(tokens(10, 2, 0, 0))
+    );
+    let measured = shared
+        .ledger()
+        .get(&ModelId::new(OPUS).expect("a model"))
+        .expect("measured")
+        .measured;
+    assert_eq!(measured, tokens(30, 6, 0, 0), "the last record's usage");
+}

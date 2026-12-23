@@ -8,6 +8,7 @@
 //! decisions made about them on the parts they are about.
 
 mod answering;
+mod attention_command;
 mod deciding;
 mod history_command;
 mod registering;
@@ -21,7 +22,7 @@ use std::process::ExitCode;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use niobe_logos_cli::graph::{self, Graph, Loaded};
-use niobe_logos_cli::{cache, history, indexing, languages, precise};
+use niobe_logos_cli::{attention, cache, history, indexing, languages, precise};
 use niobe_logos_core::printable::{Shape, defuse, defuse_bytes};
 use niobe_logos_core::{Link, NodeId, RepoPath};
 use niobe_logos_index::{Generated, Index, Snapshot, Unread};
@@ -105,6 +106,13 @@ commands:
              who and the subject, with the decisions on them among the commits
              by when they were recorded. The newest 5,000 commits are read,
              merges left out, a rename or a moved item followed to its place now
+  attention [<part>]
+             the tokens each model spent on <part>, the repository's root
+             where none is given, and on each part under it, the most first:
+             input, output, cache writes and cache reads, each turn's shared
+             among the places its calls worked on, read from Niobe's store in
+             the repository and the claude CLI's own transcripts, with what
+             no turn tied to code
   init [--user]
              lay out .logos/records/, say whether a remote is on a host that
              serves public repositories, where the records may be public, and
@@ -178,6 +186,9 @@ enum Request {
     Decisions(Option<OsString>),
     /// The commits on a part and under it, the root where none is given.
     History(Option<OsString>),
+    /// The attention a part and the parts under it had, the root where none
+    /// is given.
+    Attention(Option<OsString>),
     /// The shared records laid out and the MCP server registered: with the
     /// user's harnesses where `user`, else in the repository's files.
     Init {
@@ -221,6 +232,7 @@ fn request(mut args: impl Iterator<Item = OsString>) -> Request {
         (Some("links"), path) => Request::Links(path),
         (Some("decisions"), path) => Request::Decisions(path),
         (Some("history"), path) => Request::History(path),
+        (Some("attention"), path) => Request::Attention(path),
         (Some("init"), None) => Request::Init { user: false },
         (Some("init"), Some(flag)) if flag == "--user" => Request::Init { user: true },
         (Some("mcp"), None) => Request::Mcp,
@@ -250,6 +262,7 @@ fn main() -> ExitCode {
         Request::Decide(asked) => answered(deciding::run_decide(&asked)),
         Request::Decisions(part) => answered(deciding::run_decisions(part.as_deref())),
         Request::History(part) => answered(history_command::run_history(part.as_deref())),
+        Request::Attention(part) => answered(attention_command::run_attention(part.as_deref())),
         Request::Init { user } => answered(deciding::run_init(match user {
             true => registering::Scope::User,
             false => registering::Scope::Project,
@@ -491,6 +504,7 @@ fn run_index(precise: bool) -> Result<String, Failure> {
     let mut place = place()?;
     let mut syntax = index_syntax(&mut place, started)?;
     syntax.push_str(&read_history(&mut place)?);
+    syntax.push_str(&read_attention(&mut place)?);
     match precise {
         false => Ok(syntax),
         true => run_precise(&mut place, syntax),
@@ -616,6 +630,39 @@ fn read_history(place: &mut Place) -> Result<String, Failure> {
         },
         started.elapsed().as_millis()
     ))
+}
+
+/// The turns recorded since the index last read them, and what that did in
+/// words.
+fn read_attention(place: &mut Place) -> Result<String, Failure> {
+    let started = Instant::now();
+    let brought = bring_attention(place)?;
+    Ok(format!(
+        "  attention: {} turns read from {} sessions{}, {} ms\n",
+        brought.turns,
+        brought.sources,
+        match &brought.unread {
+            Some(why) => format!(
+                ", Niobe's store not read: {}",
+                defuse(why, Shape::Line, PATH_SHOWN)
+            ),
+            None => String::new(),
+        },
+        started.elapsed().as_millis()
+    ))
+}
+
+/// The turns of every session in the repository not read before, read into
+/// the index with the places their calls worked on.
+fn bring_attention(place: &mut Place) -> Result<attention::Brought, Failure> {
+    let listed = indexing::ask(&place.git, &place.root).map_err(failed)?;
+    attention::bring_up_to_date(
+        &place.root,
+        &listed.paths,
+        &mut place.index,
+        &attention::Environment::of_this_process(),
+    )
+    .map_err(failed)
 }
 
 /// The compiler tier run after the syntax tier's index, `done` saying what
@@ -1078,6 +1125,15 @@ mod tests {
         );
         assert_eq!(
             asked(&["links", "src", "more"]),
+            Request::Unknown(OsString::from("more"))
+        );
+        assert_eq!(asked(&["attention"]), Request::Attention(None));
+        assert_eq!(
+            asked(&["attention", "src"]),
+            Request::Attention(Some(OsString::from("src")))
+        );
+        assert_eq!(
+            asked(&["attention", "src", "more"]),
             Request::Unknown(OsString::from("more"))
         );
         assert_eq!(asked(&["init"]), Request::Init { user: false });

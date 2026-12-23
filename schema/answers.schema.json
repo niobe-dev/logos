@@ -74,7 +74,7 @@
         "code": { "$ref": "#/$defs/code" },
         "decisions": { "$ref": "#/$defs/decisions" },
         "work": { "$ref": "#/$defs/work" },
-        "attention": { "$ref": "#/$defs/not_read" },
+        "attention": { "$ref": "#/$defs/attention" },
         "budget": { "$ref": "#/$defs/budget" }
       },
       "required": ["part", "kind", "name", "code", "decisions", "work", "attention", "budget"],
@@ -129,13 +129,34 @@
       "required": ["commits", "left_out"],
       "additionalProperties": false
     },
-    "not_read": {
+    "attention": {
+      "type": "object",
+      "description": "The tokens each model spent on a part, as each turn's measured tokens are shared out among the places its calls worked on: an estimate by the rule it names. The measured totals are read from usage records; every part's own shares and the untied add up to them exactly, and a part's figure with the parts under it is its own and theirs.",
+      "properties": {
+        "read": { "const": true },
+        "turns_read": { "type": "integer", "minimum": 0 },
+        "turns_tied": { "type": "integer", "minimum": 0 },
+        "rule": { "type": "string" },
+        "said": { "type": "string" },
+        "unread": { "type": "string" },
+        "own": { "type": "array", "items": { "$ref": "#/$defs/token_row" } },
+        "with_parts_under": { "type": "array", "items": { "$ref": "#/$defs/token_row" } },
+        "measured": { "type": "array", "items": { "$ref": "#/$defs/token_row" } },
+        "untied": { "type": "array", "items": { "$ref": "#/$defs/token_row" } }
+      },
+      "required": ["read", "turns_read", "turns_tied", "rule", "said", "own", "with_parts_under", "measured", "untied"],
+      "additionalProperties": false
+    },
+    "token_row": {
       "type": "object",
       "properties": {
-        "read": { "const": false },
-        "why": { "type": "string" }
+        "model": { "type": "string" },
+        "input": { "type": "integer", "minimum": 0 },
+        "output": { "type": "integer", "minimum": 0 },
+        "cache_write": { "type": "integer", "minimum": 0 },
+        "cache_read": { "type": "integer", "minimum": 0 }
       },
-      "required": ["read", "why"],
+      "required": ["model", "input", "output", "cache_write", "cache_read"],
       "additionalProperties": false
     },
     "code": {

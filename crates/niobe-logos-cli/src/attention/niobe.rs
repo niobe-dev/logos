@@ -1,0 +1,224 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) Viacheslav Shynkarenko
+
+//! The turns Niobe recorded in the repository's own store, `.niobe/sessions.db`,
+//! opened read-only and only where it is a regular file.
+//!
+//! A turn opens with the operator's prompt (`user_message`) and holds every
+//! `usage` record and `tool_call_start` after it, a sub-agent's among them,
+//! until the next. Each session is read from where the last reading left
+//! off: its store is append-only, so the events kept since the last turn
+//! read began are the only ones that can change what was read.
+//!
+//! Niobe names the CLI's own conversation each session carried on
+//! (`session_meta`'s `backend_session`); the CLI keeps a transcript of the
+//! same turns, which is left unread so that nothing is counted twice.
+
+use std::collections::HashSet;
+use std::path::Path;
+
+use rusqlite::{Connection, OpenFlags, params};
+use serde_json::Value;
+
+use super::{Call, Read, Turn};
+
+/// Where Niobe keeps a repository's sessions.
+const STORE: &str = ".niobe/sessions.db";
+
+/// The most bytes of one event read; a longer one is passed over.
+const LONGEST_EVENT: usize = 16 * 1024 * 1024;
+
+/// What was read of the store.
+#[derive(Debug, Default)]
+pub struct Store {
+    /// Each session read since it was last read.
+    pub read: Vec<Read>,
+    /// The CLI conversations a session carried on.
+    pub conversations: HashSet<String>,
+}
+
+/// Why the store could not be read.
+#[derive(Debug)]
+pub struct StoreError(pub String);
+
+/// Reads the store of the repository at `root`, each session from where
+/// `mark` says its last reading left off; an empty store where there is none.
+pub fn read(root: &Path, mark: impl Fn(&str) -> Option<String>) -> Result<Store, StoreError> {
+    let path = root.join(STORE);
+    let is_file = std::fs::symlink_metadata(&path).is_ok_and(|found| found.file_type().is_file());
+    if !is_file {
+        return Ok(Store::default());
+    }
+    let failed = |error: rusqlite::Error| StoreError(error.to_string());
+    let connection = Connection::open_with_flags(
+        &path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .map_err(failed)?;
+    connection
+        .busy_timeout(std::time::Duration::from_secs(2))
+        .map_err(failed)?;
+    let mut store = Store {
+        read: Vec::new(),
+        conversations: conversations(&connection).map_err(failed)?,
+    };
+    let sessions: Vec<(i64, i64)> = connection
+        .prepare(
+            "SELECT id, (SELECT MAX(seq) FROM events WHERE session_id = sessions.id)
+             FROM sessions ORDER BY id",
+        )
+        .and_then(|mut statement| {
+            statement
+                .query_map([], |row| {
+                    Ok((row.get(0)?, row.get::<_, Option<i64>>(1)?.unwrap_or(-1)))
+                })?
+                .collect()
+        })
+        .map_err(failed)?;
+    for (id, last) in sessions {
+        let source = format!("niobe:{id}");
+        let left = mark(&source).and_then(|mark| Mark::parse(&mark));
+        if left.as_ref().is_some_and(|left| left.last == last) {
+            continue;
+        }
+        let from = left.unwrap_or(Mark {
+            last: -1,
+            turn_at: 0,
+            ordinal: 0,
+        });
+        let (turns, turn_at) = session(&connection, id, &from).map_err(failed)?;
+        let ordinal_after = from
+            .ordinal
+            .saturating_add(u64::try_from(turns.len().saturating_sub(1)).unwrap_or(u64::MAX));
+        store.read.push(Read {
+            source,
+            mark: Mark {
+                last,
+                turn_at,
+                ordinal: ordinal_after,
+            }
+            .written(),
+            from: from.ordinal,
+            turns,
+        });
+    }
+    Ok(store)
+}
+
+/// Where a session's reading left off: its last event read, and the first
+/// event and ordinal of the last turn read, from which it is read again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Mark {
+    last: i64,
+    turn_at: i64,
+    ordinal: u64,
+}
+
+impl Mark {
+    fn parse(written: &str) -> Option<Self> {
+        let mut parts = written.split(':');
+        let mark = Self {
+            last: parts.next()?.parse().ok()?,
+            turn_at: parts.next()?.parse().ok()?,
+            ordinal: parts.next()?.parse().ok()?,
+        };
+        parts.next().is_none().then_some(mark)
+    }
+
+    fn written(&self) -> String {
+        format!("{}:{}:{}", self.last, self.turn_at, self.ordinal)
+    }
+}
+
+/// The CLI conversations the store's sessions carried on, read through the
+/// index the store keeps of them.
+fn conversations(connection: &Connection) -> Result<HashSet<String>, rusqlite::Error> {
+    let mut statement = connection.prepare(
+        "SELECT json_extract(event, '$.backend_session') FROM events
+         WHERE CASE WHEN json_valid(event) THEN json_extract(event, '$.type') END = 'session_meta'",
+    )?;
+    statement
+        .query_map([], |row| row.get::<_, Option<String>>(0))?
+        .filter_map(Result::transpose)
+        .collect()
+}
+
+/// The turns of session `id` from the turn `from` names, and the first event
+/// of the last of them.
+fn session(
+    connection: &Connection,
+    id: i64,
+    from: &Mark,
+) -> Result<(Vec<Turn>, i64), rusqlite::Error> {
+    let mut statement = connection.prepare(
+        "SELECT seq, event FROM events
+         WHERE session_id = ?1 AND seq >= ?2 AND json_valid(event)
+         AND json_extract(event, '$.type') IN ('user_message', 'usage', 'tool_call_start')
+         ORDER BY seq",
+    )?;
+    let rows = statement.query_map(params![id, from.turn_at], |row| {
+        Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+    })?;
+    let mut turns: Vec<Turn> = Vec::new();
+    let mut turn_at = from.turn_at;
+    for row in rows {
+        let (seq, text) = row?;
+        if text.len() > LONGEST_EVENT {
+            continue;
+        }
+        let Ok(event) = serde_json::from_str::<Value>(&text) else {
+            continue;
+        };
+        let kind = event.get("type").and_then(Value::as_str);
+        if kind == Some("user_message") && !turns.last().is_some_and(Turn::is_empty) {
+            if !turns.is_empty() {
+                turn_at = seq;
+            }
+            turns.push(Turn::default());
+            continue;
+        }
+        if turns.is_empty() {
+            turns.push(Turn::default());
+        }
+        let Some(turn) = turns.last_mut() else {
+            continue;
+        };
+        match kind {
+            Some("usage") => {
+                if let Some(model) = event.get("model").and_then(Value::as_str) {
+                    turn.spend(
+                        model,
+                        [
+                            counted(&event, "input"),
+                            counted(&event, "output"),
+                            counted(&event, "cache_write"),
+                            counted(&event, "cache_read"),
+                        ],
+                    );
+                }
+            }
+            Some("tool_call_start") => {
+                let tool = event
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                let input = event
+                    .get("input")
+                    .and_then(Value::as_str)
+                    .and_then(|input| serde_json::from_str(input).ok())
+                    .unwrap_or(Value::Null);
+                turn.calls.push(Call {
+                    tool: tool.to_owned(),
+                    input,
+                });
+            }
+            _ => {}
+        }
+    }
+    Ok((turns, turn_at))
+}
+
+/// The count `key` of `event` holds, none where it holds no count.
+fn counted(event: &Value, key: &str) -> u64 {
+    event.get(key).and_then(Value::as_u64).unwrap_or_default()
+}

@@ -17,7 +17,9 @@ leaves blank lines out and puts it on `cargo repo . percent().`, by its signatur
 is what the answer holds. And the `node` answer's `work`, which said then that this version of
 Logos did not read the type of work done on a part, holds what the server reads now from the
 scratch repository's two commits, its `oldest_read` masked, since the commits are made as the test
-runs. Every other byte is as recorded.
+runs. The `node` answer's `attention`, which said then that this version did not read the
+attention a part had, holds what the server reads now: no session was recorded in the scratch
+repository, so no turn and no figure. Every other byte is as recorded.
 
 ## The repository
 

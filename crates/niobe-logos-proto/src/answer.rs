@@ -101,8 +101,8 @@ pub struct NodeRead {
     pub decisions: Decisions,
     /// The type of work done on it, read from git.
     pub work: Work,
-    /// How much attention it has had.
-    pub attention: NotRead,
+    /// The tokens spent on it, shared out of each turn's.
+    pub attention: AttentionRead,
     /// The budget the answer kept to.
     pub budget: Budget,
 }
@@ -170,15 +170,52 @@ pub struct ChangedSince {
     pub left_out: usize,
 }
 
-/// A facet Logos does not read yet. It is said as unread, never as nothing
-/// found, since a zero would read as a measurement.
+/// A part's attention facet: the tokens each model spent on it, as each
+/// turn's measured tokens are shared out among the places its calls worked
+/// on, and the repository's ledger the shares come out of. A part's figure
+/// is an estimate the rule makes; the ledger's are measured.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct NotRead {
-    /// Always false.
+pub struct AttentionRead {
+    /// Always true.
     pub read: bool,
-    /// Why, in words.
-    pub why: String,
+    /// How many turns were read, from every source.
+    pub turns_read: u64,
+    /// How many of them worked on a place in the repository.
+    pub turns_tied: u64,
+    /// The rule the shares were made by, as a label.
+    pub rule: String,
+    /// How the figures are shared out, in words.
+    pub said: String,
+    /// Why a source was not read, where one was not; its turns are then in
+    /// no figure.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unread: Option<String>,
+    /// The tokens the part was given itself, per model.
+    pub own: Vec<TokenRow>,
+    /// The tokens it and every part under it were given, per model.
+    pub with_parts_under: Vec<TokenRow>,
+    /// The tokens measured in the repository, per model: every part's
+    /// shares and the untied add up to them exactly.
+    pub measured: Vec<TokenRow>,
+    /// What of the measured no turn tied to a place, per model.
+    pub untied: Vec<TokenRow>,
+}
+
+/// One model's tokens, each kind apart.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TokenRow {
+    /// The model, as the usage record names it.
+    pub model: String,
+    /// Input tokens, the cache's left out.
+    pub input: u64,
+    /// Output tokens.
+    pub output: u64,
+    /// Tokens written to the cache.
+    pub cache_write: u64,
+    /// Tokens read from the cache.
+    pub cache_read: u64,
 }
 
 /// A part's code-graph facet.

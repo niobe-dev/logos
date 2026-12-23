@@ -14,9 +14,9 @@
 )]
 
 use niobe_logos_proto::answer::{
-    ChangedSince, Code, CommitSeen, Compiler, Decided, Decision, Decisions, Generated, GraphRead,
-    Held, Introduced, Kept, Landed, LeftOut, Link, NodeRead, NotRead, Part, Place, Quoted, Tier,
-    Unread, Work, WorkRow,
+    AttentionRead, ChangedSince, Code, CommitSeen, Compiler, Decided, Decision, Decisions,
+    Generated, GraphRead, Held, Introduced, Kept, Landed, LeftOut, Link, NodeRead, Part, Place,
+    Quoted, Tier, TokenRow, Unread, Work, WorkRow,
 };
 use niobe_logos_proto::ask::{By, Decide, Graph, Node, ServeDecide};
 use niobe_logos_proto::budget::Spend;
@@ -313,6 +313,32 @@ fn work(full: bool) -> Work {
     }
 }
 
+fn attention(full: bool) -> AttentionRead {
+    let row = |model: &str, input| TokenRow {
+        model: model.to_owned(),
+        input,
+        output: 3,
+        cache_write: 5,
+        cache_read: 7,
+    };
+    AttentionRead {
+        read: true,
+        turns_read: 3,
+        turns_tied: 2,
+        rule: "turn-places".to_owned(),
+        said: "each turn's tokens shared among its places".to_owned(),
+        unread: full.then(|| "the store is locked".to_owned()),
+        own: if full {
+            vec![row("claude-opus-5-5", 1)]
+        } else {
+            Vec::new()
+        },
+        with_parts_under: vec![row("claude-opus-5-5", 2)],
+        measured: vec![row("claude-opus-5-5", 4), row("claude-haiku-5-5", 1)],
+        untied: vec![row("claude-opus-5-5", 2), row("claude-haiku-5-5", 1)],
+    }
+}
+
 fn node(full: bool) -> NodeRead {
     NodeRead {
         part: "src/a.rs".to_owned(),
@@ -334,10 +360,7 @@ fn node(full: bool) -> NodeRead {
             left_out: 1,
         },
         work: work(full),
-        attention: NotRead {
-            read: false,
-            why: "not read yet".to_owned(),
-        },
+        attention: attention(full),
         budget: Spend::new(None).budget(),
     }
 }
@@ -389,8 +412,11 @@ fn an_answer_with_a_field_its_schema_does_not_name_breaks_it() {
         .insert("extra".to_owned(), json!(1));
     fails(ANSWERS_SCHEMA, &value);
     let mut unread = written(&node(false));
-    unread["attention"]["read"] = json!(true);
+    unread["attention"]["read"] = json!(false);
     fails(ANSWERS_SCHEMA, &unread);
+    let mut tokens = written(&node(false));
+    tokens["attention"]["measured"][0]["cache_read"] = json!(-1);
+    fails(ANSWERS_SCHEMA, &tokens);
     let mut work = written(&node(false));
     work["work"]["read"] = json!(false);
     fails(ANSWERS_SCHEMA, &work);

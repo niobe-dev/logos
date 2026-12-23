@@ -196,6 +196,7 @@ fn logos(scratch: &Scratch, bin: &Path, args: &[&str]) -> Output {
         .args(args)
         .current_dir(scratch.repo())
         .env("LOGOS_CACHE_DIR", scratch.cache("cache"))
+        .env("CLAUDE_CONFIG_DIR", scratch.cache("claude"))
         .env("PATH", path)
         .output()
         .expect("logos runs")

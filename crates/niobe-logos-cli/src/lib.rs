@@ -8,6 +8,7 @@
 
 pub mod aliases;
 pub mod anchoring;
+pub mod attention;
 pub mod cache;
 pub mod freshness;
 pub mod graph;
