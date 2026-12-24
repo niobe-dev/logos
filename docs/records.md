@@ -102,7 +102,8 @@ A symbol is SCIP's symbol grammar without its scheme and with the package versio
 
 - `text`: the rule, one line of at most 300 characters.
 - `held_by`: `"nothing"`, `"test"` with `test` naming the test, at most 300 characters, or
-  `"proof"` with `proof` the path of its report inside the repository.
+  `"proof"` with `proof` the path of its report inside the repository: a code-proof run's
+  `REPORT.md`, or the run's folder, which a reader takes for the report in it.
 
 ## The body
 

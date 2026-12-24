@@ -1,0 +1,10 @@
+# Input
+
+- Source: `src/lib.rs`, revision `{commit}` (clean tree),
+  sha256 {sha256}.
+- Entry: `percent(left(width, used) as u64, width as u64)`, both `pub fn`.
+- Lane: breeze. Semantics: sequential (`wp`).
+
+## Informal specification, quoted exactly
+
+What is left of a width is a share of it of at most 100 percent.

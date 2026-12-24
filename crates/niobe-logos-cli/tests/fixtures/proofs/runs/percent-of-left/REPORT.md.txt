@@ -1,0 +1,9 @@
+# percent(left(width, used) as u64, width as u64) — breeze lane: bug suspected
+
+The encoding gives 0 for a width of 0, which the rule does not say is a share; no replay ran.
+
+## What was checked
+
+- **Inputs:** any two `u16`.
+- **Not checked**: termination,
+  overflow of the cast, and every caller.

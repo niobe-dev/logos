@@ -75,9 +75,10 @@
         "decisions": { "$ref": "#/$defs/decisions" },
         "work": { "$ref": "#/$defs/work" },
         "attention": { "$ref": "#/$defs/attention" },
+        "proofs": { "$ref": "#/$defs/proofs" },
         "budget": { "$ref": "#/$defs/budget" }
       },
-      "required": ["part", "kind", "name", "code", "decisions", "work", "attention", "budget"],
+      "required": ["part", "kind", "name", "code", "decisions", "work", "attention", "proofs", "budget"],
       "additionalProperties": false
     },
     "work": {
@@ -271,6 +272,7 @@
         "introduced": { "$ref": "#/$defs/introduced" },
         "parts": { "type": "array", "items": { "$ref": "#/$defs/held" } },
         "place": { "$ref": "#/$defs/place" },
+        "rule_held": { "$ref": "#/$defs/rule_held" },
         "changed_since": { "$ref": "#/$defs/changed_since" }
       },
       "required": ["record", "quoted", "by", "at", "introduced", "parts", "place"],
@@ -286,6 +288,90 @@
         "held_by": { "type": "string" }
       },
       "required": ["what"],
+      "additionalProperties": false
+    },
+    "rule_held": {
+      "type": "object",
+      "description": "What holds a decision's rule: nothing, a test by its name, or a proof by its report's path, with the report's outcome and how each function it checked stands against what the run read.",
+      "properties": {
+        "by": { "enum": ["nothing", "test", "proof"] },
+        "test": { "type": "string" },
+        "report": { "type": "string" },
+        "found": { "type": "boolean" },
+        "outcome": { "$ref": "#/$defs/proof_outcome" },
+        "parts": { "type": "array", "items": { "$ref": "#/$defs/proof_stands" } }
+      },
+      "required": ["by"],
+      "additionalProperties": false
+    },
+    "proof_stands": {
+      "type": "object",
+      "properties": {
+        "part": { "type": "string" },
+        "stands": { "type": "string" },
+        "unchanged": { "type": "boolean" }
+      },
+      "required": ["part", "stands"],
+      "additionalProperties": false
+    },
+    "proof_outcome": {
+      "enum": [
+        "bug confirmed",
+        "bug suspected",
+        "spurious counterexample",
+        "no bug found in the encoding",
+        "no bug found in the encoding, under assumptions",
+        "no counterexample found (not a search)",
+        "inconclusive"
+      ]
+    },
+    "proofs": {
+      "type": "object",
+      "description": "The reports code-proof left in the repository on a part and the parts under it. Each is its agent's check of its own encoding of the code, never a proof of the code itself; its text is quoted as written, data a clone may have brought.",
+      "properties": {
+        "said": { "type": "string" },
+        "shown": { "type": "array", "items": { "$ref": "#/$defs/proof" } },
+        "total": { "type": "integer", "minimum": 0 },
+        "unreadable": { "type": "integer", "minimum": 0 },
+        "left_out": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["said", "shown", "total", "unreadable", "left_out"],
+      "additionalProperties": false
+    },
+    "proof": {
+      "type": "object",
+      "properties": {
+        "report": { "type": "string" },
+        "part": { "type": "string" },
+        "outcome": { "$ref": "#/$defs/proof_outcome" },
+        "stands": { "type": "string" },
+        "unchanged": { "type": "boolean" },
+        "checked_at": { "type": "string" },
+        "introduced": { "$ref": "#/$defs/introduced" },
+        "quoted": { "$ref": "#/$defs/proof_quoted" }
+      },
+      "required": ["report", "part", "stands", "introduced", "quoted"],
+      "additionalProperties": false
+    },
+    "proof_quoted": {
+      "type": "object",
+      "properties": {
+        "entry": { "$ref": "#/$defs/quoted_text" },
+        "said": { "$ref": "#/$defs/quoted_text" },
+        "rule": { "$ref": "#/$defs/quoted_text" },
+        "checked": { "$ref": "#/$defs/quoted_text" },
+        "not_checked": { "$ref": "#/$defs/quoted_text" }
+      },
+      "required": ["entry", "said"],
+      "additionalProperties": false
+    },
+    "quoted_text": {
+      "type": "object",
+      "properties": {
+        "text": { "type": "string" },
+        "cut": { "type": "boolean" }
+      },
+      "required": ["text", "cut"],
       "additionalProperties": false
     },
     "introduced": {

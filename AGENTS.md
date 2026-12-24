@@ -722,8 +722,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   file of a name nobody can guess, flushes it, and links it under the name asked for, which the
   system refuses where anything is there, so a file is never written over, a regular file there
   already is `Added::AlreadyThere`, and many writers at once leave one whole file; `Root::list`
-  names a directory's regular files and counts everything else, refused past the entries asked
-  for. `Root::replace` writes over a regular file only where it still holds the bytes it was read
+  names a directory's regular files and its directories, a link to one none of them, and counts
+  everything else, refused past the entries asked for. `Root::replace` writes over a regular file only where it still holds the bytes it was read
   as, by a staged file renamed over it, a link or nothing under the name refused as reading it is.
   `tests/add.rs` holds all three to a link on the way and under the name, and eight writers adding
   one name at once.
@@ -1047,7 +1047,10 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   that commit (`changed_since`); its work facet, the commits that changed it per type of work,
   its own and with the parts under it; its attention facet, the tokens each model spent on it,
   its own and with the parts under it, beside the repository's measured totals and what no turn
-  tied to code, with the rule that shared them; and
+  tied to code, with the rule that shared them; its proofs facet, the code-proof reports on it
+  and under it, to the budget after its links, each with its outcome, how its part stands, the
+  commit it checked and the one that brought it, and its text quoted; each decision whose rule a
+  proof holds with that report's outcome and how each part it is on stands (`rule_held`); and
   `graph`, a level's parts and links; `node` and `graph` each with the tier its uses were read
   at, the code no language reads, by kind, and the code generated from a schema, by the schema
   language; each cut to its budget. `history.rs` reads the newest 5,000
@@ -1097,7 +1100,26 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   figures its README works out by hand, the same from either record, every part's own and the
   untied adding up to the totals and a part's figure to its own and its children's, and a
   transcript written by hand to a message's last usage, a place counted once for each call and a
-  turn that spent nothing counting for none. `serving.rs` is `logos mcp` — the
+  turn that spent nothing counting for none. `proofs.rs` reads the runs `code-proof` leaves in
+  `.code-proof/breeze/`, which Logos neither runs nor bundles, through `Root`, as data a clone may
+  have brought: 256 runs at most, each a directory and never a link, its `INPUT.md` to 64 KiB, its
+  `REPORT.md` to 256 KiB and each field quoted to 2,000 characters, cut and said to be — the
+  headline's entry and outcome, `# <entry> — breeze lane: <outcome>`, the outcome read where it is
+  one the report template names, the source as the first backticked path of `INPUT.md` the index
+  holds, the commit and SHA-256 after their words, the rule from the heading that names the
+  specification, what was checked from its section and what was not from its bullet — and a run
+  without such a headline is unread, with why. `placed` puts a report on each function its entry
+  names that the source holds, else on the file, each held by its hashes as the run's copy of the
+  source reads, in the place the file lies now; a copy is the file of the run's folder holding the
+  bytes `INPUT.md` names, never an altered variant beside it. `proving.rs` lays them on the tree:
+  a part held by hashes stands as a decision's does, one the run kept no copy for by whether its
+  file holds the bytes the run checked, and each report is brought by the commit that first added
+  it, where one did; `proofs_command.rs` is `logos proofs`. `tests/proofs.rs` lays out the
+  `tests/fixtures/proofs/` runs, written by hand to the template on a crate of two functions,
+  and holds each report to the functions its headline names, standing until they change, a
+  decision's rule held by one going stale with its function, a committed report attributed to its
+  commit, and a report past its bound, behind a link or carrying an escape read as it should be.
+  `serving.rs` is `logos mcp` — the
   protocol versions it speaks, the instructions the harness shows the model, the three tools with
   their argument schemas as published less their file's own name, and a tool's failure as an
   error result the agent reads — and `logos serve`, whose `decide` also takes who decided.

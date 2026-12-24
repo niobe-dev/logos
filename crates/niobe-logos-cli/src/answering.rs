@@ -12,6 +12,7 @@ use niobe_logos_cli::attention::shared::{RULE, RULE_SAID, Shared};
 use niobe_logos_cli::freshness::Now;
 use niobe_logos_cli::graph::{self, Graph, Loaded};
 use niobe_logos_cli::history;
+use niobe_logos_cli::proofs;
 use niobe_logos_cli::store::{self, Records};
 use niobe_logos_cli::worked::{Done, Worked};
 use niobe_logos_core::ids::{ModelId, SessionId};
@@ -24,7 +25,8 @@ use niobe_logos_core::{
 use niobe_logos_proto::answer::{
     AttentionRead, ChangedSince, Code, CommitSeen, Compiler, Decided, Decision, Decisions,
     Generated, GraphRead, Held, Introduced, Kept, Landed, LeftOut, Link, NodeRead, Part, Place,
-    Quoted, Tier, TokenRow, Unread, Work, WorkRow,
+    Proof, ProofQuoted, ProofStands, Proofs, Quoted, QuotedText, RuleHeld, Tier, TokenRow, Unread,
+    Work, WorkRow,
 };
 use niobe_logos_proto::ask::{self, By};
 use niobe_logos_proto::budget::Spend;
@@ -32,10 +34,14 @@ use niobe_logos_records::written_time;
 use niobe_logos_repo::{Added, Limits, Root};
 
 use crate::deciding::{self, Decide, Gathered, Listed, Outcome, Stand};
+use crate::proving::{self, Proven};
 use crate::{Failure, Place as Here, bring_attention, failed, index_syntax, place};
 
 /// What `work` says of how it was read.
 const WORK_SAID: &str = "read from git, merges left out: each commit's type of work is its subject's conventional type or emoji, else unknown; its lines are put on the parts that held them, a part since renamed or moved followed to where it is now and one since gone counted on the narrowest part still there that held it; lines add up the tree, and a commit is counted once on each part however many of the parts under it it changed; a question reads at most 200 commits not read before, the newest, and `logos index` the newest 5,000";
+
+/// What `proofs` says of how its reports are read.
+const PROOFS_SAID: &str = "read from the reports code-proof left in .code-proof/breeze/, each its agent's check of its own encoding of the code, tied to the code by a native comparison and never a proof of the code itself; a report is on each function its headline names that the file it checked holds, else on the file, and stands while the function reads as the run's unchanged copy of the source has it, or, where the run kept none, while the file holds the bytes the run checked; its text is quoted as written, each field to 2,000 characters";
 
 /// The most commits a decision's answer names as having changed its parts
 /// since; the rest are counted.
@@ -212,13 +218,20 @@ pub(crate) fn node(asked: &ask::Node) -> Result<NodeRead, Failure> {
         anchor.freshness(&now.seen(anchor, |path| deciding::on_disk(&root, path)))
     };
     let gathered = deciding::gathered(tree, &id, &shared, &private, &stand);
+    let reports = proving::read(&read.here, &read.loaded)?;
+    let proven = proving::placed(&read.here, &read.loaded, &reports)?;
+    let proofs_on: Vec<Proof> = proving::under(tree, &id, &proven)
+        .into_iter()
+        .map(proof)
+        .collect();
+    let proofs_total = proofs_on.len();
     let introduced = introduced(&read.here, &gathered)?;
     let mut since = Since::new(&read.here, tree, &worked);
     let all: Vec<Decision> = gathered
         .shown
         .iter()
         .map(|one| {
-            let mut listed = decision(one, &stand, &introduced);
+            let mut listed = decision(one, &stand, &introduced, &proven);
             if deciding::on_changed_code(one.recorded, &stand) {
                 listed.changed_since = since.changed(one.recorded);
             }
@@ -240,6 +253,7 @@ pub(crate) fn node(asked: &ask::Node) -> Result<NodeRead, Failure> {
     let (mut shown, rest) = spend.fill_below(all, half);
     let (children, children_left) = spend.fill(children);
     let (links, links_left) = spend.fill(links);
+    let (proofs_shown, proofs_left) = spend.fill(proofs_on);
     let (more, left) = spend.fill(rest);
     shown.extend(more);
 
@@ -271,6 +285,13 @@ pub(crate) fn node(asked: &ask::Node) -> Result<NodeRead, Failure> {
         },
         work: work(&worked, &id),
         attention,
+        proofs: Proofs {
+            said: PROOFS_SAID.to_owned(),
+            shown: proofs_shown,
+            total: proofs_total,
+            unreadable: reports.unread.len(),
+            left_out: proofs_left.len(),
+        },
         budget: spend.budget(),
     })
 }
@@ -321,6 +342,7 @@ fn decision(
     one: &Listed<'_>,
     stand: &Stand<'_>,
     introduced: &BTreeMap<String, String>,
+    proven: &[Proven<'_>],
 ) -> Decision {
     let decision = one.recorded.decision();
     let rule = decision.rule();
@@ -357,7 +379,91 @@ fn decision(
             .map(|anchor| held(anchor, Some(stand)))
             .collect(),
         place: place_of(one.private),
+        rule_held: rule.map(|rule| rule_held(rule.held_by(), proven)),
         changed_since: None,
+    }
+}
+
+/// What holds a rule, and, where a proof does, its report as it stands.
+fn rule_held(held_by: &HeldBy, proven: &[Proven<'_>]) -> RuleHeld {
+    let nothing = RuleHeld {
+        by: "nothing".to_owned(),
+        test: None,
+        report: None,
+        found: None,
+        outcome: None,
+        parts: Vec::new(),
+    };
+    match held_by {
+        HeldBy::Nothing => nothing,
+        HeldBy::Test(test) => RuleHeld {
+            by: "test".to_owned(),
+            test: Some(test.as_str().to_owned()),
+            ..nothing
+        },
+        HeldBy::Proof(path) => {
+            let on: Vec<&Proven<'_>> = proven
+                .iter()
+                .filter(|one| {
+                    one.report.path == *path || one.report.path.parent().as_ref() == Some(path)
+                })
+                .collect();
+            RuleHeld {
+                by: "proof".to_owned(),
+                report: Some(path.as_str().to_owned()),
+                found: Some(!on.is_empty()),
+                outcome: on
+                    .first()
+                    .and_then(|one| one.report.outcome)
+                    .map(|outcome| outcome.name().to_owned()),
+                parts: on
+                    .iter()
+                    .map(|one| ProofStands {
+                        part: one.node.to_string(),
+                        stands: one.stands.clone(),
+                        unchanged: one.unchanged,
+                    })
+                    .collect(),
+                ..nothing
+            }
+        }
+    }
+}
+
+/// One report on one part, as an answer lists it.
+fn proof(one: &Proven<'_>) -> Proof {
+    let report = one.report;
+    let quoted = |text: &proofs::Quoted| QuotedText {
+        text: text.text.clone(),
+        cut: text.cut,
+    };
+    Proof {
+        report: report.path.as_str().to_owned(),
+        part: one.node.to_string(),
+        outcome: report.outcome.map(|outcome| outcome.name().to_owned()),
+        stands: one.stands.clone(),
+        unchanged: one.unchanged,
+        checked_at: report
+            .commit
+            .as_ref()
+            .map(|commit| commit.as_str().to_owned()),
+        introduced: Introduced {
+            said: match &one.introduced {
+                Some(_) => "added in that commit".to_owned(),
+                None => "not committed".to_owned(),
+            },
+            commit: one
+                .introduced
+                .as_ref()
+                .map(|commit| commit.as_str().to_owned()),
+        },
+        quoted: ProofQuoted {
+            entry: quoted(&report.entry),
+            said: quoted(&report.said),
+            rule: report.rule.as_ref().map(quoted),
+            checked: report.checked.as_ref().map(quoted),
+            not_checked: report.not_checked.as_ref().map(quoted),
+        },
     }
 }
 

@@ -16,7 +16,8 @@
 use niobe_logos_proto::answer::{
     AttentionRead, ChangedSince, Code, CommitSeen, Compiler, Decided, Decision, Decisions,
     Generated, GraphRead, Held, Introduced, Kept, Landed, LeftOut, Link, NodeRead, Part, Place,
-    Quoted, Tier, TokenRow, Unread, Work, WorkRow,
+    Proof, ProofQuoted, ProofStands, Proofs, Quoted, QuotedText, RuleHeld, Tier, TokenRow, Unread,
+    Work, WorkRow,
 };
 use niobe_logos_proto::ask::{By, Decide, Graph, Node, ServeDecide};
 use niobe_logos_proto::budget::Spend;
@@ -282,6 +283,18 @@ fn decision(full: bool) -> Decision {
         },
         parts: vec![held(full)],
         place: if full { Place::Shared } else { Place::Private },
+        rule_held: full.then(|| RuleHeld {
+            by: "proof".to_owned(),
+            test: None,
+            report: Some(".code-proof/breeze/clamp/REPORT.md".to_owned()),
+            found: Some(true),
+            outcome: Some("bug confirmed".to_owned()),
+            parts: vec![ProofStands {
+                part: "src/lib.rs::clamp".to_owned(),
+                stands: "its body changed since".to_owned(),
+                unchanged: Some(false),
+            }],
+        }),
         changed_since: full.then(|| ChangedSince {
             commits: vec![CommitSeen {
                 commit: "0".repeat(40),
@@ -339,6 +352,42 @@ fn attention(full: bool) -> AttentionRead {
     }
 }
 
+fn proofs(full: bool) -> Proofs {
+    let text = |text: &str| QuotedText {
+        text: text.to_owned(),
+        cut: false,
+    };
+    let proof = Proof {
+        report: ".code-proof/breeze/clamp/REPORT.md".to_owned(),
+        part: "src/lib.rs::clamp".to_owned(),
+        outcome: full.then(|| "no bug found in the encoding".to_owned()),
+        stands: "as it was".to_owned(),
+        unchanged: full.then_some(true),
+        checked_at: full.then(|| "0".repeat(40)),
+        introduced: Introduced {
+            commit: None,
+            said: "not committed".to_owned(),
+        },
+        quoted: ProofQuoted {
+            entry: text("clamp"),
+            said: text("no bug found in the encoding"),
+            rule: full.then(|| text("A percent stays within 0 and 100.")),
+            checked: full.then(|| text("- **Inputs:** any u64.")),
+            not_checked: full.then(|| QuotedText {
+                text: "termination".to_owned(),
+                cut: true,
+            }),
+        },
+    };
+    Proofs {
+        said: "read from .code-proof/breeze/".to_owned(),
+        shown: vec![proof],
+        total: 2,
+        unreadable: usize::from(full),
+        left_out: 1,
+    }
+}
+
 fn node(full: bool) -> NodeRead {
     NodeRead {
         part: "src/a.rs".to_owned(),
@@ -361,6 +410,7 @@ fn node(full: bool) -> NodeRead {
         },
         work: work(full),
         attention: attention(full),
+        proofs: proofs(full),
         budget: Spend::new(None).budget(),
     }
 }
@@ -414,6 +464,9 @@ fn an_answer_with_a_field_its_schema_does_not_name_breaks_it() {
     let mut unread = written(&node(false));
     unread["attention"]["read"] = json!(false);
     fails(ANSWERS_SCHEMA, &unread);
+    let mut outcome = written(&node(false));
+    outcome["proofs"]["shown"][0]["outcome"] = json!("proved");
+    fails(ANSWERS_SCHEMA, &outcome);
     let mut tokens = written(&node(false));
     tokens["attention"]["measured"][0]["cache_read"] = json!(-1);
     fails(ANSWERS_SCHEMA, &tokens);

@@ -11,6 +11,8 @@ mod answering;
 mod attention_command;
 mod deciding;
 mod history_command;
+mod proofs_command;
+mod proving;
 mod registering;
 mod serving;
 
@@ -113,6 +115,14 @@ commands:
              among the places its calls worked on, read from Niobe's store in
              the repository and the claude CLI's own transcripts, with what
              no turn tied to code
+  proofs [<part>]
+             the reports code-proof left in .code-proof/breeze/ on <part>, the
+             repository's root where none is given, and on each part under
+             it: the function each checked, the outcome, whether the function
+             still reads as the run read it, the rule as the run quoted it and
+             what it left unchecked, and the commit that brought the report.
+             A report is the agent's check of its own encoding of the code,
+             never a proof of the code itself
   init [--user]
              lay out .logos/records/, say whether a remote is on a host that
              serves public repositories, where the records may be public, and
@@ -189,6 +199,9 @@ enum Request {
     /// The attention a part and the parts under it had, the root where none
     /// is given.
     Attention(Option<OsString>),
+    /// The code-proof reports on a part and under it, the root where none
+    /// is given.
+    Proofs(Option<OsString>),
     /// The shared records laid out and the MCP server registered: with the
     /// user's harnesses where `user`, else in the repository's files.
     Init {
@@ -233,6 +246,7 @@ fn request(mut args: impl Iterator<Item = OsString>) -> Request {
         (Some("decisions"), path) => Request::Decisions(path),
         (Some("history"), path) => Request::History(path),
         (Some("attention"), path) => Request::Attention(path),
+        (Some("proofs"), path) => Request::Proofs(path),
         (Some("init"), None) => Request::Init { user: false },
         (Some("init"), Some(flag)) if flag == "--user" => Request::Init { user: true },
         (Some("mcp"), None) => Request::Mcp,
@@ -263,6 +277,7 @@ fn main() -> ExitCode {
         Request::Decisions(part) => answered(deciding::run_decisions(part.as_deref())),
         Request::History(part) => answered(history_command::run_history(part.as_deref())),
         Request::Attention(part) => answered(attention_command::run_attention(part.as_deref())),
+        Request::Proofs(part) => answered(proofs_command::run_proofs(part.as_deref())),
         Request::Init { user } => answered(deciding::run_init(match user {
             true => registering::Scope::User,
             false => registering::Scope::Project,
@@ -1128,6 +1143,11 @@ mod tests {
             Request::Unknown(OsString::from("more"))
         );
         assert_eq!(asked(&["attention"]), Request::Attention(None));
+        assert_eq!(asked(&["proofs"]), Request::Proofs(None));
+        assert_eq!(
+            asked(&["proofs", "src/a.rs"]),
+            Request::Proofs(Some(OsString::from("src/a.rs")))
+        );
         assert_eq!(
             asked(&["attention", "src"]),
             Request::Attention(Some(OsString::from("src")))

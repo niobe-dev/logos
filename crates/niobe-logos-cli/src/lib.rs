@@ -17,5 +17,6 @@ pub mod indexing;
 pub mod languages;
 pub mod lines;
 pub mod precise;
+pub mod proofs;
 pub mod store;
 pub mod worked;

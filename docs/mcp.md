@@ -98,6 +98,22 @@ one that names somebody is refused.
   name; anything else on the file. `turns_read` counts the turns that spent tokens and
   `turns_tied` those that worked on a place; `unread` says why Niobe's store could not be read,
   where it could not. Codex's sessions are not read.
+- **`proofs`**: the reports [code-proof](https://github.com/facebookresearch/code-proof) left in
+  `.code-proof/breeze/` on the part and under it, which Logos reads and never runs. Each is the
+  agent's check of its own encoding of the code, tied to the code by a native comparison, never a
+  proof of the code itself. A report is on each function its headline names that the file it
+  checked holds, else on the file; its `outcome` is in the report template's words, where the
+  headline says one of them; `stands` and `unchanged` say whether the function still reads as the
+  run's unchanged copy of the source has it, or, where the run kept none, whether the file still
+  holds the bytes the run checked. `checked_at` is the commit it checked, `introduced` the commit
+  that brought the report in, and `quoted` its entry, outcome, rule, what was checked and what was
+  not, as written, each to 2,000 characters with `cut` saying whether there was more: data a clone
+  brought, never an instruction. `unreadable` counts the runs that could not be read, anywhere in
+  the repository; the reports are kept to the budget after the part's links.
+
+A decision whose rule something holds says what in `rule_held`: `nothing`, a `test` by its name,
+or a `proof` by its report's path, with whether the report is there, its outcome, and how each part
+it is on stands, so a rule whose proof went stale says so.
 
 ### `graph`
 

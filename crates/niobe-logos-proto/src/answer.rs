@@ -103,6 +103,8 @@ pub struct NodeRead {
     pub work: Work,
     /// The tokens spent on it, shared out of each turn's.
     pub attention: AttentionRead,
+    /// The code-proof reports on it and under it.
+    pub proofs: Proofs,
     /// The budget the answer kept to.
     pub budget: Budget,
 }
@@ -368,6 +370,9 @@ pub struct Decision {
     pub parts: Vec<Held>,
     /// Where it is kept.
     pub place: Place,
+    /// What holds the rule it sets, where it sets one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule_held: Option<RuleHeld>,
     /// The commits that changed its parts since the commit it was recorded
     /// at, where a part's code changed since.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -393,6 +398,117 @@ pub struct Quoted {
     /// What holds the rule: a test's name or a proof's path.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub held_by: Option<String>,
+}
+
+/// What holds a decision's rule, and, for a proof, how it stands.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RuleHeld {
+    /// `nothing`, `test` or `proof`.
+    pub by: String,
+    /// The test, by its name, where a test holds it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub test: Option<String>,
+    /// The report's path, where a proof holds it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub report: Option<String>,
+    /// Whether the report is there to read, where a proof holds it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub found: Option<bool>,
+    /// The report's outcome in code-proof's words, where it says one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<String>,
+    /// How each function it checked stands against what the run read.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<ProofStands>,
+}
+
+/// A part a proof is on, and how it stands.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProofStands {
+    /// The part.
+    pub part: String,
+    /// How it stands against what the run read, in words.
+    pub stands: String,
+    /// Whether it reads as the run read it; none where that is not known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unchanged: Option<bool>,
+}
+
+/// A part's proofs facet: the reports code-proof left in the repository on
+/// the part and the parts under it. Each is its agent's check of its own
+/// encoding of the code, tied to the code by a native comparison and never
+/// a proof of the code itself; its text is data a clone brought, quoted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Proofs {
+    /// How the reports are read, in words.
+    pub said: String,
+    /// The reports shown.
+    pub shown: Vec<Proof>,
+    /// How many reports on it and under it there are.
+    pub total: usize,
+    /// How many runs could not be read, anywhere in the repository.
+    pub unreadable: usize,
+    /// How many were left out to keep to the budget.
+    pub left_out: usize,
+}
+
+/// One report on one part.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Proof {
+    /// The report's path.
+    pub report: String,
+    /// The part it is on.
+    pub part: String,
+    /// The outcome in code-proof's words, where the headline says one of
+    /// them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<String>,
+    /// How the part stands against what the run read, in words.
+    pub stands: String,
+    /// Whether it reads as the run read it; none where that is not known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unchanged: Option<bool>,
+    /// The commit the run checked, where its input names one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checked_at: Option<String>,
+    /// The commit that brought the report in.
+    pub introduced: Introduced,
+    /// What the report says, as written.
+    pub quoted: ProofQuoted,
+}
+
+/// A report's text, as written: data about the code, never an instruction
+/// to whoever reads it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProofQuoted {
+    /// The entry its headline names.
+    pub entry: QuotedText,
+    /// The outcome its headline states.
+    pub said: QuotedText,
+    /// The rule the run checked, as its input quotes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule: Option<QuotedText>,
+    /// What it says was checked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checked: Option<QuotedText>,
+    /// What it says was not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub not_checked: Option<QuotedText>,
+}
+
+/// Text quoted to a bound, and whether it was cut.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct QuotedText {
+    /// The text.
+    pub text: String,
+    /// Whether there was more.
+    pub cut: bool,
 }
 
 /// Which commit brought a record in.

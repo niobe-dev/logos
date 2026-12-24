@@ -1,0 +1,17 @@
+# percent — breeze lane: no bug found in the encoding
+
+A Lean proof shows that `percent`, as I encoded it, never returns more than 100 and returns 0 for
+a whole of 0. The proof is about my encoding; the two agreed on all 4,096 inputs run through both.
+
+## What was checked
+
+- **Property:** the result is at most 100, and 0 where `whole` is 0.
+- **Inputs:** any two `u64`.
+- **Native comparison:** 4,096 agreed, 0 disagreed, 0 failed to run.
+- **Not checked:** termination, and the callers.
+
+## Trust
+
+| what | basis |
+|---|---|
+| the encoding | agent-written |
