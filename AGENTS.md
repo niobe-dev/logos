@@ -1173,6 +1173,11 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   protocol versions it speaks, the instructions the harness shows the model, the three tools with
   their argument schemas as published less their file's own name, and a tool's failure as an
   error result the agent reads — and `logos serve`, whose `decide` also takes who decided.
+  `driving.rs` is what the program driving the agent says of its session in the file
+  `LOGOS_SESSION_FILE` names — the session and model a decision over MCP is by, read again at each
+  `decide`, a value that is no id left unknown rather than refusing the decision, and whether the
+  session asks for decisions, without which the instructions and `decide`'s description ask for
+  none — read only as a regular file to 4 KiB.
   `registering.rs` is `init` registering `logos mcp`: in `.mcp.json` for Claude Code, in
   `.codex/config.toml` for Codex, and the request to record decisions in `AGENTS.md` under its own
   heading, since Codex shows the model no server's instructions — each file made where missing,

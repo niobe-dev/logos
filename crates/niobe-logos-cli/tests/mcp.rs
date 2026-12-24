@@ -41,7 +41,10 @@ fn logos(scratch: &Scratch, args: &[&str]) -> Command {
         .current_dir(scratch.repo())
         .env("LOGOS_CACHE_DIR", scratch.cache("cache"))
         .env("CLAUDE_CONFIG_DIR", scratch.cache("claude"))
-        .env("LOGOS_DATA_DIR", scratch.cache("data"));
+        .env("LOGOS_DATA_DIR", scratch.cache("data"))
+        // A test run inside a session a harness drives inherits the file it
+        // keeps for the server, which would name that session here.
+        .env_remove("LOGOS_SESSION_FILE");
     command
 }
 
@@ -65,7 +68,20 @@ struct Server {
 
 impl Server {
     fn start(scratch: &Scratch, command: &str) -> Self {
-        let mut child = logos(scratch, &[command])
+        Self::started(logos(scratch, &[command]))
+    }
+
+    /// `logos mcp` started by a harness that keeps `said` for it in a file.
+    fn driven(scratch: &Scratch, said: &Value) -> Self {
+        let file = scratch.cache("logos-session.json");
+        fs::write(&file, said.to_string()).expect("the session file is written");
+        let mut command = logos(scratch, &["mcp"]);
+        command.env("LOGOS_SESSION_FILE", &file);
+        Self::started(command)
+    }
+
+    fn started(mut command: Command) -> Self {
+        let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -193,6 +209,128 @@ fn a_session_claude_code_held_is_answered_line_for_line_as_it_was() {
             session: None
         },
         "a decision over MCP is an agent's, of no model or session the client said"
+    );
+}
+
+/// A tool called over MCP.
+fn tool_call(id: u64, name: &str, arguments: &Value) -> Value {
+    serve_request(
+        id,
+        "tools/call",
+        &json!({ "name": name, "arguments": arguments }),
+    )
+}
+
+/// The JSON a tool answered with.
+fn tool_answer(reply: &Value) -> Value {
+    let text = reply["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_else(|| panic!("a tool answered: {reply}"));
+    serde_json::from_str(text).unwrap_or_else(|_| panic!("a tool's answer is JSON: {text}"))
+}
+
+/// What the server's instructions say, and how it describes `decide`.
+fn asked_of(server: &mut Server) -> (String, String) {
+    let initialized = server.ask(&serve_request(
+        1,
+        "initialize",
+        &json!({ "protocolVersion": "2025-06-18" }),
+    ));
+    let listed = server.ask(&serve_request(2, "tools/list", &json!({})));
+    let decide = listed["result"]["tools"]
+        .as_array()
+        .and_then(|tools| tools.iter().find(|tool| tool["name"] == "decide"))
+        .unwrap_or_else(|| panic!("`decide` is listed: {listed}"));
+    (
+        initialized["result"]["instructions"]
+            .as_str()
+            .unwrap_or_else(|| panic!("instructions: {initialized}"))
+            .to_owned(),
+        decide["description"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned(),
+    )
+}
+
+#[test]
+fn a_decision_in_a_session_a_harness_drives_is_by_the_session_and_model_it_names() {
+    let scratch = units();
+    let mut server = Server::driven(
+        &scratch,
+        &json!({ "session": "niobe:7", "model": "claude-opus-5", "decisions": true }),
+    );
+    let (instructions, decide) = asked_of(&mut server);
+    assert!(instructions.contains("call `decide`"), "{instructions}");
+    assert!(decide.contains("Call it whenever"), "{decide}");
+    let decided = server.ask(&tool_call(
+        3,
+        "decide",
+        &json!({ "what": "Minutes round down.", "about": "src/time.rs" }),
+    ));
+    assert_eq!(
+        tool_answer(&decided)["by"],
+        json!({ "kind": "agent", "model": "claude-opus-5", "session": "niobe:7" }),
+        "{decided}"
+    );
+
+    // The harness moves on to another session and model mid-run.
+    fs::write(
+        scratch.cache("logos-session.json"),
+        json!({ "session": "niobe:8", "model": "claude-sonnet-5" }).to_string(),
+    )
+    .expect("the session file is written again");
+    let moved = server.ask(&tool_call(
+        4,
+        "decide",
+        &json!({ "what": "Hours round down.", "about": "src/time.rs" }),
+    ));
+    assert_eq!(
+        tool_answer(&moved)["by"],
+        json!({ "kind": "agent", "model": "claude-sonnet-5", "session": "niobe:8" }),
+        "read again at each decision: {moved}"
+    );
+}
+
+#[test]
+fn a_session_that_asks_for_no_decisions_is_not_asked_for_them_here_and_can_still_record_one() {
+    let scratch = units();
+    let mut server = Server::driven(
+        &scratch,
+        &json!({ "session": null, "model": null, "decisions": false }),
+    );
+    let (instructions, decide) = asked_of(&mut server);
+    assert!(!instructions.contains("`decide`"), "{instructions}");
+    assert!(instructions.contains("call `node`"), "{instructions}");
+    assert!(!decide.contains("Call it whenever"), "{decide}");
+    assert!(decide.starts_with("Record a decision"), "{decide}");
+    let decided = server.ask(&tool_call(
+        3,
+        "decide",
+        &json!({ "what": "Minutes round down.", "about": "src/time.rs" }),
+    ));
+    assert_eq!(
+        tool_answer(&decided)["by"],
+        json!({ "kind": "agent" }),
+        "neither known yet: {decided}"
+    );
+}
+
+#[test]
+fn a_session_file_that_cannot_be_read_leaves_the_server_as_it_is_with_none() {
+    let scratch = units();
+    let mut server = Server::driven(&scratch, &json!("not the file's shape"));
+    let (instructions, _) = asked_of(&mut server);
+    assert!(instructions.contains("call `decide`"), "{instructions}");
+    let decided = server.ask(&tool_call(
+        3,
+        "decide",
+        &json!({ "what": "Minutes round down.", "about": "src/time.rs" }),
+    ));
+    assert_eq!(
+        tool_answer(&decided)["by"],
+        json!({ "kind": "agent" }),
+        "{decided}"
     );
 }
 

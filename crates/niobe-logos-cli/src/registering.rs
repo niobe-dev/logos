@@ -18,7 +18,7 @@ use niobe_logos_repo::{Access, Added, Limits, Program, ReadError, Refusal, Repla
 use serde_json::{Map, Value, json};
 use toml::de::{DeTable, DeValue};
 
-use crate::serving::INSTRUCTIONS;
+use crate::serving::instructions;
 use crate::{Failure, PATH_SHOWN, failed};
 
 /// The name the server is registered under, and the program started.
@@ -178,7 +178,8 @@ fn entry<'a>(table: &'a DeTable<'_>, key: &str) -> Option<&'a DeValue<'a>> {
 /// The decision request, as `AGENTS.md` holds it.
 fn agents_section() -> String {
     format!(
-        "{HEADING}\n\nThe MCP server `logos` (`logos mcp`) has the tools `decide`, `node` and `graph`.\n\n{INSTRUCTIONS}\n"
+        "{HEADING}\n\nThe MCP server `logos` (`logos mcp`) has the tools `decide`, `node` and `graph`.\n\n{}\n",
+        instructions(true)
     )
 }
 

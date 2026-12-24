@@ -11,6 +11,7 @@ mod answering;
 mod attention_command;
 mod deciding;
 mod drawing;
+mod driving;
 mod graph_command;
 mod history_command;
 mod naming;

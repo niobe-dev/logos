@@ -56,9 +56,32 @@ repository. The answer says which of these happened (`landed`: `named`,
 `changed` or `repository`), lists the parts in words (`said`, `parts`), and gives the record's
 name and where it is kept.
 
-A decision made over MCP is recorded as an agent's. The model and session are recorded as
-unknown, since an MCP client does not say them. The arguments have no key for who decided, and
-one that names somebody is refused.
+A decision made over MCP is recorded as an agent's. An MCP client does not say which model or
+session that is, so they are recorded as unknown, unless the program driving the agent says them
+(see below). The arguments have no key for who decided, and one that names somebody is refused.
+
+### A session a harness drives
+
+A harness that starts the agent's CLI, such as Niobe, can tell `logos mcp` what the MCP client
+does not. It keeps a JSON file and names it in `LOGOS_SESSION_FILE` in the CLI's environment,
+which the server inherits:
+
+```json
+{ "session": "niobe:7", "model": "claude-opus-5", "decisions": true }
+```
+
+- `session` and `model` are recorded with each decision the agent makes. The server reads the
+  file again at each `decide`, so a harness can rewrite it as the session or model changes. A
+  value that is `null`, missing, or not an id Logos records (visible ASCII, no space, at most 128
+  bytes) is recorded as unknown, and the decision is still recorded.
+- `decisions: false` says the session does not ask the agent for its decisions. The server's
+  instructions and the `decide` tool's description then leave out the request to call `decide`,
+  but the tool still works. A missing `decisions` means `true`. The `AGENTS.md` section that
+  `logos init` writes still holds the request, since the agent reads that file whatever the
+  session asks.
+
+The file is read only if it is a regular file of at most 4 KiB that holds that JSON. Anything else,
+including no variable at all, leaves the server as it is without the file.
 
 ### `node`
 
