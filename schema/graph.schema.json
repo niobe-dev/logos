@@ -7,7 +7,7 @@
   "properties": {
     "at": {
       "type": "string",
-      "description": "A symbol or a path from the repository root; the root if left out."
+      "description": "A symbol, a path from the repository root, a path:line naming the narrowest part holding that line, or a name only one part carries; the root if left out. A name several parts carry is refused with them listed."
     },
     "budget": {
       "type": "integer",

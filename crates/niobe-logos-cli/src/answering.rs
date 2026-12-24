@@ -19,9 +19,7 @@ use niobe_logos_core::ids::{ModelId, SessionId};
 use niobe_logos_core::node::{NodeKind, Tree};
 use niobe_logos_core::time::Timestamp;
 use niobe_logos_core::work::{CodeChanges, WorkType};
-use niobe_logos_core::{
-    About, Anchor, Attention, Author, CommitId, HeldBy, NodeId, RepoPath, Tokens,
-};
+use niobe_logos_core::{About, Anchor, Attention, Author, CommitId, HeldBy, NodeId, Tokens};
 use niobe_logos_proto::answer::{
     AgentEdits, AttentionRead, ChangedSince, Code, CommitSeen, Compiler, Decided, Decision,
     Decisions, Edits, Generated, GraphRead, Held, Introduced, Kept, Landed, LeftOut, Link,
@@ -34,6 +32,7 @@ use niobe_logos_records::written_time;
 use niobe_logos_repo::{Added, Limits, Root};
 
 use crate::deciding::{self, Decide, Gathered, Listed, Outcome, Stand};
+use crate::naming;
 use crate::proving::{self, Proven};
 use crate::{Failure, Place as Here, bring_attention, failed, index_syntax, place};
 
@@ -168,20 +167,6 @@ fn read() -> Result<Read, Failure> {
     })
 }
 
-/// The part `written` names, the root where none, as the tree holds it.
-fn part_named(tree: &Tree, written: Option<&str>) -> Result<NodeId, Failure> {
-    let id = match written {
-        None => NodeId::Path(RepoPath::root()),
-        Some(written) => deciding::named_level(written.trim_end_matches('/'))?,
-    };
-    match tree.get(&id) {
-        Some(_) => Ok(id),
-        None => Err(failed(format!(
-            "`{id}` is no part the index holds; `graph` lists the parts under the root"
-        ))),
-    }
-}
-
 /// The part `asked` names, read through each of its facets.
 pub(crate) fn node(asked: &ask::Node) -> Result<NodeRead, Failure> {
     let mut read = read()?;
@@ -197,7 +182,7 @@ pub(crate) fn node(asked: &ask::Node) -> Result<NodeRead, Failure> {
     let kept = read.here.index.attention(&read.here.root).map_err(failed)?;
     let tree = read.graph.tree();
     let worked = Worked::new(tree, &history);
-    let id = part_named(tree, asked.part.as_deref())?;
+    let id = naming::part_named(tree, &read.loaded, asked.part.as_deref())?;
     let shared_out = Shared::new(tree, &kept).map_err(failed)?;
     let attention = attention(&shared_out, &id, brought.unread);
     let found = tree
@@ -740,7 +725,7 @@ fn tier(loaded: &Loaded, graph: &Graph) -> Tier {
 pub(crate) fn graph(asked: &ask::Graph) -> Result<GraphRead, Failure> {
     let read = read()?;
     let tree = read.graph.tree();
-    let at = part_named(tree, asked.at.as_deref())?;
+    let at = naming::part_named(tree, &read.loaded, asked.at.as_deref())?;
     let core_links = tree.links_at(&at, read.graph.uses()).map_err(failed)?;
     let mut weight: BTreeMap<&NodeId, u64> = BTreeMap::new();
     for one in &core_links {

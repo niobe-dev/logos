@@ -61,7 +61,8 @@ how many lines, following renames and moved functions (`logos history`), and the
 edits changed, from the sessions that made them. It reads the tokens each
 model spent from the sessions Niobe recorded in the repository and those the Claude Code CLI keeps
 of it, and shares each turn's out among the parts its calls read, searched and edited, an estimate
-that says so, beside the measured totals and what no turn tied to code (`logos attention`). And it
+that says so, beside the measured totals and what no turn tied to code (`logos attention`). `logos node <part>` prints
+all of it for one part, named by its path, its symbol, a `path:line` or a name, as text or `--json`. And it
 reads the reports [code-proof](https://github.com/facebookresearch/code-proof) leaves in a
 repository onto the functions they checked, saying whether each function still reads as the run
 read it and what holds a decision's rule, a report being its agent's check of its own encoding of

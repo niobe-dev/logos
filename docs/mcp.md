@@ -62,7 +62,10 @@ one that names somebody is refused.
 
 ### `node`
 
-`node` reads one part through its four facets:
+`node` reads one part through its four facets. The part is named by its symbol, its path from
+the repository's root, a `path:line`, which names the narrowest part holding that line, or a name
+only one part carries; a name several carry is refused with each of them listed, never one
+picked.
 
 - **`code`**: the parts directly under it, and the links between it and the other parts under its
   parent, each with its uses, how many of them the compiler resolved, and the part they were

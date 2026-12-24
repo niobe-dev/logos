@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use common::{Scratch, index_into, listed};
+use common::{Scratch, index_into, lay_out_attention as laid_out, listed};
 use niobe_logos_cli::attention::shared::{Edited, Shared};
 use niobe_logos_cli::attention::{self, Environment};
 use niobe_logos_cli::graph;
@@ -28,63 +28,6 @@ use niobe_logos_syntax::Languages;
 
 const OPUS: &str = "claude-opus-5-5";
 const HAIKU: &str = "claude-haiku-5-5";
-
-fn fixture() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/attention")
-}
-
-/// Every file under `dir`, by its path from it.
-fn under(dir: &Path) -> Vec<(String, PathBuf)> {
-    let mut found = Vec::new();
-    let mut walk = vec![dir.to_path_buf()];
-    while let Some(at) = walk.pop() {
-        for entry in fs::read_dir(&at).expect("the fixture is there") {
-            let path = entry.expect("an entry").path();
-            if path.is_dir() {
-                walk.push(path);
-            } else {
-                let written = path
-                    .strip_prefix(dir)
-                    .expect("under the fixture")
-                    .to_string_lossy()
-                    .into_owned();
-                found.push((written, path));
-            }
-        }
-    }
-    found
-}
-
-/// The fixture's repository laid out and committed, with Niobe's store in it
-/// where `niobe` says, and the CLI's transcripts under a config directory of
-/// the scratch's own; that directory.
-fn laid_out(scratch: &Scratch, niobe: bool) -> PathBuf {
-    scratch.git(&["init", "-q"]);
-    for (written, path) in under(&fixture().join("repo")) {
-        scratch.write(&written, &fs::read(path).expect("a fixture file"));
-    }
-    scratch.commit_all();
-    scratch.age();
-    let root = scratch.repo();
-    let rooted = |text: String| text.replace("{root}", &root.to_string_lossy());
-    if niobe {
-        scratch.write(".niobe/.gitignore", b"*\n");
-        let dump = fs::read_to_string(fixture().join("niobe-sessions.sql")).expect("the dump");
-        rusqlite::Connection::open(root.join(".niobe/sessions.db"))
-            .expect("the store opens")
-            .execute_batch(&rooted(dump))
-            .expect("the dump loads");
-    }
-    let config = scratch.cache("claude");
-    let projects = attention::claude::directory(&root, Some(config.clone().into()), None)
-        .expect("a directory");
-    for (written, path) in under(&fixture().join("claude")) {
-        let at = projects.join(written);
-        fs::create_dir_all(at.parent().expect("a folder")).expect("made");
-        fs::write(at, rooted(fs::read_to_string(path).expect("a transcript"))).expect("written");
-    }
-    config
-}
 
 /// The tree of the repository and the attention shared out over it.
 fn shared(scratch: &Scratch, config: PathBuf) -> (Tree, Shared) {

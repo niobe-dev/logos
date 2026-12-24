@@ -80,3 +80,30 @@ the CLI's transcript keeps the call's result with a patch of one `-` line and on
 either record gives `src/shapes.py` one edit, +1 −1, and `src` and the root the same with the
 parts under them. `area()`, the part the edit's text is in, has none of its own: an edit is its
 file's. No edit was to a file outside the checkout, so none is untied.
+
+## `logos node`
+
+`tests/node.rs` lays the fixture out, then commits `src/more.py` as `feat: report the area
+twice` — eight lines: the header's two, a blank, `from shapes import area`, two blanks and
+`report()` on lines 7–8 — and records one decision on `src/shapes.py:5`. The first commit's
+subject has no conventional type, so its changes are of an unknown type of work. Lines a part
+under a file holds are that part's; the rest are the file's own.
+
+| Part | Git, with the parts under it | Git, itself | Agents' edits, with the parts under it |
+| --- | --- | --- | --- |
+| the root | feature +8; unknown +23 | unknown +6, `docs/notes.md`, which no language reads | 1 edit +1 −1 |
+| `src` | feature +8; unknown +17, `shapes.py`'s 9 and `report.py`'s 8 | — | 1 edit +1 −1 |
+| `src/shapes.py` | unknown +9 | unknown +5: lines 1–3 and 6–7 | 1 edit +1 −1 |
+| `area()` | unknown +2: lines 4–5 | | none of its own |
+| `src/report.py` | unknown +8 | unknown +6: lines 1–6 | — |
+| `src/more.py` | feature +8 | feature +6: lines 1–6 | — |
+
+`src/shapes.py`'s links are `src/more.py`'s and `src/report.py`'s uses of it, three each: the
+module `shapes`, the name `area` imported from it and the call to `area`. No compiler read
+them, so none is read by a compiler. Its tokens are the figures under "The places": 61 / 64 /
+524 / 2,284 and 6 / 6 / 8 / 8 with the part under it, its own quarter 31 / 32 / 262 / 1,142 and
+3 / 3 / 4 / 4, and the measured and untied rows beside them. No turn worked on `src/more.py`,
+so both of its groups are an em dash, never a zero.
+
+`report` is the name of a function in both `src/more.py` and `src/report.py`, so `logos node
+report` names neither and lists both.

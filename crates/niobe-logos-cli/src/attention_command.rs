@@ -130,7 +130,7 @@ fn row(out: &mut String, name: &str, tokens: &Tokens) {
 }
 
 /// `count` with its thousands parted by commas.
-fn grouped(count: u64) -> String {
+pub(crate) fn grouped(count: u64) -> String {
     let digits = count.to_string();
     let mut out = String::with_capacity(digits.len() + digits.len() / 3);
     for (at, digit) in digits.chars().enumerate() {

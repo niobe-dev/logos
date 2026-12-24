@@ -261,3 +261,64 @@ pub fn write_executable(path: &Path, text: &str) {
         "the program is written"
     );
 }
+
+/// The sessions Niobe and the CLI recorded of one repository, which the
+/// attention and the node answer are read from.
+fn attention_fixture() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/attention")
+}
+
+/// Every file under `dir`, by its path from it.
+fn under(dir: &Path) -> Vec<(String, PathBuf)> {
+    let mut found = Vec::new();
+    let mut walk = vec![dir.to_path_buf()];
+    while let Some(at) = walk.pop() {
+        for entry in fs::read_dir(&at).expect("the fixture is there") {
+            let path = entry.expect("an entry").path();
+            if path.is_dir() {
+                walk.push(path);
+            } else {
+                let written = path
+                    .strip_prefix(dir)
+                    .expect("under the fixture")
+                    .to_string_lossy()
+                    .into_owned();
+                found.push((written, path));
+            }
+        }
+    }
+    found
+}
+
+/// The fixture's repository laid out and committed, with Niobe's store in it
+/// where `niobe` says, and the CLI's transcripts under a config directory of
+/// the scratch's own; that directory.
+pub fn lay_out_attention(scratch: &Scratch, niobe: bool) -> PathBuf {
+    scratch.git(&["init", "-q"]);
+    for (written, path) in under(&attention_fixture().join("repo")) {
+        scratch.write(&written, &fs::read(path).expect("a fixture file"));
+    }
+    scratch.commit_all();
+    scratch.age();
+    let root = scratch.repo();
+    let rooted = |text: String| text.replace("{root}", &root.to_string_lossy());
+    if niobe {
+        scratch.write(".niobe/.gitignore", b"*\n");
+        let dump =
+            fs::read_to_string(attention_fixture().join("niobe-sessions.sql")).expect("the dump");
+        rusqlite::Connection::open(root.join(".niobe/sessions.db"))
+            .expect("the store opens")
+            .execute_batch(&rooted(dump))
+            .expect("the dump loads");
+    }
+    let config = scratch.cache("claude");
+    let projects =
+        niobe_logos_cli::attention::claude::directory(&root, Some(config.clone().into()), None)
+            .expect("a directory");
+    for (written, path) in under(&attention_fixture().join("claude")) {
+        let at = projects.join(written);
+        fs::create_dir_all(at.parent().expect("a folder")).expect("made");
+        fs::write(at, rooted(fs::read_to_string(path).expect("a transcript"))).expect("written");
+    }
+    config
+}

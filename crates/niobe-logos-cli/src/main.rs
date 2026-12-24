@@ -11,6 +11,8 @@ mod answering;
 mod attention_command;
 mod deciding;
 mod history_command;
+mod naming;
+mod node_command;
 mod proofs_command;
 mod proving;
 mod registering;
@@ -99,6 +101,14 @@ commands:
              It is kept under .logos/records/, committed with the code, or with
              --private on this machine alone. A record is never changed: a
              correction is a new decision that --supersedes the old one
+  node [<part>] [--json]
+             one part read through each facet: the parts under it and its
+             links, its decisions, the code changes git and the agents made,
+             the tokens spent on it and the code-proof reports on it. <part>
+             is a path, a symbol, a path:line for the narrowest part holding
+             that line, or a name; a name several parts carry lists them.
+             --json gives the answer an agent's node tool is given, in the
+             shape schema/answers.schema.json publishes
   decisions [<part>]
              the decisions on <part>, the repository's root where none is
              given, and on everything under it, counted by the parts under it
@@ -202,6 +212,11 @@ enum Request {
     /// The code-proof reports on a part and under it, the root where none
     /// is given.
     Proofs(Option<OsString>),
+    /// A part through each facet, as text or as JSON.
+    Node {
+        part: Option<OsString>,
+        json: bool,
+    },
     /// The shared records laid out and the MCP server registered: with the
     /// user's harnesses where `user`, else in the repository's files.
     Init {
@@ -224,6 +239,9 @@ fn request(mut args: impl Iterator<Item = OsString>) -> Request {
     let Some(first) = args.next() else {
         return Request::Nothing;
     };
+    if first == "node" {
+        return node_request(args);
+    }
     if first == "decide" {
         return match deciding::parse(args) {
             Ok(asked) => Request::Decide(Box::new(asked)),
@@ -262,6 +280,23 @@ fn request(mut args: impl Iterator<Item = OsString>) -> Request {
     }
 }
 
+/// `node`'s arguments: a part and `--json`, each at most once, in either
+/// order.
+fn node_request(args: impl Iterator<Item = OsString>) -> Request {
+    let mut part = None;
+    let mut json = false;
+    for arg in args {
+        if arg == "--json" && !json {
+            json = true;
+        } else if part.is_none() && arg != "--json" {
+            part = Some(arg);
+        } else {
+            return Request::Unknown(arg);
+        }
+    }
+    Request::Node { part, json }
+}
+
 fn main() -> ExitCode {
     let (written, code) = match request(std::env::args_os().skip(1)) {
         Request::Version => (
@@ -278,6 +313,7 @@ fn main() -> ExitCode {
         Request::History(part) => answered(history_command::run_history(part.as_deref())),
         Request::Attention(part) => answered(attention_command::run_attention(part.as_deref())),
         Request::Proofs(part) => answered(proofs_command::run_proofs(part.as_deref())),
+        Request::Node { part, json } => answered(node_command::run_node(part.as_deref(), json)),
         Request::Init { user } => answered(deciding::run_init(match user {
             true => registering::Scope::User,
             false => registering::Scope::Project,
@@ -1144,6 +1180,32 @@ mod tests {
         );
         assert_eq!(asked(&["attention"]), Request::Attention(None));
         assert_eq!(asked(&["proofs"]), Request::Proofs(None));
+        assert_eq!(
+            asked(&["node"]),
+            Request::Node {
+                part: None,
+                json: false
+            }
+        );
+        assert_eq!(
+            asked(&["node", "--json", "src/a.rs:3"]),
+            Request::Node {
+                part: Some("src/a.rs:3".into()),
+                json: true
+            }
+        );
+        assert_eq!(
+            asked(&["node", "src/a.rs", "--json"]),
+            Request::Node {
+                part: Some("src/a.rs".into()),
+                json: true
+            }
+        );
+        assert_eq!(asked(&["node", "a", "b"]), Request::Unknown("b".into()));
+        assert_eq!(
+            asked(&["node", "--json", "--json"]),
+            Request::Unknown("--json".into())
+        );
         assert_eq!(
             asked(&["proofs", "src/a.rs"]),
             Request::Proofs(Some(OsString::from("src/a.rs")))

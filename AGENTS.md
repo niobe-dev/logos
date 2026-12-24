@@ -869,11 +869,11 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   `preserve_order` keeps an object's keys in the order they were read. The JSON Schemas under
   `schema/` at the root describe the same shapes; the tools' argument schemas are bundled from
   there, and `tests/schema.rs` holds every shape, with every field and with none it may leave
-  out, to its schema, through a checker of the part of JSON Schema those files use, written there,
-  which fails on a keyword it does not read.
+  out, to its schema, through a checker of the part of JSON Schema those files use, written in
+  `tests/checker/`, which fails on a keyword it does not read and which the CLI's tests include too.
 - **`crates/niobe-logos-cli/`** — the `logos` binary. `main.rs` reads what a run was asked for off
   its first argument: `--version`, `--help`, `index` (with `--precise`), `status`, `languages`, `links` (with
-  a path), `decide`, `decisions` (with a path or a symbol), `history` (with a path or a symbol), `init` (with `--user`), `mcp`, `serve`, and a refusal of everything else,
+  a path), `decide`, `decisions` (with a path or a symbol), `history` (with a path or a symbol), `node` (with a part and `--json`), `init` (with `--user`), `mcp`, `serve`, and a refusal of everything else,
   an unknown argument shown through `printable.rs`, since a terminal acts on what it is sent.
   `index` builds the index of the repository the working directory is in, and `status` says what
   it covers — the commit, when it was taken, the files lying over the commit and those not read
@@ -1102,7 +1102,22 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   (`Edited`); `logos index` brings it up
   to date and says how many turns it read. `attention_command.rs` is `logos attention`: a part's
   tokens per model with the parts under it and its own, the parts under it the most first, and
-  the repository's measured totals and untied. `tests/attention.rs` reads the
+  the repository's measured totals and untied. `naming.rs` finds the part a run or a tool names:
+  a symbol or a path the tree holds, else a `path:line`, the narrowest part holding that line or
+  else its file, else a name — a symbol's last word — and a name several parts carry refused with
+  the first twenty listed by symbol and parent, each defused, never one picked.
+  `node_command.rs` is `logos node`: the node answer at the largest budget, as `--json` in the
+  published shape or as text — the part and its parent, its children, its links with the parts
+  beside it and what each passes through, its decisions newest first with who decided and how
+  each stands, its commits per type of work and the agents' edits, its own and with the parts
+  under it, the tokens per model with cache reads apart, an em dash where there is no figure, and
+  its code-proof reports — every text a record holds defused. `tests/node.rs` lays the attention
+  fixture out with a second commit and a decision, holds each part's figures to the table its
+  README works out by hand, names a part each way, refuses a name two parts carry, holds `--json`
+  to `schema/answers.schema.json` through the proto crate's checker, prints a decision's
+  direction mark defused, and reads the tokens from the transcripts without Niobe's store and an
+  em dash without either. `tests/common/mod.rs`'s `lay_out_attention` lays that fixture out for
+  both. `tests/attention.rs` reads the
   `tests/fixtures/attention/` sessions — Niobe's store dumped as SQL and the CLI's transcripts,
   a sub-agent's among them, both recorded against a stand-in API — and holds the shares to the
   figures its README works out by hand, the same from either record, every part's own and the
