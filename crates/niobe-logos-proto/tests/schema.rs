@@ -14,10 +14,11 @@
 )]
 
 use niobe_logos_proto::answer::{
-    AgentEdits, AttentionRead, ChangedSince, Code, CommitSeen, Compiler, Decided, Decision,
-    Decisions, Edits, Generated, GraphRead, Held, Introduced, Kept, Landed, LeftOut, Link,
-    NodeRead, Part, Place, Proof, ProofQuoted, ProofStands, Proofs, Quoted, QuotedText, RuleHeld,
-    Tier, TokenRow, Unread, Work, WorkRow,
+    AgentEdits, AttentionRead, Boxes, ChangedSince, Code, CommitSeen, Compiler, Decided, Decision,
+    Decisions, Drawing, DrawnBox, DrawnGraph, DrawnLine, Edits, Generated, GraphRead, Held,
+    Introduced, Kept, Landed, LeftOut, Link, LinkEnds, Matrix, NodeRead, Part, Place, Proof,
+    ProofQuoted, ProofStands, Proofs, Quoted, QuotedText, RuleHeld, Tier, TokenRow, Unread, Work,
+    WorkRow,
 };
 use niobe_logos_proto::ask::{By, Decide, Graph, Node, ServeDecide};
 use niobe_logos_proto::budget::Spend;
@@ -282,19 +283,62 @@ fn node(full: bool) -> NodeRead {
     }
 }
 
+fn graph(full: bool) -> GraphRead {
+    GraphRead {
+        at: ".".to_owned(),
+        parts: vec![part()],
+        links: vec![link(full)],
+        tier: tier(full),
+        left_out: LeftOut::default(),
+        budget: Spend::new(Some(300)).budget(),
+    }
+}
+
+/// A level drawn as boxes, with a line and a link left out, and as a
+/// matrix.
+fn drawings() -> [Drawing; 2] {
+    [
+        Drawing::Boxes(Boxes {
+            columns: 20,
+            rows: 9,
+            boxes: vec![DrawnBox {
+                part: "src".to_owned(),
+                column: 0,
+                row: 1,
+                width: 7,
+                height: 3,
+            }],
+            lines: vec![DrawnLine {
+                from: "src".to_owned(),
+                to: "docs".to_owned(),
+                rises: false,
+                route: vec![[2, 4], [2, 5], [12, 5], [12, 6]],
+            }],
+            implied: vec![LinkEnds {
+                from: "src".to_owned(),
+                to: "lib".to_owned(),
+            }],
+        }),
+        Drawing::Matrix(Matrix {
+            why: "more parts than are drawn".to_owned(),
+            parts: vec!["src".to_owned(), "docs".to_owned()],
+            uses: vec![vec![0, 3], vec![1, 0]],
+        }),
+    ]
+}
+
 #[test]
 fn every_answer_holds_to_its_schema_with_every_field_and_with_none_it_may_leave_out() {
     for full in [true, false] {
         holds(ANSWERS_SCHEMA, &written(&node(full)));
+        holds(ANSWERS_SCHEMA, &written(&graph(full)));
+    }
+    for drawing in drawings() {
         holds(
             ANSWERS_SCHEMA,
-            &written(&GraphRead {
-                at: ".".to_owned(),
-                parts: vec![part()],
-                links: vec![link(full)],
-                tier: tier(full),
-                left_out: LeftOut::default(),
-                budget: Spend::new(Some(300)).budget(),
+            &written(&DrawnGraph {
+                graph: graph(true),
+                drawing,
             }),
         );
     }

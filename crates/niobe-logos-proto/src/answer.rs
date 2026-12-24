@@ -578,3 +578,96 @@ pub struct GraphRead {
     /// The budget the answer kept to.
     pub budget: Budget,
 }
+
+/// A level of the graph drawn: the level, and where its drawing puts each
+/// part and each link, or its matrix where it cannot be drawn so that no
+/// line runs along another or through a box.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DrawnGraph {
+    /// The level drawn.
+    pub graph: GraphRead,
+    /// How it is drawn.
+    pub drawing: Drawing,
+}
+
+/// A level as boxes and lines, or as the matrix of its uses.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum Drawing {
+    /// Each part a box and each link a line between two of them.
+    Boxes(Boxes),
+    /// Too many parts, or links too tangled, to draw clean.
+    Matrix(Matrix),
+}
+
+/// A level drawn in character cells, counted from the top left from 0.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Boxes {
+    /// How many columns the drawing takes.
+    pub columns: u32,
+    /// How many rows it takes.
+    pub rows: u32,
+    /// Each part of the level, in the level's order, as its frame.
+    pub boxes: Vec<DrawnBox>,
+    /// Each link drawn: those a path through other links shows are not.
+    pub lines: Vec<DrawnLine>,
+    /// The links left out of the drawing because a path of links drawn
+    /// going down already joins their two parts.
+    pub implied: Vec<LinkEnds>,
+}
+
+/// A part's frame in the drawing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DrawnBox {
+    /// The part.
+    pub part: String,
+    /// The frame's leftmost column.
+    pub column: u32,
+    /// The frame's top row.
+    pub row: u32,
+    /// How many columns the frame takes.
+    pub width: u32,
+    /// How many rows the frame takes.
+    pub height: u32,
+}
+
+/// A link's line in the drawing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DrawnLine {
+    /// The part using.
+    pub from: String,
+    /// The part used, where the line's head is.
+    pub to: String,
+    /// Whether the line goes up, against the order the drawing keeps a
+    /// part above the parts it uses in.
+    pub rises: bool,
+    /// The cells the line starts at, turns at and ends at, each as its
+    /// column and its row; between two of them it runs straight.
+    pub route: Vec<[u32; 2]>,
+}
+
+/// The two parts a link joins.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LinkEnds {
+    /// The part using.
+    pub from: String,
+    /// The part used.
+    pub to: String,
+}
+
+/// A level's uses as a matrix, in the order a drawing would keep.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Matrix {
+    /// Why it is not drawn.
+    pub why: String,
+    /// The parts, the order's first at the top.
+    pub parts: Vec<String>,
+    /// For each part in that order, its uses of each part in that order.
+    pub uses: Vec<Vec<u64>>,
+}

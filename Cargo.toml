@@ -40,6 +40,13 @@ tree-sitter = { version = "0.27", features = ["wasm"] }
 # `logos init` adds to is written back as it was laid out.
 serde = { version = "1", default-features = false, features = ["derive", "std"] }
 serde_json = { version = "1", default-features = false, features = ["std", "preserve_order"] }
+# `logos graph` lays a level out with graphlay, then fits it to character
+# cells itself. Pinned to one version, read whole before it was taken: a
+# young crate with one author, MIT OR Apache-2.0, no unsafe code, and with
+# its default features off nothing but `libm` and `serde` under it — its
+# SVG writer and the fixtures that read files stay out. A new version is
+# read again before the pin moves.
+graphlay = { version = "=0.5.0", default-features = false }
 # `fs` for `openat` and `fstatat` with no link followed, which std lacks;
 # `process` to end the process group git is started in. Its `net` feature
 # stays off, and `cargo xtask layering` refuses it.

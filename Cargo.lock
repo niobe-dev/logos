@@ -442,6 +442,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "graphlay"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "53ad7b7788fb94dcd4a1a7838303ac9407cd46ee0374bb419aad4ed3a1de58f6"
+dependencies = [
+ "libm",
+ "serde",
+]
+
+[[package]]
 name = "hashbrown"
 version = "0.16.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -557,6 +567,7 @@ dependencies = [
 name = "niobe-logos-cli"
 version = "0.1.0"
 dependencies = [
+ "graphlay",
  "niobe-logos-core",
  "niobe-logos-index",
  "niobe-logos-proto",

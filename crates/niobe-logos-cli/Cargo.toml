@@ -17,6 +17,7 @@ name = "logos"
 path = "src/main.rs"
 
 [dependencies]
+graphlay.workspace = true
 niobe-logos-core.workspace = true
 niobe-logos-index.workspace = true
 niobe-logos-proto.workspace = true

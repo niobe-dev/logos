@@ -10,6 +10,8 @@
 mod answering;
 mod attention_command;
 mod deciding;
+mod drawing;
+mod graph_command;
 mod history_command;
 mod naming;
 mod node_command;
@@ -109,6 +111,14 @@ commands:
              that line, or a name; a name several parts carry lists them.
              --json gives the answer an agent's node tool is given, in the
              shape schema/answers.schema.json publishes
+  graph [<part>] [--json]
+             the parts directly under <part>, the repository's root where none
+             is given, and the links between them, drawn in box characters
+             with a part above the parts it uses wherever the links allow, or
+             as the matrix of their uses where no picture keeps every line
+             clear of the others and of the boxes. --json gives the level an
+             agent's graph tool is given and, beside it, each box's place and
+             size in cells and each line's route, or the matrix
   decisions [<part>]
              the decisions on <part>, the repository's root where none is
              given, and on everything under it, counted by the parts under it
@@ -217,6 +227,11 @@ enum Request {
         part: Option<OsString>,
         json: bool,
     },
+    /// A level drawn, as text or as JSON.
+    Graph {
+        part: Option<OsString>,
+        json: bool,
+    },
     /// The shared records laid out and the MCP server registered: with the
     /// user's harnesses where `user`, else in the repository's files.
     Init {
@@ -240,7 +255,18 @@ fn request(mut args: impl Iterator<Item = OsString>) -> Request {
         return Request::Nothing;
     };
     if first == "node" {
-        return node_request(args);
+        let (part, json) = match part_and_json(args) {
+            Ok(asked) => asked,
+            Err(extra) => return Request::Unknown(extra),
+        };
+        return Request::Node { part, json };
+    }
+    if first == "graph" {
+        let (part, json) = match part_and_json(args) {
+            Ok(asked) => asked,
+            Err(extra) => return Request::Unknown(extra),
+        };
+        return Request::Graph { part, json };
     }
     if first == "decide" {
         return match deciding::parse(args) {
@@ -280,9 +306,11 @@ fn request(mut args: impl Iterator<Item = OsString>) -> Request {
     }
 }
 
-/// `node`'s arguments: a part and `--json`, each at most once, in either
-/// order.
-fn node_request(args: impl Iterator<Item = OsString>) -> Request {
+/// `node`'s and `graph`'s arguments: a part and `--json`, each at most
+/// once, in either order; the first argument past those otherwise.
+fn part_and_json(
+    args: impl Iterator<Item = OsString>,
+) -> Result<(Option<OsString>, bool), OsString> {
     let mut part = None;
     let mut json = false;
     for arg in args {
@@ -291,10 +319,10 @@ fn node_request(args: impl Iterator<Item = OsString>) -> Request {
         } else if part.is_none() && arg != "--json" {
             part = Some(arg);
         } else {
-            return Request::Unknown(arg);
+            return Err(arg);
         }
     }
-    Request::Node { part, json }
+    Ok((part, json))
 }
 
 fn main() -> ExitCode {
@@ -314,6 +342,7 @@ fn main() -> ExitCode {
         Request::Attention(part) => answered(attention_command::run_attention(part.as_deref())),
         Request::Proofs(part) => answered(proofs_command::run_proofs(part.as_deref())),
         Request::Node { part, json } => answered(node_command::run_node(part.as_deref(), json)),
+        Request::Graph { part, json } => answered(graph_command::run_graph(part.as_deref(), json)),
         Request::Init { user } => answered(deciding::run_init(match user {
             true => registering::Scope::User,
             false => registering::Scope::Project,
@@ -1202,6 +1231,21 @@ mod tests {
             }
         );
         assert_eq!(asked(&["node", "a", "b"]), Request::Unknown("b".into()));
+        assert_eq!(
+            asked(&["graph"]),
+            Request::Graph {
+                part: None,
+                json: false
+            }
+        );
+        assert_eq!(
+            asked(&["graph", "--json", "src"]),
+            Request::Graph {
+                part: Some("src".into()),
+                json: true
+            }
+        );
+        assert_eq!(asked(&["graph", "a", "b"]), Request::Unknown("b".into()));
         assert_eq!(
             asked(&["node", "--json", "--json"]),
             Request::Unknown("--json".into())

@@ -873,7 +873,7 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   `tests/checker/`, which fails on a keyword it does not read and which the CLI's tests include too.
 - **`crates/niobe-logos-cli/`** — the `logos` binary. `main.rs` reads what a run was asked for off
   its first argument: `--version`, `--help`, `index` (with `--precise`), `status`, `languages`, `links` (with
-  a path), `decide`, `decisions` (with a path or a symbol), `history` (with a path or a symbol), `node` (with a part and `--json`), `init` (with `--user`), `mcp`, `serve`, and a refusal of everything else,
+  a path), `decide`, `decisions` (with a path or a symbol), `history` (with a path or a symbol), `node` and `graph` (each with a part and `--json`), `init` (with `--user`), `mcp`, `serve`, and a refusal of everything else,
   an unknown argument shown through `printable.rs`, since a terminal acts on what it is sent.
   `index` builds the index of the repository the working directory is in, and `status` says what
   it covers — the commit, when it was taken, the files lying over the commit and those not read
@@ -1117,7 +1117,31 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   to `schema/answers.schema.json` through the proto crate's checker, prints a decision's
   direction mark defused, and reads the tokens from the transcripts without Niobe's store and an
   em dash without either. `tests/common/mod.rs`'s `lay_out_attention` lays that fixture out for
-  both. `tests/attention.rs` reads the
+  both. `graph_command.rs` is `logos graph`: the graph answer at the largest budget drawn by
+  `drawing/`, the picture and every link under it — those drawn rising and those left out named —
+  or the matrix as a numbered table, and as `--json` the answer with the drawing beside it
+  (`DrawnGraph`). `drawing/order.rs` puts a level's parts in the order that sends the fewest uses
+  against it — Eades' heuristic, then each part moved where it costs least — a link still against
+  it rising, and a link with it that a path of such links already joins implied and not drawn;
+  `drawing/flow.rs` hands the boxes and the links, each turned to go down, to graphlay, pinned at
+  one version read whole, and fits its pixels to character cells itself: each column rounded,
+  each sideways run given a row under the layer it leaves, one below every run it would touch,
+  and an upright that rounding put on another line or a box's inside moved aside the fewest
+  columns that help, the whole laid out again a column wider apart, four times at most, where
+  lines still touch, and given up then; `drawing/paint.rs` paints it one character to a cell,
+  each crossing showing both lines, a head over that and the frames over everything, a line
+  leaving a box marked on its frame; `drawing/mod.rs` draws a box's name as printable ASCII, any
+  other character as its escape, so every cell is one column, puts the parts no drawn line joins
+  in rows under the drawing, and gives a level of more than 40 parts, or one graphlay cannot lay
+  out clean, as the matrix of its uses in that order. `flow.rs`'s test lays out a thousand seeded
+  random levels and holds that no box overlaps another, every line runs straight between turns,
+  never up, from a box's foot to another's head, no cell holds two lines going the same way or a
+  line and a box's inside, and at most one level in 200 is refused, and holds that count itself
+  to a line through a box, two along each other and two crossing. `tests/drawn.rs` draws small
+  repositories written there: a level against its picture read by eye, with a link rising and one
+  implied, the JSON's boxes and routes against each other and the schema, a name with a
+  direction mark shown by its escape, a level of one part alone, and one of 41 parts as its
+  matrix, its uses summing to the links'. `tests/attention.rs` reads the
   `tests/fixtures/attention/` sessions — Niobe's store dumped as SQL and the CLI's transcripts,
   a sub-agent's among them, both recorded against a stand-in API — and holds the shares to the
   figures its README works out by hand, the same from either record, every part's own and the

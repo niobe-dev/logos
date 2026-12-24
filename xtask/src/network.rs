@@ -45,6 +45,10 @@ pub(crate) const NETWORK_CRATES: &[&str] = &[
 /// nobody thought to write down, and a new dependency is a decision to be
 /// made on purpose, here, where it can be read.
 pub(crate) const ALLOWED_CRATES: &[&str] = &[
+    // `logos graph`'s layout, pinned to a version read whole: pure arithmetic
+    // on boxes and lines, `#![forbid(unsafe_code)]`, with no file, process or
+    // network call; `libm` under it, already here for wasmtime, is maths.
+    "graphlay",
     // The syntax tier: tree-sitter's runtime, the bundled Rust, Python,
     // TypeScript (with TSX), JavaScript, Go, Java, C, C++ and C# grammars,
     // and the glue between them. Their build scripts compile the bundled C with

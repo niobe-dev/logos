@@ -17,7 +17,8 @@ use std::fmt::Write as _;
 
 use niobe_logos_core::printable::{Shape, defuse};
 use niobe_logos_proto::answer::{
-    AttentionRead, Code, Decision, Decisions, Edits, NodeRead, Proofs, TokenRow, Work, WorkRow,
+    AttentionRead, Code, Decision, Decisions, Edits, Link, NodeRead, Proofs, Tier, TokenRow, Work,
+    WorkRow,
 };
 use niobe_logos_proto::ask;
 use niobe_logos_proto::budget::MOST;
@@ -100,22 +101,31 @@ fn code(out: &mut String, code: &Code) {
         left_out(code.left_out.links)
     );
     for link in &code.links {
-        let through = link
-            .through
-            .as_ref()
-            .map(|through| format!(", through {}", shown(through)))
-            .unwrap_or_default();
-        let _ = writeln!(
-            out,
-            "  {} uses {}: {} use{}, {} read by a compiler{through}",
-            shown(&link.from),
-            shown(&link.to),
-            grouped(link.uses),
-            if link.uses == 1 { "" } else { "s" },
-            grouped(link.exact)
-        );
+        let _ = writeln!(out, "  {}", link_line(link));
     }
-    let tier = &code.tier;
+    tier_lines(out, &code.tier);
+}
+
+/// A link as a line: who uses whom, how often, how much of it a compiler
+/// read and what it passes through.
+pub(crate) fn link_line(link: &Link) -> String {
+    let through = link
+        .through
+        .as_ref()
+        .map(|through| format!(", through {}", shown(through)))
+        .unwrap_or_default();
+    format!(
+        "{} uses {}: {} use{}, {} read by a compiler{through}",
+        shown(&link.from),
+        shown(&link.to),
+        grouped(link.uses),
+        if link.uses == 1 { "" } else { "s" },
+        grouped(link.exact)
+    )
+}
+
+/// What a level's uses were read from, and the files no language reads.
+pub(crate) fn tier_lines(out: &mut String, tier: &Tier) {
     let mut read_at: Vec<String> = tier
         .compilers
         .iter()
@@ -364,14 +374,14 @@ fn proofs(out: &mut String, proofs: &Proofs) {
 }
 
 /// A part as a person reads it: the root by that name, else defused.
-fn part_shown(part: &str) -> String {
+pub(crate) fn part_shown(part: &str) -> String {
     match part {
         "" => "the repository's root".to_owned(),
         part => shown(part),
     }
 }
 
-fn left_out(count: usize) -> String {
+pub(crate) fn left_out(count: usize) -> String {
     match count {
         0 => String::new(),
         _ => format!(", {count} not listed"),
@@ -384,7 +394,7 @@ fn recorded(text: &str) -> String {
     defuse(&joined, Shape::Line, TEXT_SHOWN)
 }
 
-fn shown(text: &str) -> String {
+pub(crate) fn shown(text: &str) -> String {
     defuse(text, Shape::Line, PATH_SHOWN)
 }
 

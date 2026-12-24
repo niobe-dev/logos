@@ -129,6 +129,13 @@ it is on stands, so a rule whose proof went stale says so.
 `graph` reads one level of the code graph: the parts directly under a part, the most linked
 first, and the links between them, the most used first.
 
+`logos graph --json` gives the same level with its drawing beside it (`drawn` in the schema): each
+part's frame as its column, row, width and height in character cells, each link drawn as the cells
+its line starts at, turns at and ends at, whether it rises against the order that keeps a part above
+the parts it uses, and the links left out because a path of lines drawn going down already joins
+their parts. A level of more than 40 parts, or one that cannot be drawn with no line along another
+or through a box, is given instead as the matrix of its uses, in the order a drawing would keep.
+
 ## What an answer holds
 
 **Quoted text.** Text a person or an agent recorded reaches the client only under `quoted`, beside:
