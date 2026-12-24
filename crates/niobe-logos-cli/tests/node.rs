@@ -316,3 +316,81 @@ fn without_niobes_store_the_tokens_come_from_the_transcripts_and_without_either_
         "every token row is an em dash, never a zero:\n{text}"
     );
 }
+
+/// The figure `facet`'s rows give under `with_parts_under`, summed by
+/// `each`.
+fn summed(rows: &serde_json::Value, each: impl Fn(&serde_json::Value) -> u64) -> u64 {
+    rows.as_array()
+        .expect("a facet's rows are a list")
+        .iter()
+        .map(each)
+        .sum()
+}
+
+fn count(row: &serde_json::Value, key: &str) -> u64 {
+    row[key].as_u64().expect("a count")
+}
+
+#[test]
+fn each_part_of_a_level_carries_the_totals_its_own_answer_gives() {
+    let scratch = Scratch::new();
+    let config = laid_out(&scratch);
+    scratch.write("src/more.py", MORE.replace("2 *", "3 *").as_bytes());
+    scratch.git(&[
+        "-c",
+        "user.name=A",
+        "-c",
+        "user.email=a@example.com",
+        "commit",
+        "-qam",
+        "fix: report the area three times",
+    ]);
+    scratch.age();
+
+    let level = printed(&scratch, &config, &["graph", "src", "--json"]);
+    let level: serde_json::Value = serde_json::from_str(&level).expect("JSON");
+    checker::holds(ANSWERS_SCHEMA, &level);
+    let parts = level["graph"]["parts"].as_array().expect("parts");
+    assert_eq!(parts.len(), 3, "{level}");
+    let mut fixes_seen = 0;
+    for part in parts {
+        let named = part["part"].as_str().expect("a part's name");
+        let node = printed(&scratch, &config, &["node", named, "--json"]);
+        let node: serde_json::Value = serde_json::from_str(&node).expect("JSON");
+        let tokens = &node["attention"]["with_parts_under"];
+        let work = &node["work"]["with_parts_under"];
+        let expected = serde_json::json!({
+            "tokens": summed(tokens, |row| count(row, "input") + count(row, "output") + count(row, "cache_write")),
+            "cache_read": summed(tokens, |row| count(row, "cache_read")),
+            "lines": summed(work, |row| count(row, "added") + count(row, "removed")),
+            "fixes": summed(work, |row| match row["work"].as_str() {
+                Some("bug fix") => count(row, "commits"),
+                _ => 0,
+            }),
+            "decisions": node["decisions"]["total"],
+        });
+        assert_eq!(part["totals"], expected, "{named}");
+        fixes_seen += count(&part["totals"], "fixes");
+    }
+    let by_name = |name: &str| {
+        parts
+            .iter()
+            .find(|part| part["part"] == name)
+            .unwrap_or_else(|| panic!("{name} is listed"))["totals"]
+            .clone()
+    };
+    assert_eq!(fixes_seen, 1, "the one fix commit changed one part");
+    assert_eq!(by_name("src/more.py")["fixes"], 1);
+    assert_eq!(
+        by_name("src/more.py")["lines"],
+        8 + 2,
+        "+8 from the feature, +1 −1 from the fix"
+    );
+    assert_eq!(by_name("src/shapes.py")["decisions"], 1);
+    assert_eq!(
+        by_name("src/shapes.py")["tokens"],
+        61 + 64 + 524 + 6 + 6 + 8,
+        "the README's figures for it with area() under it, cache reads apart"
+    );
+    assert_eq!(by_name("src/shapes.py")["cache_read"], 2_284 + 8);
+}

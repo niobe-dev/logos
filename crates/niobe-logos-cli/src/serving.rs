@@ -14,7 +14,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
-use crate::{Failure, answering, driving, failed, sessioning};
+use crate::{Failure, answering, driving, failed, graph_command, sessioning};
 
 /// The protocol versions this server speaks, the newest first: the one a
 /// client asks for where it is among them, else the newest.
@@ -189,6 +189,7 @@ fn serve(method: &str, params: Value) -> Result<Value, Refusal> {
         "committed" => sessioning::link(&parameters(params)?).map(as_value),
         "node" => answering::node(&parameters(params)?).map(as_value),
         "graph" => answering::graph(&parameters(params)?).map(as_value),
+        "drawn" => graph_command::drawn(&parameters(params)?).map(as_value),
         _ => {
             return Err(Refusal::new(
                 METHOD_NOT_FOUND,

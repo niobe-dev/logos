@@ -21,7 +21,10 @@ runs. The `node` answer's `attention`, which said then that this version did not
 attention a part had, holds what the server reads now: no session was recorded in the scratch
 repository, so no turn and no figure. Its `proofs`, a facet added since, holds what the server reads
 now: no code-proof report in the scratch repository. Its `work.agents`, added since too, holds no
-edit, for the same reason as `attention`. Every other byte is as recorded.
+edit, for the same reason as `attention`. Its one child, `kibibytes()`, carries the `totals` a part
+has carried since: no token and no decision for the same reasons, and the 4 lines the first commit
+added to it, the function's four; its `budget.used` counts the answer with them. Every other byte
+is as recorded.
 
 ## The repository
 

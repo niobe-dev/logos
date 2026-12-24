@@ -152,6 +152,15 @@ it is on stands, so a rule whose proof went stale says so.
 `graph` reads one level of the code graph: the parts directly under a part, the most linked
 first, and the links between them, the most used first.
 
+Each part carries its `totals` with every part under it, each summed as its facet in the part's
+own `node` answer sums it, so a level can be coloured from one answer: `tokens`, the tokens shared
+out to it of every model, read fresh, written and written to the cache, an estimate by the rule
+the attention facet names; `cache_read`, the tokens read from the cache shared out to it, apart;
+`lines`, the lines the commits read added and removed in it; `fixes`, the bug-fix commits read that
+changed it; and `decisions`, the decisions recorded on it that no other supersedes. A part of a
+`node` answer's code carries the same. Reading them reads the history and the sessions as `node`
+does, so a level's first answer after many commits waits on git as `node`'s does.
+
 `logos graph --json` gives the same level with its drawing beside it (`drawn` in the schema): each
 part's frame as its column, row, width and height in character cells, each link drawn as the cells
 its line starts at, turns at and ends at, whether it rises against the order that keeps a part above
@@ -189,8 +198,9 @@ panics, that request fails and the next one is answered.
 
 Each line is a JSON-RPC 2.0 request ([`schema/serve.schema.json`](../schema/serve.schema.json)),
 with the method `decide`, `node` or `graph` and the tool's arguments as its parameters, or
-`committed`. Its result
-is the answer itself. `decide` also takes `by`, who decided: `{"kind": "person"}`, or
+`drawn` or `committed`. Its result
+is the answer itself. `drawn` takes `graph`'s arguments and answers the level drawn, as `logos
+graph --json` prints it, for a program that paints the level itself. `decide` also takes `by`, who decided: `{"kind": "person"}`, or
 `{"kind": "agent", "model": …, "session": …}`. Without it, the decision is recorded as an
 unknown agent's.
 

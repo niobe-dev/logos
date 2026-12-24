@@ -38,6 +38,18 @@
       "additionalProperties": false
     },
     {
+      "description": "The level `graph` answers, drawn: answered with answers.schema.json's `drawn`, each box's place and size in cells and each line's route, or the matrix.",
+      "type": "object",
+      "properties": {
+        "jsonrpc": { "const": "2.0" },
+        "id": { "$ref": "#/$defs/id" },
+        "method": { "const": "drawn" },
+        "params": { "$ref": "#/$defs/level" }
+      },
+      "required": ["jsonrpc", "id", "method"],
+      "additionalProperties": false
+    },
+    {
       "type": "object",
       "properties": {
         "jsonrpc": { "const": "2.0" },

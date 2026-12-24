@@ -297,6 +297,29 @@ pub struct Part {
     pub name: String,
     /// How many parts are directly under it.
     pub children: usize,
+    /// Its figures with the parts under it, as the part's own answer gives
+    /// them, so a level can be coloured by one answer.
+    pub totals: Totals,
+}
+
+/// A part's figures with every part under it, each as its facet in the
+/// part's own answer sums it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Totals {
+    /// The tokens shared out to it, of every model, read fresh, written and
+    /// written to the cache: an estimate, by the rule the attention facet
+    /// names.
+    pub tokens: u64,
+    /// The tokens read from the cache shared out to it, apart, since they
+    /// cost a tenth and would drown the rest.
+    pub cache_read: u64,
+    /// The lines the commits read added and removed in it.
+    pub lines: u64,
+    /// The commits read whose type of work is a bug fix that changed it.
+    pub fixes: u64,
+    /// The decisions recorded on it that no other supersedes.
+    pub decisions: u64,
 }
 
 /// Every use from inside one part to inside another.

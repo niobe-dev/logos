@@ -647,6 +647,34 @@ fn a_graph_says_which_code_no_language_reads_and_leaves_it_out_when_there_is_non
 }
 
 #[test]
+fn a_level_asked_drawn_is_answered_with_its_parts_totals_and_where_each_is_drawn() {
+    let scratch = units();
+    let mut server = Server::start(&scratch, "serve");
+    let drawn = server.ask(&serve_request(1, "drawn", &json!({ "at": "src" })));
+    drop(server);
+
+    let printed: Value =
+        serde_json::from_str(&answer(&scratch, &["graph", "src", "--json"])).expect("JSON");
+    let result = &drawn["result"];
+    assert_eq!(result["drawing"], printed["drawing"], "{drawn}");
+    assert_eq!(
+        result["graph"]["parts"], printed["graph"]["parts"],
+        "{drawn}"
+    );
+    let boxes = result["drawing"]["boxes"]["boxes"]
+        .as_array()
+        .expect("the level is drawn in boxes");
+    let parts = result["graph"]["parts"].as_array().expect("parts");
+    assert_eq!(boxes.len(), parts.len(), "{drawn}");
+    assert!(
+        parts
+            .iter()
+            .all(|part| part["totals"]["lines"].as_u64() > Some(0)),
+        "each file was committed, so each has lines: {drawn}"
+    );
+}
+
+#[test]
 fn a_line_no_request_fits_in_is_refused_and_the_next_is_answered() {
     let scratch = units();
     let mut server = Server::start(&scratch, "mcp");

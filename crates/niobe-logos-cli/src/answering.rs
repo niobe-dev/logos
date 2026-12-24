@@ -24,7 +24,7 @@ use niobe_logos_proto::answer::{
     AgentEdits, AttentionRead, ChangedSince, Code, CommitSeen, Compiler, Decided, Decision,
     Decisions, Edits, Generated, GraphRead, Held, Introduced, Kept, Landed, LeftOut, Link,
     NodeRead, Part, Place, Proof, ProofQuoted, ProofStands, Proofs, Quoted, QuotedText, RuleHeld,
-    Tier, TokenRow, Unread, Work, WorkRow,
+    Tier, TokenRow, Totals, Unread, Work, WorkRow,
 };
 use niobe_logos_proto::ask::{self, By};
 use niobe_logos_proto::budget::Spend;
@@ -35,6 +35,8 @@ use crate::deciding::{self, Decide, Gathered, Listed, Outcome, Stand};
 use crate::naming;
 use crate::proving::{self, Proven};
 use crate::{Failure, Place as Here, bring_attention, failed, index_syntax, place};
+use niobe_logos_core::Freshness;
+use std::path::Path;
 
 /// What `work` says of how it was read.
 const WORK_SAID: &str = "read from git, merges left out: each commit's type of work is its subject's conventional type or emoji, else unknown; its lines are put on the parts that held them, a part since renamed or moved followed to where it is now and one since gone counted on the narrowest part still there that held it; lines add up the tree, and a commit is counted once on each part however many of the parts under it it changed; a question reads at most 200 commits not read before, the newest, and `logos index` the newest 5,000";
@@ -167,9 +169,19 @@ fn read() -> Result<Read, Failure> {
     })
 }
 
-/// The part `asked` names, read through each of its facets.
-pub(crate) fn node(asked: &ask::Node) -> Result<NodeRead, Failure> {
-    let mut read = read()?;
+/// What a part's figures are read from beyond its code: the commits read,
+/// the turns shared out to the parts, and the decisions recorded.
+struct Sources {
+    worked: Worked,
+    shared_out: Shared,
+    /// Why a source of turns was not read, where one was not.
+    unread: Option<String>,
+    shared: Records,
+    private: Records,
+    now: Now,
+}
+
+fn sources(read: &mut Read) -> Result<Sources, Failure> {
     let history = history::read(
         &read.here.git,
         &mut read.here.index,
@@ -181,25 +193,74 @@ pub(crate) fn node(asked: &ask::Node) -> Result<NodeRead, Failure> {
     let brought = bring_attention(&mut read.here)?;
     let kept = read.here.index.attention(&read.here.root).map_err(failed)?;
     let tree = read.graph.tree();
-    let worked = Worked::new(tree, &history);
-    let id = naming::part_named(tree, &read.loaded, asked.part.as_deref())?;
-    let shared_out = Shared::new(tree, &kept).map_err(failed)?;
-    let attention = attention(&shared_out, &id, brought.unread);
-    let found = tree
-        .get(&id)
-        .ok_or_else(|| failed("the part left the tree while it was read"))?;
     let shared = store::read_all(
         &Root::open(&read.here.root).map_err(failed)?,
         &deciding::shared_dir(),
     )
     .map_err(failed)?;
-    let private = deciding::private_records(&read.here.root)?;
-    let now = Now::new(read.loaded.files());
-    let root = read.here.root.clone();
-    let stand = |anchor: &Anchor| {
-        anchor.freshness(&now.seen(anchor, |path| deciding::on_disk(&root, path)))
-    };
-    let gathered = deciding::gathered(tree, &id, &shared, &private, &stand);
+    Ok(Sources {
+        worked: Worked::new(tree, &history),
+        shared_out: Shared::new(tree, &kept).map_err(failed)?,
+        unread: brought.unread,
+        shared,
+        private: deciding::private_records(&read.here.root)?,
+        now: Now::new(read.loaded.files()),
+    })
+}
+
+/// How each part a record holds stands now, by the index and, for a path
+/// it does not read, by the disk under `root`.
+fn standing<'a>(now: &'a Now, root: &'a Path) -> impl Fn(&Anchor) -> Freshness + 'a {
+    move |anchor: &Anchor| anchor.freshness(&now.seen(anchor, |path| deciding::on_disk(root, path)))
+}
+
+/// Each of `ids`' figures with the parts under it, each summed as its facet
+/// in the part's own answer sums it.
+fn totals(tree: &Tree, ids: &[&NodeId], sources: &Sources, stand: &Stand<'_>) -> Vec<Totals> {
+    let decisions = deciding::standing_under(tree, ids, &sources.shared, &sources.private, stand);
+    ids.iter()
+        .zip(decisions)
+        .map(|(id, decisions)| {
+            let tokens = sources.shared_out.all(id).total();
+            let changes = sources.worked.all(id);
+            let all = changes.all();
+            Totals {
+                tokens: tokens
+                    .input
+                    .saturating_add(tokens.output)
+                    .saturating_add(tokens.cache_write),
+                cache_read: tokens.cache_read,
+                lines: all.added.saturating_add(all.removed),
+                fixes: changes.get(WorkType::BugFix).commits,
+                decisions,
+            }
+        })
+        .collect()
+}
+
+/// The parts directly under `id`, each with its totals.
+fn children(tree: &Tree, id: &NodeId, sources: &Sources, stand: &Stand<'_>) -> Vec<Part> {
+    let ids: Vec<&NodeId> = tree.children(id).map(|child| child.id()).collect();
+    let totals = totals(tree, &ids, sources, stand);
+    ids.into_iter()
+        .zip(totals)
+        .map(|(child, totals)| part(tree, child, totals))
+        .collect()
+}
+
+/// The part `asked` names, read through each of its facets.
+pub(crate) fn node(asked: &ask::Node) -> Result<NodeRead, Failure> {
+    let mut read = read()?;
+    let sources = sources(&mut read)?;
+    let tree = read.graph.tree();
+    let id = naming::part_named(tree, &read.loaded, asked.part.as_deref())?;
+    let attention = attention(&sources.shared_out, &id, sources.unread.clone());
+    let found = tree
+        .get(&id)
+        .ok_or_else(|| failed("the part left the tree while it was read"))?;
+    let (shared, private, worked) = (&sources.shared, &sources.private, &sources.worked);
+    let stand = standing(&sources.now, &read.here.root);
+    let gathered = deciding::gathered(tree, &id, shared, private, &stand);
     let reports = proving::read(&read.here, &read.loaded)?;
     let proven = proving::placed(&read.here, &read.loaded, &reports)?;
     let proofs_on: Vec<Proof> = proving::under(tree, &id, &proven)
@@ -208,7 +269,7 @@ pub(crate) fn node(asked: &ask::Node) -> Result<NodeRead, Failure> {
         .collect();
     let proofs_total = proofs_on.len();
     let introduced = introduced(&read.here, &gathered)?;
-    let mut since = Since::new(&read.here, tree, &worked);
+    let mut since = Since::new(&read.here, tree, worked);
     let all: Vec<Decision> = gathered
         .shown
         .iter()
@@ -222,10 +283,7 @@ pub(crate) fn node(asked: &ask::Node) -> Result<NodeRead, Failure> {
         .collect();
 
     let total = all.len();
-    let children: Vec<Part> = tree
-        .children(&id)
-        .map(|child| part(tree, child.id()))
-        .collect();
+    let children = children(tree, &id, &sources, &stand);
     let links = sibling_links(tree, &read.graph, &id)?;
     // The decisions first, to half the budget, since they are what no
     // reading of the code gives back; then what the code holds and uses;
@@ -261,11 +319,11 @@ pub(crate) fn node(asked: &ask::Node) -> Result<NodeRead, Failure> {
                 .filter(|one| deciding::on_changed_code(one.recorded, &stand))
                 .count(),
             superseded: gathered.hidden,
-            unreadable: unreadable(&shared, &private),
+            unreadable: unreadable(shared, private),
             left_out: left.len(),
             shown,
         },
-        work: work(&worked, &shared_out, &id),
+        work: work(worked, &sources.shared_out, &id),
         attention,
         proofs: Proofs {
             said: PROOFS_SAID.to_owned(),
@@ -627,8 +685,8 @@ impl<'a> Since<'a> {
     }
 }
 
-/// A part of the tree as a list names it.
-fn part(tree: &Tree, id: &NodeId) -> Part {
+/// A part of the tree as a list names it, with its totals.
+fn part(tree: &Tree, id: &NodeId, totals: Totals) -> Part {
     let found = tree.get(id);
     Part {
         part: id.to_string(),
@@ -639,6 +697,7 @@ fn part(tree: &Tree, id: &NodeId) -> Part {
             .map(|found| found.name().to_owned())
             .unwrap_or_default(),
         children: tree.children(id).count(),
+        totals,
     }
 }
 
@@ -723,7 +782,9 @@ fn tier(loaded: &Loaded, graph: &Graph) -> Tier {
 /// The parts directly under the part `asked` names and the links between
 /// them.
 pub(crate) fn graph(asked: &ask::Graph) -> Result<GraphRead, Failure> {
-    let read = read()?;
+    let mut read = read()?;
+    let sources = sources(&mut read)?;
+    let stand = standing(&sources.now, &read.here.root);
     let tree = read.graph.tree();
     let at = naming::part_named(tree, &read.loaded, asked.at.as_deref())?;
     let core_links = tree.links_at(&at, read.graph.uses()).map_err(failed)?;
@@ -734,14 +795,10 @@ pub(crate) fn graph(asked: &ask::Graph) -> Result<GraphRead, Failure> {
             *total = total.saturating_add(one.uses());
         }
     }
-    let mut parts: Vec<(u64, Part)> = tree
-        .children(&at)
-        .map(|child| {
-            (
-                weight.get(child.id()).copied().unwrap_or(0),
-                part(tree, child.id()),
-            )
-        })
+    let mut parts: Vec<(u64, Part)> = children(tree, &at, &sources, &stand)
+        .into_iter()
+        .zip(tree.children(&at))
+        .map(|(part, child)| (weight.get(child.id()).copied().unwrap_or(0), part))
         .collect();
     parts.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.part.cmp(&b.1.part)));
     let parts: Vec<Part> = parts.into_iter().map(|(_, part)| part).collect();

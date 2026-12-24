@@ -491,11 +491,7 @@ pub(crate) fn gathered<'a>(
     private: &'a Records,
     stand: &Stand<'_>,
 ) -> Gathered<'a> {
-    let superseded: BTreeSet<Sha256> = shared
-        .superseded()
-        .into_iter()
-        .chain(private.superseded())
-        .collect();
+    let superseded = superseded_by_any(shared, private);
     let all = shared
         .decisions
         .iter()
@@ -530,6 +526,44 @@ pub(crate) fn gathered<'a>(
             .then_with(|| a.name.cmp(b.name))
     });
     Gathered { shown, hidden }
+}
+
+/// The hashes the decisions of either kind of record name as superseded.
+fn superseded_by_any(shared: &Records, private: &Records) -> BTreeSet<Sha256> {
+    shared
+        .superseded()
+        .into_iter()
+        .chain(private.superseded())
+        .collect()
+}
+
+/// How many decisions no other supersedes lie on each of `parts` or under
+/// it, as [`gathered`] lists them for one, each record's places worked out
+/// once however many parts it is counted against.
+pub(crate) fn standing_under(
+    tree: &Tree,
+    parts: &[&NodeId],
+    shared: &Records,
+    private: &Records,
+    stand: &Stand<'_>,
+) -> Vec<u64> {
+    let superseded = superseded_by_any(shared, private);
+    let mut counts = vec![0_u64; parts.len()];
+    for (name, recorded) in shared.decisions.iter().chain(&private.decisions) {
+        if store::superseded_named(name).is_some_and(|hash| superseded.contains(&hash)) {
+            continue;
+        }
+        let at = places(recorded, stand);
+        for (count, part) in counts.iter_mut().zip(parts) {
+            if at
+                .iter()
+                .any(|place| step(tree, place, part) != Step::Outside)
+            {
+                *count = count.saturating_add(1);
+            }
+        }
+    }
+    counts
 }
 
 /// Whether any part `recorded` holds no longer stands as it was.

@@ -17,8 +17,8 @@ use niobe_logos_proto::answer::{
     AgentEdits, AttentionRead, Boxes, ChangedSince, Code, CommitSeen, Compiler, Decided, Decision,
     Decisions, Drawing, DrawnBox, DrawnGraph, DrawnLine, Edits, Generated, GraphRead, Held,
     Introduced, Kept, Landed, LeftOut, Link, LinkEnds, Linked, Matrix, NodeRead, Part, Place,
-    Proof, ProofQuoted, ProofStands, Proofs, Quoted, QuotedText, RuleHeld, Tier, TokenRow, Unread,
-    Work, WorkRow,
+    Proof, ProofQuoted, ProofStands, Proofs, Quoted, QuotedText, RuleHeld, Tier, TokenRow, Totals,
+    Unread, Work, WorkRow,
 };
 use niobe_logos_proto::ask::{By, Committed, Decide, Graph, Node, ServeDecide};
 use niobe_logos_proto::budget::Spend;
@@ -58,6 +58,13 @@ fn part() -> Part {
         kind: "file".to_owned(),
         name: "a.rs".to_owned(),
         children: 4,
+        totals: Totals {
+            tokens: 1_200,
+            cache_read: 48_000,
+            lines: 31,
+            fixes: 2,
+            decisions: 1,
+        },
     }
 }
 
@@ -467,6 +474,14 @@ fn a_serve_line_holds_to_its_schema_and_its_decision_says_who_decided() {
     holds(
         SERVE_SCHEMA,
         &json!({ "jsonrpc": "2.0", "id": 1, "method": "graph" }),
+    );
+    holds(
+        SERVE_SCHEMA,
+        &json!({ "jsonrpc": "2.0", "id": 2, "method": "drawn", "params": { "at": "src" } }),
+    );
+    fails(
+        SERVE_SCHEMA,
+        &json!({ "jsonrpc": "2.0", "id": 2, "method": "drawn", "params": { "part": "src" } }),
     );
     fails(
         SERVE_SCHEMA,

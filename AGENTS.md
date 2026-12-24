@@ -1054,7 +1054,12 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   and under it, to the budget after its links, each with its outcome, how its part stands, the
   commit it checked and the one that brought it, and its text quoted; each decision whose rule a
   proof holds with that report's outcome and how each part it is on stands (`rule_held`); and
-  `graph`, a level's parts and links; `node` and `graph` each with the tier its uses were read
+  `graph`, a level's parts and links, each part — and each of a `node` answer's children — with
+  its `totals` under it, the tokens shared out to it with its cache reads apart, the lines the
+  commits read changed, the bug-fix commits and the decisions no other supersedes, read from the
+  same history, sessions and records as the part's own answer and summed as its facets sum them,
+  the decisions counted by `deciding::standing_under`, each record's places worked out once for
+  every part; `node` and `graph` each with the tier its uses were read
   at, the code no language reads, by kind, and the code generated from a schema, by the schema
   language; each cut to its budget. `history.rs` reads the newest 5,000
   commits into the index where it does not keep them, a hundred at a time: each version of a
@@ -1119,12 +1124,13 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   fixture out with a second commit and a decision, holds each part's figures to the table its
   README works out by hand, names a part each way, refuses a name two parts carry, holds `--json`
   to `schema/answers.schema.json` through the proto crate's checker, prints a decision's
-  direction mark defused, and reads the tokens from the transcripts without Niobe's store and an
-  em dash without either. `tests/common/mod.rs`'s `lay_out_attention` lays that fixture out for
+  direction mark defused, reads the tokens from the transcripts without Niobe's store and an
+  em dash without either, and holds each part of a level's totals, after a fix commit, to its own
+  answer's facets and to the README's figures. `tests/common/mod.rs`'s `lay_out_attention` lays that fixture out for
   both. `graph_command.rs` is `logos graph`: the graph answer at the largest budget drawn by
   `drawing/`, the picture and every link under it — those drawn rising and those left out named —
   or the matrix as a numbered table, and as `--json` the answer with the drawing beside it
-  (`DrawnGraph`). `drawing/order.rs` puts a level's parts in the order that sends the fewest uses
+  (`DrawnGraph`), which `logos serve`'s `drawn` answers too (`graph_command::drawn`). `drawing/order.rs` puts a level's parts in the order that sends the fewest uses
   against it — Eades' heuristic, then each part moved where it costs least — a link still against
   it rising, and a link with it that a path of such links already joins implied and not drawn;
   `drawing/flow.rs` hands the boxes and the links, each turned to go down, to graphlay, pinned at
@@ -1176,7 +1182,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   `serving.rs` is `logos mcp` — the
   protocol versions it speaks, the instructions the harness shows the model, the three tools with
   their argument schemas as published less their file's own name, and a tool's failure as an
-  error result the agent reads — and `logos serve`, whose `decide` also takes who decided.
+  error result the agent reads — and `logos serve`, whose `decide` also takes who decided and
+  whose `drawn` answers a level with its drawing, for a program that paints it.
   `driving.rs` is what the program driving the agent says of its session in the file
   `LOGOS_SESSION_FILE` names — the session and model a decision over MCP is by, read again at each
   `decide`, a value that is no id left unknown rather than refusing the decision, and whether the
@@ -1190,7 +1197,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   writing a user's settings. `tests/mcp.rs` replays a session Claude Code held with the server,
   recorded in `tests/fixtures/mcp/` — whose README says how — line for line against the answers
   it was given, the agent's edit made between its calls as it was, and runs `serve` for where a
-  decision lands, the provenance it is quoted with and a part past its budget, `mcp` for a line no
+  decision lands, the provenance it is quoted with, a part past its budget and a level asked
+  drawn, `mcp` for a line no
   request fits in, and `init` on files it adds to, files it leaves alone and stand-in CLIs.
   `tests/graph.rs` builds it for the scip crate's `calls` fixture and holds its callers and its
   links under `src` to the README's tables, the syntax tier's callers beside them, and a file

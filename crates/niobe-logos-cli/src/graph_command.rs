@@ -33,21 +33,25 @@ pub(crate) fn run_graph(asked: Option<&OsStr>, json: bool) -> Result<String, Fai
                 .ok_or_else(|| failed("a part is named in UTF-8"))
         })
         .transpose()?;
-    let graph = answering::graph(&ask::Graph {
+    let asked = ask::Graph {
         at,
         budget: Some(MOST),
-    })?;
-    let drawn = drawing::drawn(&graph);
+    };
     if json {
-        let answer = DrawnGraph {
-            graph,
-            drawing: drawn.drawing,
-        };
-        let mut text = serde_json::to_string_pretty(&answer).map_err(failed)?;
+        let mut text = serde_json::to_string_pretty(&drawn(&asked)?).map_err(failed)?;
         text.push('\n');
         return Ok(text);
     }
-    Ok(written(&graph, &drawn))
+    let graph = answering::graph(&asked)?;
+    Ok(written(&graph, &drawing::drawn(&graph)))
+}
+
+/// The level `asked` names, read and drawn: the answer `logos serve` gives
+/// a program that paints the level itself.
+pub(crate) fn drawn(asked: &ask::Graph) -> Result<DrawnGraph, Failure> {
+    let graph = answering::graph(asked)?;
+    let drawing = drawing::drawn(&graph).drawing;
+    Ok(DrawnGraph { graph, drawing })
 }
 
 fn written(graph: &GraphRead, drawn: &Drawn) -> String {
