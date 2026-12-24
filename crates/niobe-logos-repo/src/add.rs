@@ -77,10 +77,11 @@ pub enum Replaced {
 /// replaced from: what Logos replaces is a small file of settings.
 const REPLACED_MOST: u64 = 1 << 20;
 
-/// A directory's regular files, by name.
+/// A directory's regular files and directories, by name.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Listed {
     names: Vec<String>,
+    folders: Vec<String>,
     others: usize,
 }
 
@@ -91,8 +92,14 @@ impl Listed {
         &self.names
     }
 
-    /// How many entries are something else: a directory, a link, a FIFO, or
-    /// a name that is not UTF-8.
+    /// The names of the directories, in order; a link to one is none.
+    #[must_use]
+    pub fn folders(&self) -> &[String] {
+        &self.folders
+    }
+
+    /// How many entries are something else: a link, a FIFO, or a name that
+    /// is not UTF-8.
     #[must_use]
     pub const fn others(&self) -> usize {
         self.others
@@ -134,8 +141,8 @@ impl Root {
             })
     }
 
-    /// The regular files of the directory at `path`, refused past `most`
-    /// entries of any kind.
+    /// The regular files and directories of the directory at `path`,
+    /// refused past `most` entries of any kind.
     pub fn list(&self, path: &RepoPath, most: usize) -> Result<Listed, WriteError> {
         self.list_files(path, most).map_err(|why| WriteError {
             path: path.clone(),
@@ -232,10 +239,12 @@ impl Root {
             };
             match (kind, std::str::from_utf8(name)) {
                 (FileType::RegularFile, Ok(name)) => listed.names.push(name.to_owned()),
+                (FileType::Directory, Ok(name)) => listed.folders.push(name.to_owned()),
                 _ => listed.others = listed.others.saturating_add(1),
             }
         }
         listed.names.sort_unstable();
+        listed.folders.sort_unstable();
         Ok(listed)
     }
 

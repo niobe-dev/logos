@@ -225,15 +225,17 @@ fn many_adding_one_name_at_once_leave_one_whole_file() {
 }
 
 #[test]
-fn a_listing_names_the_regular_files_and_counts_the_rest() {
+fn a_listing_names_the_regular_files_and_the_directories_and_counts_the_rest() {
     let scratch = Scratch::new();
     let records = scratch.repo().join("r");
     fs::create_dir_all(records.join("sub")).expect("a directory");
     fs::write(records.join("b.md"), b"").expect("a file");
     fs::write(records.join("a.md"), b"").expect("a file");
     symlink(scratch.outside(), records.join("link.md")).expect("a link");
+    symlink(records.join("sub"), records.join("linked")).expect("a link");
     let listed = scratch.root().list(&path("r"), 100).expect("listed");
     assert_eq!(listed.names(), ["a.md", "b.md"]);
+    assert_eq!(listed.folders(), ["sub"], "a link to a directory is none");
     assert_eq!(listed.others(), 2);
 }
 
