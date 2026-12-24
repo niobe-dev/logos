@@ -96,6 +96,17 @@ impl ServeDecide {
     }
 }
 
+/// A commit made in a session, as the program driving the agent saw it
+/// appear: what `logos serve`'s `committed` takes.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Committed {
+    /// The commit's full name.
+    pub commit: String,
+    /// The session it was made in, as that program names it.
+    pub session: String,
+}
+
 /// Who decided, as the one asking says.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]

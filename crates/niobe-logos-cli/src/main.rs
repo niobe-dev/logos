@@ -20,6 +20,7 @@ mod proofs_command;
 mod proving;
 mod registering;
 mod serving;
+mod sessioning;
 
 use std::ffi::OsString;
 use std::fmt;

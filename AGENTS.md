@@ -1030,7 +1030,7 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   serves public repositories, by its name and never its URL, that the shared records are as public
   as it. `store.rs` is where records live — the shared directory, the private one under
   `LOGOS_DATA_DIR`, `$XDG_DATA_HOME/logos` or the platform's own, by the SHA-256 of the root's
-  path — and reads every record in one, each through `Root::read` to the format's bound and under
+  path, and the commits' sessions beside it — and reads every record in one, each through `Root::read` to the format's bound and under
   its own name, what cannot be read kept apart with why. `tests/decide.rs` runs the binary on a
   scratch repository with the real `git`: a line anchored to its function, the change and the root
   anchored when nothing is named, the counts at the root, a folder and a file, a correction that
@@ -1070,8 +1070,12 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   it is now, the newest commit first, each move followed back to where the part is now and a part
   since deleted put on the narrowest part around it still there, and sums it up the tree, a
   commit counted once on each part. `history_command.rs` is `logos history`: the commits that
-  changed a part and the parts under it, newest first, with the decisions on them by when they
-  were recorded. `tests/history.rs` builds a repository commit by commit — a rename, a function
+  changed a part and the parts under it, newest first, each with the session it was made in where
+  one was told, with the decisions on them by when they were recorded. `sessioning.rs` is
+  `logos serve`'s `committed`: a commit linked to the session the program driving the agent saw it
+  appear in, kept on this machine alone in the data directory beside the private records, a file
+  a commit holding the session's id, the first session told standing as a record does, and read
+  back for the commits a listing names, a link that cannot be read left out. `tests/history.rs` builds a repository commit by commit — a rename, a function
   moved to another file, a commit typed by an emoji, one typed by nothing, and a decision on code
   changed after it — and holds each part's counts to the tables `tests/fixtures/history/`'s
   README works out by hand, each commit's lines to `git log --numstat`, and the decision's

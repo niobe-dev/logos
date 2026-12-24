@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) Viacheslav Shynkarenko
 
-//! The answers: a decision recorded, a part read through its facets, a
-//! level of the graph read. Every list an answer holds was cut to its
+//! The answers: a decision recorded, a commit linked to its session, a part
+//! read through its facets, a level of the graph read. Every list an answer holds was cut to its
 //! budget, and the count of what was cut is beside it.
 
 use serde::{Deserialize, Serialize};
@@ -26,6 +26,19 @@ pub struct Decided {
     pub by: By,
     /// Where the record is kept.
     pub kept: Kept,
+}
+
+/// What telling Logos of a commit made in a session did.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Linked {
+    /// The commit's full name.
+    pub commit: String,
+    /// The session the commit is linked to: the one told, or, where it was
+    /// linked before, the one it was linked to then, which stands.
+    pub session: String,
+    /// Whether the commit was linked to a session before this.
+    pub already_there: bool,
 }
 
 /// How a decision found the part it is on.

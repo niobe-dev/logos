@@ -16,11 +16,11 @@
 use niobe_logos_proto::answer::{
     AgentEdits, AttentionRead, Boxes, ChangedSince, Code, CommitSeen, Compiler, Decided, Decision,
     Decisions, Drawing, DrawnBox, DrawnGraph, DrawnLine, Edits, Generated, GraphRead, Held,
-    Introduced, Kept, Landed, LeftOut, Link, LinkEnds, Matrix, NodeRead, Part, Place, Proof,
-    ProofQuoted, ProofStands, Proofs, Quoted, QuotedText, RuleHeld, Tier, TokenRow, Unread, Work,
-    WorkRow,
+    Introduced, Kept, Landed, LeftOut, Link, LinkEnds, Linked, Matrix, NodeRead, Part, Place,
+    Proof, ProofQuoted, ProofStands, Proofs, Quoted, QuotedText, RuleHeld, Tier, TokenRow, Unread,
+    Work, WorkRow,
 };
-use niobe_logos_proto::ask::{By, Decide, Graph, Node, ServeDecide};
+use niobe_logos_proto::ask::{By, Committed, Decide, Graph, Node, ServeDecide};
 use niobe_logos_proto::budget::Spend;
 use niobe_logos_proto::{ANSWERS_SCHEMA, DECIDE_SCHEMA, GRAPH_SCHEMA, NODE_SCHEMA, SERVE_SCHEMA};
 use serde_json::{Value, json};
@@ -476,4 +476,37 @@ fn a_serve_line_holds_to_its_schema_and_its_decision_says_who_decided() {
         SERVE_SCHEMA,
         &json!({ "jsonrpc": "2.0", "id": 1, "method": "decide", "params": { "what": "x", "by": { "kind": "robot" } } }),
     );
+}
+
+#[test]
+fn a_commit_told_with_its_session_holds_to_the_schemas_both_ways() {
+    let line = json!({
+        "jsonrpc": "2.0",
+        "id": 3,
+        "method": "committed",
+        "params": { "commit": "a".repeat(40), "session": "niobe:7" }
+    });
+    holds(SERVE_SCHEMA, &line);
+    let read: Committed = serde_json::from_value(line["params"].clone()).expect("read");
+    assert_eq!(written(&read), line["params"]);
+    for params in [
+        json!({ "commit": "a".repeat(40) }),
+        json!({ "commit": "a".repeat(40), "session": "s", "model": "m" }),
+    ] {
+        fails(
+            SERVE_SCHEMA,
+            &json!({ "jsonrpc": "2.0", "id": 3, "method": "committed", "params": params }),
+        );
+        assert!(serde_json::from_value::<Committed>(params).is_err());
+    }
+    for already_there in [false, true] {
+        holds(
+            ANSWERS_SCHEMA,
+            &written(&Linked {
+                commit: "a".repeat(40),
+                session: "niobe:7".to_owned(),
+                already_there,
+            }),
+        );
+    }
 }

@@ -3,9 +3,11 @@
 
 //! `logos history [<part>]`: the commits that changed a part and the parts
 //! under it, newest first, each with its type of work and the lines it
-//! changed there, and the decisions recorded on them placed among the
-//! commits by when they were recorded.
+//! changed there and the session it was made in where one was told, and the
+//! decisions recorded on them placed among the commits by when they were
+//! recorded.
 
+use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fmt::Write as _;
 use std::time::Instant;
@@ -23,7 +25,7 @@ use niobe_logos_repo::Root;
 
 use crate::answering::{seconds, work_name};
 use crate::deciding::{self, Listed};
-use crate::{Failure, PATH_SHOWN, failed, index_syntax, place};
+use crate::{Failure, PATH_SHOWN, failed, index_syntax, place, sessioning};
 
 /// The most of a subject or an author's name shown on a line.
 const SUBJECT_SHOWN: usize = 100;
@@ -66,7 +68,11 @@ pub(crate) fn run_history(asked: Option<&OsStr>) -> Result<String, Failure> {
     };
     let decisions = deciding::gathered(tree, &level, &shared, &private, &stand).shown;
     let touched = worked.touching(tree, &level);
-    Ok(written(&level, &worked, &touched, &decisions))
+    let sessions = sessioning::sessions_of(
+        &here.root,
+        touched.iter().map(|one| one.done.commit.id.as_str()),
+    );
+    Ok(written(&level, &worked, &touched, &decisions, &sessions))
 }
 
 /// The history of `level` as `logos history` prints it.
@@ -75,6 +81,7 @@ fn written(
     worked: &Worked,
     touched: &[Touched<'_>],
     decisions: &[Listed<'_>],
+    sessions: &BTreeMap<String, String>,
 ) -> String {
     let shown_level = match level {
         NodeId::Path(path) if path.is_root() => "the repository's root".to_owned(),
@@ -101,7 +108,13 @@ fn written(
     out.push_str(&summed(&worked.all(level)));
     let mut events: Vec<(i64, String)> = touched
         .iter()
-        .map(|one| (one.done.commit.at.saturating_mul(1000), commit_line(one)))
+        .map(|one| {
+            let session = sessions.get(one.done.commit.id.as_str());
+            (
+                one.done.commit.at.saturating_mul(1000),
+                commit_line(one, session.map(String::as_str)),
+            )
+        })
         .collect();
     events.extend(decisions.iter().map(|one| {
         let decision = one.recorded.decision();
@@ -144,18 +157,25 @@ fn summed(changes: &CodeChanges) -> String {
     out
 }
 
-/// A commit as `logos history` lists it.
-fn commit_line(one: &Touched<'_>) -> String {
+/// A commit as `logos history` lists it, and the session it was made in,
+/// where the program driving the agent said.
+fn commit_line(one: &Touched<'_>, session: Option<&str>) -> String {
     let commit = &one.done.commit;
     format!(
-        "  {}  {:<12} {}  +{} −{}  {}  {}\n",
+        "  {}  {:<12} {}  +{} −{}  {}  {}{}\n",
         seconds(commit.at).map(|at| day(&at)).unwrap_or_default(),
         work_name(one.done.work),
         commit.id.as_str().get(..10).unwrap_or_default(),
         one.added,
         one.removed,
         defuse(&commit.author, Shape::Line, SUBJECT_SHOWN),
-        defuse(&commit.subject, Shape::Line, SUBJECT_SHOWN)
+        defuse(&commit.subject, Shape::Line, SUBJECT_SHOWN),
+        session
+            .map(|session| format!(
+                "  (session {})",
+                defuse(session, Shape::Line, SUBJECT_SHOWN)
+            ))
+            .unwrap_or_default()
     )
 }
 

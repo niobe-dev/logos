@@ -36,6 +36,17 @@
       },
       "required": ["jsonrpc", "id", "method"],
       "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "jsonrpc": { "const": "2.0" },
+        "id": { "$ref": "#/$defs/id" },
+        "method": { "const": "committed" },
+        "params": { "$ref": "#/$defs/committed" }
+      },
+      "required": ["jsonrpc", "id", "method", "params"],
+      "additionalProperties": false
     }
   ],
   "$defs": {
@@ -75,6 +86,16 @@
         }
       },
       "required": ["what"],
+      "additionalProperties": false
+    },
+    "committed": {
+      "description": "A commit made in a session, as the program driving the agent saw it appear: the commit's full name, 40 or 64 lowercase hex digits, and the session as the program names it.",
+      "type": "object",
+      "properties": {
+        "commit": { "type": "string" },
+        "session": { "type": "string" }
+      },
+      "required": ["commit", "session"],
       "additionalProperties": false
     },
     "read": {

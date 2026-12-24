@@ -14,7 +14,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
-use crate::{Failure, answering, driving, failed};
+use crate::{Failure, answering, driving, failed, sessioning};
 
 /// The protocol versions this server speaks, the newest first: the one a
 /// client asks for where it is among them, else the newest.
@@ -67,8 +67,8 @@ pub(crate) fn run_mcp() -> Result<String, Failure> {
     Ok(String::new())
 }
 
-/// Serves `decide`, `node` and `graph` on standard input and output until
-/// the client closes its end.
+/// Serves `decide`, `committed`, `node` and `graph` on standard input and
+/// output until the client closes its end.
 pub(crate) fn run_serve() -> Result<String, Failure> {
     lines::serve(io::stdin().lock(), io::stdout().lock(), serve).map_err(failed)?;
     Ok(String::new())
@@ -186,6 +186,7 @@ fn serve(method: &str, params: Value) -> Result<Value, Refusal> {
             let (asked, by) = parameters::<ServeDecide>(params)?.split();
             answering::decide(asked, by).map(as_value)
         }
+        "committed" => sessioning::link(&parameters(params)?).map(as_value),
         "node" => answering::node(&parameters(params)?).map(as_value),
         "graph" => answering::graph(&parameters(params)?).map(as_value),
         _ => {

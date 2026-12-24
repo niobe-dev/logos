@@ -339,6 +339,89 @@ fn serve_request(id: u64, method: &str, params: &Value) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params })
 }
 
+/// The full name of the commit checked out.
+fn head(scratch: &Scratch) -> String {
+    let output = Command::new("git")
+        .args(["rev-parse", "HEAD"])
+        .current_dir(scratch.repo())
+        .output()
+        .expect("git runs");
+    String::from_utf8_lossy(&output.stdout).trim().to_owned()
+}
+
+#[test]
+fn a_commit_told_with_its_session_is_read_back_with_it_and_its_first_session_stands() {
+    let scratch = units();
+    scratch.write("src/lib.rs", LIB_AFTER.as_bytes());
+    scratch.commit_all();
+    let commit = head(&scratch);
+    let mut server = Server::start(&scratch, "serve");
+    let told = server.ask(&serve_request(
+        1,
+        "committed",
+        &json!({ "commit": commit, "session": "niobe:7" }),
+    ));
+    assert_eq!(
+        told["result"],
+        json!({ "commit": commit, "session": "niobe:7", "already_there": false }),
+        "{told}"
+    );
+    let again = server.ask(&serve_request(
+        2,
+        "committed",
+        &json!({ "commit": commit, "session": "niobe:8" }),
+    ));
+    assert_eq!(
+        again["result"],
+        json!({ "commit": commit, "session": "niobe:7", "already_there": true }),
+        "{again}"
+    );
+    drop(server);
+
+    let printed = answer(&scratch, &["history"]);
+    let short = commit.get(..10).expect("a full name");
+    let lines: Vec<&str> = printed
+        .lines()
+        .filter(|line| line.contains(short))
+        .collect();
+    assert_eq!(lines.len(), 1, "{printed}");
+    assert!(lines[0].ends_with("(session niobe:7)"), "{printed}");
+    assert_eq!(
+        printed.matches("(session ").count(),
+        1,
+        "the commits no session was told of say none: {printed}"
+    );
+    assert!(
+        !scratch.repo().join(".logos/sessions").exists()
+            && fs::read_dir(scratch.repo().join(".logos/records"))
+                .expect("the records directory lists")
+                .all(|entry| !entry
+                    .expect("an entry")
+                    .file_name()
+                    .to_string_lossy()
+                    .contains(short)),
+        "the link is kept on this machine, never in the repository"
+    );
+}
+
+#[test]
+fn a_commit_or_a_session_that_is_no_id_is_refused_and_nothing_is_kept() {
+    let scratch = units();
+    let commit = head(&scratch);
+    let mut server = Server::start(&scratch, "serve");
+    for (id, params) in [
+        (1, json!({ "commit": "HEAD", "session": "niobe:7" })),
+        (2, json!({ "commit": commit, "session": "has a space" })),
+    ] {
+        let refused = server.ask(&serve_request(id, "committed", &params));
+        assert_eq!(refused["error"]["code"], -32_000, "{refused}");
+    }
+    let missing = server.ask(&serve_request(3, "committed", &json!({ "commit": commit })));
+    assert_eq!(missing["error"]["code"], -32_602, "{missing}");
+    drop(server);
+    assert!(!answer(&scratch, &["history"]).contains("(session "));
+}
+
 #[test]
 fn a_decision_naming_nothing_lands_on_what_changed_or_else_the_repository_and_says_so() {
     let scratch = units();

@@ -74,9 +74,22 @@ pub fn data_of_this_process() -> Result<PathBuf, StoreError> {
 /// path, so that no repository's name is written where another could read
 /// it.
 pub fn private(root: &Path) -> RepoPath {
+    kept_for(root, "records")
+}
+
+/// The directory, under the data directory, the session each commit of the
+/// repository at `root` was made in is kept in, beside its private records:
+/// a file a commit, named by its full name, holding the session's id.
+pub fn sessions(root: &Path) -> RepoPath {
+    kept_for(root, "sessions")
+}
+
+/// The directory `what` of the repository at `root` is kept in under the
+/// data directory, named by the SHA-256 of the root's path.
+fn kept_for(root: &Path, what: &str) -> RepoPath {
     let hash = Sha256::of(root.as_os_str().as_encoded_bytes()).to_string();
     let hex = hash.strip_prefix(Sha256::PREFIX).unwrap_or(&hash);
-    RepoPath::new(&format!("private/{hex}/records")).unwrap_or_else(|_| RepoPath::root())
+    RepoPath::new(&format!("private/{hex}/{what}")).unwrap_or_else(|_| RepoPath::root())
 }
 
 /// Whether `name` is a record's: 64 lowercase hex digits, then `.md`.

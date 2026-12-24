@@ -188,10 +188,19 @@ panics, that request fails and the next one is answered.
 ## `logos serve`
 
 Each line is a JSON-RPC 2.0 request ([`schema/serve.schema.json`](../schema/serve.schema.json)),
-with the method `decide`, `node` or `graph` and the tool's arguments as its parameters. Its result
+with the method `decide`, `node` or `graph` and the tool's arguments as its parameters, or
+`committed`. Its result
 is the answer itself. `decide` also takes `by`, who decided: `{"kind": "person"}`, or
 `{"kind": "agent", "model": …, "session": …}`. Without it, the decision is recorded as an
 unknown agent's.
+
+`committed` links a commit to the session it was made in, which a program driving an agent knows
+when it sees a commit appear: `{"commit": <the commit's full name>, "session": <the session's
+id>}`. Its result says the session the commit is linked to and whether it was linked before
+(`already_there`). The first session a commit is told with stands, as a record does, and the
+commit told again is left as it is. Links are kept on this machine alone, beside the private
+records in the data directory, never in the repository, since a session's id names something only
+this machine's harness knows. `logos history` names the session beside each commit linked to one.
 
 A request Logos understood but could not carry out is answered with error `-32000` and why.
 
