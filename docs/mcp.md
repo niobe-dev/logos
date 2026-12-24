@@ -82,7 +82,13 @@ one that names somebody is refused.
   `logos index` reads the newest 5,000 commits, merges left out, and a question at most the
   newest 200 not read before, so a repository never indexed answers in seconds; `commits_read`,
   `commits_in_all` and `oldest_read` say how far back that reaches. `logos history <part>` lists
-  the same commits.
+  the same commits. Under `agents`, the edits the agents made, as their sessions recorded each in
+  Niobe's store and the Claude Code CLI's transcripts: `own` for the part's own file,
+  `with_parts_under` summed up the tree, each with how many edits, how many of them said enough to
+  count their lines, and those lines. An edit is its file's, so a part inside a file has none of
+  its own. `untied` is the whole record's edits to files no part holds — outside the checkout, a
+  worktree, a scratch copy or another repository, or a file git does not list — counted, never
+  guessed onto a part by the tail of its path.
 - **`attention`**: the tokens each model spent on the part — input, output, cache writes and
   cache reads, apart — `own` and `with_parts_under`, beside the repository's `measured` totals per
   model and what of them is `untied`, spent in a turn none of whose calls worked on a place in the

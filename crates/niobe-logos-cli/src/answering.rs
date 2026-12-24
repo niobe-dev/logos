@@ -8,7 +8,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::Instant;
 
-use niobe_logos_cli::attention::shared::{RULE, RULE_SAID, Shared};
+use niobe_logos_cli::attention::shared::{Edited, RULE, RULE_SAID, Shared};
 use niobe_logos_cli::freshness::Now;
 use niobe_logos_cli::graph::{self, Graph, Loaded};
 use niobe_logos_cli::history;
@@ -23,10 +23,10 @@ use niobe_logos_core::{
     About, Anchor, Attention, Author, CommitId, HeldBy, NodeId, RepoPath, Tokens,
 };
 use niobe_logos_proto::answer::{
-    AttentionRead, ChangedSince, Code, CommitSeen, Compiler, Decided, Decision, Decisions,
-    Generated, GraphRead, Held, Introduced, Kept, Landed, LeftOut, Link, NodeRead, Part, Place,
-    Proof, ProofQuoted, ProofStands, Proofs, Quoted, QuotedText, RuleHeld, Tier, TokenRow, Unread,
-    Work, WorkRow,
+    AgentEdits, AttentionRead, ChangedSince, Code, CommitSeen, Compiler, Decided, Decision,
+    Decisions, Edits, Generated, GraphRead, Held, Introduced, Kept, Landed, LeftOut, Link,
+    NodeRead, Part, Place, Proof, ProofQuoted, ProofStands, Proofs, Quoted, QuotedText, RuleHeld,
+    Tier, TokenRow, Unread, Work, WorkRow,
 };
 use niobe_logos_proto::ask::{self, By};
 use niobe_logos_proto::budget::Spend;
@@ -198,11 +198,8 @@ pub(crate) fn node(asked: &ask::Node) -> Result<NodeRead, Failure> {
     let tree = read.graph.tree();
     let worked = Worked::new(tree, &history);
     let id = part_named(tree, asked.part.as_deref())?;
-    let attention = attention(
-        &Shared::new(tree, &kept).map_err(failed)?,
-        &id,
-        brought.unread,
-    );
+    let shared_out = Shared::new(tree, &kept).map_err(failed)?;
+    let attention = attention(&shared_out, &id, brought.unread);
     let found = tree
         .get(&id)
         .ok_or_else(|| failed("the part left the tree while it was read"))?;
@@ -283,7 +280,7 @@ pub(crate) fn node(asked: &ask::Node) -> Result<NodeRead, Failure> {
             left_out: left.len(),
             shown,
         },
-        work: work(&worked, &id),
+        work: work(&worked, &shared_out, &id),
         attention,
         proofs: Proofs {
             said: PROOFS_SAID.to_owned(),
@@ -467,8 +464,9 @@ fn proof(one: &Proven<'_>) -> Proof {
     }
 }
 
-/// The type-of-work facet of `id`.
-fn work(worked: &Worked, id: &NodeId) -> Work {
+/// The code-changes facet of `id`: git's commits by type of work, and the
+/// agents' edits `shared` holds.
+fn work(worked: &Worked, shared: &Shared, id: &NodeId) -> Work {
     let rows = |changes: CodeChanges| -> Vec<WorkRow> {
         changes
             .iter()
@@ -488,6 +486,24 @@ fn work(worked: &Worked, id: &NodeId) -> Work {
         said: WORK_SAID.to_owned(),
         own: rows(worked.own(id)),
         with_parts_under: rows(worked.all(id)),
+        agents: AgentEdits {
+            said: EDITS_SAID.to_owned(),
+            own: edits(shared.edited_own(id)),
+            with_parts_under: edits(shared.edited_all(id)),
+            untied: edits(shared.edited_untied()),
+        },
+    }
+}
+
+/// How the agents' edits are counted, in words.
+const EDITS_SAID: &str = "each edit an agent made to a file, as its session recorded it in Niobe's store or the Claude Code CLI's transcript, with the lines it added and removed where the record said enough to count them; an edit is its file's, so a part inside a file has none of its own, and one to a file outside the checkout or not listed by git — a worktree, a scratch copy, another repository — is on no part and counted as untied";
+
+const fn edits(edited: Edited) -> Edits {
+    Edits {
+        edits: edited.edits,
+        counted: edited.counted,
+        added: edited.added,
+        removed: edited.removed,
     }
 }
 

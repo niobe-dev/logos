@@ -71,3 +71,12 @@ over go one each to the places in that order, since every quarter's remainder is
 524 / 2,284 and haiku 6 / 6 / 8 / 8. `src` with everything under it holds the turn's whole
 spend. Measured across the repository: opus 130 / 139 / 1,050 / 4,870, of which
 7 / 9 / 0 / 300 is not tied to code; haiku 12 / 14 / 16 / 18, all of it tied.
+
+## The edits
+
+The turn's one edit replaced `return width + height` with `return width * height` in
+`src/shapes.py`. Niobe's store records it as a `file_change` of 1 line added and 1 removed, and
+the CLI's transcript keeps the call's result with a patch of one `-` line and one `+` line, so
+either record gives `src/shapes.py` one edit, +1 −1, and `src` and the root the same with the
+parts under them. `area()`, the part the edit's text is in, has none of its own: an edit is its
+file's. No edit was to a file outside the checkout, so none is untied.

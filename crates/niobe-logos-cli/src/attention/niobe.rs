@@ -5,8 +5,9 @@
 //! opened read-only and only where it is a regular file.
 //!
 //! A turn opens with the operator's prompt (`user_message`) and holds every
-//! `usage` record and `tool_call_start` after it, a sub-agent's among them,
-//! until the next. Each session is read from where the last reading left
+//! `usage` record, `tool_call_start` and `file_change` after it, a
+//! sub-agent's among them, until the next. A change to one of the notes the
+//! agent keeps for itself (`scope` `agent_memory`) is no change to the code. Each session is read from where the last reading left
 //! off: its store is append-only, so the events kept since the last turn
 //! read began are the only ones that can change what was read.
 //!
@@ -20,7 +21,7 @@ use std::path::Path;
 use rusqlite::{Connection, OpenFlags, params};
 use serde_json::Value;
 
-use super::{Call, Read, Turn};
+use super::{Call, Change, Read, Turn};
 
 /// Where Niobe keeps a repository's sessions.
 const STORE: &str = ".niobe/sessions.db";
@@ -153,7 +154,8 @@ fn session(
     let mut statement = connection.prepare(
         "SELECT seq, event FROM events
          WHERE session_id = ?1 AND seq >= ?2 AND json_valid(event)
-         AND json_extract(event, '$.type') IN ('user_message', 'usage', 'tool_call_start')
+         AND json_extract(event, '$.type')
+             IN ('user_message', 'usage', 'tool_call_start', 'file_change')
          ORDER BY seq",
     )?;
     let rows = statement.query_map(params![id, from.turn_at], |row| {
@@ -212,10 +214,25 @@ fn session(
                     input,
                 });
             }
+            Some("file_change") => turn.changes.extend(change(&event)),
             _ => {}
         }
     }
     Ok((turns, turn_at))
+}
+
+/// The change to a file of the project's a `file_change` event records.
+fn change(event: &Value) -> Option<Change> {
+    let scope = event.get("scope").and_then(Value::as_str);
+    if scope.is_some_and(|scope| scope != "project") {
+        return None;
+    }
+    let path = event.get("path").and_then(Value::as_str)?;
+    let lines = |key: &str| event.get(key).and_then(Value::as_u64);
+    Some(Change {
+        path: path.to_owned(),
+        lines: lines("added").zip(lines("removed")),
+    })
 }
 
 /// The count `key` of `event` holds, none where it holds no count.

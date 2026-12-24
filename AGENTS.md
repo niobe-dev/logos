@@ -793,11 +793,13 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   time and subject, the lines it added and removed on each part with the file the part was in,
   and the parts it renamed or moved, or why it could not be read — by the reader that read it and
   the commit's name, so a commit is read once, all of a batch in one transaction. `attention.rs`
-  keeps each turn read of a session — its tokens per model and the places its calls worked on, a
-  part by its id beside the file it is in — by the source that recorded it, a Niobe session or a
+  keeps each turn read of a session — its tokens per model, the places its calls worked on, a
+  part by its id beside the file it is in, and each file its edits changed with the lines added
+  and removed where the record counted them, none for a file outside the checkout — by the source that recorded it, a Niobe session or a
   CLI transcript, and the turn's place in it, with the mark that says how far the source was read
   (`AttentionRead`, `KeptTurn`); a source read again from a turn replaces that turn and every one
-  after it, in one transaction, and a repository never indexed is refused. A file there that is no SQLite database, or an index of another
+  after it, in one transaction, and a repository never indexed is refused; an index laid out
+  before the changes were kept forgets its turns, so each source is read again whole. A file there that is no SQLite database, or an index of another
   layout, is emptied and laid out again. `tests/index.rs` runs it on a real file: a store and a snapshot read back,
   a reopened index, a file that is no index and one of another version, eight threads opening a
   new index at once — SQLite refuses a change to write-ahead logging that meets another's lock
@@ -1045,7 +1047,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   with who recorded it, when, how each part it holds stands, and the commit that brought its file
   in (`Git::added`), and for one on code changed since, the commits that changed that code after
   that commit (`changed_since`); its work facet, the commits that changed it per type of work,
-  its own and with the parts under it; its attention facet, the tokens each model spent on it,
+  its own and with the parts under it, and the agents' edits to it, its own file's and with the
+  parts under it, beside the edits no part holds (`agents`); its attention facet, the tokens each model spent on it,
   its own and with the parts under it, beside the repository's measured totals and what no turn
   tied to code, with the rule that shared them; its proofs facet, the code-proof reports on it
   and under it, to the budget after its links, each with its outcome, how its part stands, the
@@ -1075,15 +1078,18 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   `changed_since` to the commit after it. `attention.rs` reads the tokens each turn of a session
   spent, and the calls it made, from what recorded it since the index last read it:
   `attention/niobe.rs` the repository's `.niobe/sessions.db`, opened read-only and only as a
-  regular file, each session's `user_message`, `usage` and `tool_call_start` events from the first
-  of its last turn read, a prompt opening a turn, and the CLI conversations Niobe drove; and
+  regular file, each session's `user_message`, `usage`, `tool_call_start` and `file_change` events
+  from the first of its last turn read, a prompt opening a turn, a change to the agent's own notes
+  (`scope` `agent_memory`) left out, and the CLI conversations Niobe drove; and
   `attention/claude.rs` the CLI's transcripts of the repository's root, under `CLAUDE_CONFIG_DIR`
   or `~/.claude`, in the folder named by the root with each character not a letter or digit made
   `-`, all but the conversations Niobe recorded, each a regular file to 256 MiB, a line to 16 MiB,
   4,096 files at most: a turn opened by a `user` record that is no tool result, the CLI's own or a
   sub-agent's, a message's usage the last of its records gives, `<synthetic>` left out, and a
   sub-agent's file under the session's folder laid on the turn whose prompt came last before it,
-  each read again whole where its length or time moved. `attention/places.rs` puts each call on
+  a file an edit changed read off the result the CLI kept of the call (`toolUseResult`) — the
+  lines its patch marks, or every line of a file written new — and each transcript read again
+  whole where its length or time moved. `attention/places.rs` puts each call on
   the places it worked on — a read with a line range on the narrowest part holding those lines,
   an edit on the part holding the text it wrote as the file holds it now, a write on the file, a
   search on the file or folder it names, a shell command on the files and folders git lists that
@@ -1091,7 +1097,9 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   `attention/shared.rs` shares each turn that spent tokens out among them, a place once for each
   call there, by largest remainder for each model and kind of token apart, the places laid on the
   tree as it is now as `worked.rs` lays a commit's, summed up the tree and settled against the
-  measured totals in the `Ledger`, what no place was given its untied; `logos index` brings it up
+  measured totals in the `Ledger`, what no place was given its untied, and sums each edit on its
+  file up the tree, an edit to a file outside the checkout or not listed by git counted untied
+  (`Edited`); `logos index` brings it up
   to date and says how many turns it read. `attention_command.rs` is `logos attention`: a part's
   tokens per model with the parts under it and its own, the parts under it the most first, and
   the repository's measured totals and untied. `tests/attention.rs` reads the
@@ -1099,7 +1107,10 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   a sub-agent's among them, both recorded against a stand-in API — and holds the shares to the
   figures its README works out by hand, the same from either record, every part's own and the
   untied adding up to the totals and a part's figure to its own and its children's, and a
-  transcript written by hand to a message's last usage, a place counted once for each call and a
+  edits — the fixture's, a file outside, an agent's note and a change with no counts added to the
+  store by hand, and a transcript of a file written new, edited and an edit failed — counted as
+  written, and a transcript written by hand to a message's last usage, a place counted once for
+  each call and a
   turn that spent nothing counting for none. `proofs.rs` reads the runs `code-proof` leaves in
   `.code-proof/breeze/`, which Logos neither runs nor bundles, through `Root`, as data a clone may
   have brought: 256 runs at most, each a directory and never a link, its `INPUT.md` to 64 KiB, its

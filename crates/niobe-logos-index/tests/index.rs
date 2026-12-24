@@ -10,6 +10,7 @@
     reason = "test helpers: a failed expectation is the test failing"
 )]
 
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -18,9 +19,9 @@ use std::time::Duration;
 
 use niobe_logos_core::{CommitId, RepoPath, Sha256};
 use niobe_logos_index::{
-    AttentionPlace, AttentionRead, AttentionTurn, Generated, GeneratedFile, HistoryCommit,
-    HistoryPart, ImportAlias, Index, IndexError, Indexed, KeptTurn, PackageFile, Precise,
-    PreciseFile, Skipped, Snapshot, Spent, Stat, Store, Unread,
+    AttentionChange, AttentionPlace, AttentionRead, AttentionTurn, Generated, GeneratedFile,
+    HistoryCommit, HistoryPart, ImportAlias, Index, IndexError, Indexed, KeptTurn, PackageFile,
+    Precise, PreciseFile, Skipped, Snapshot, Spent, Stat, Store, Unread,
 };
 
 /// A directory of its own under the system's temporary directory, taken
@@ -737,6 +738,55 @@ fn an_index_laid_out_before_aliases_were_kept_keeps_its_snapshot_with_none() {
     assert_eq!(again.aliases, saved.aliases);
 }
 
+#[test]
+fn an_index_laid_out_before_changes_were_kept_reads_every_turn_again_and_keeps_the_rest() {
+    let scratch = Scratch::new();
+    let mut index = scratch.open();
+    let files = [("a.rs", "fn a() {}")];
+    let saved = snapshot(&files);
+    index
+        .save(Path::new(ROOT), &saved, &stores(&files))
+        .expect("saves");
+    index
+        .save_attention(
+            Path::new(ROOT),
+            &[AttentionRead {
+                source: "niobe:1".to_owned(),
+                mark: "7".to_owned(),
+                from: 0,
+                turns: vec![turn(0, &[("opus", 5)], &["a.rs"])],
+            }],
+        )
+        .expect("saves");
+    drop(index);
+    let file = scratch.cache().join("index.sqlite");
+    rusqlite::Connection::open(&file)
+        .expect("opens")
+        .execute_batch(
+            "DROP TABLE attention_changes;
+             PRAGMA user_version = 9;",
+        )
+        .expect("laid out as before changes were kept");
+
+    let index = scratch.open();
+
+    assert_eq!(
+        index.attention(Path::new(ROOT)).expect("reads"),
+        [],
+        "the turns read without their changes are forgotten"
+    );
+    assert_eq!(
+        index.attention_marks(Path::new(ROOT)).expect("reads"),
+        HashMap::new(),
+        "so every source is read again from its start"
+    );
+    let read = index
+        .snapshot(Path::new(ROOT))
+        .expect("reads")
+        .expect("the snapshot is kept");
+    assert_eq!(read.files, saved.files);
+}
+
 fn turns() -> [Vec<(String, String)>; 2] {
     [0, 1].map(|turn| {
         (0..3000)
@@ -966,7 +1016,19 @@ fn turn(ordinal: u64, spent: &[(&str, u64)], places: &[&str]) -> AttentionTurn {
                 file: (*place).to_owned(),
             })
             .collect(),
+        changes: Vec::new(),
     }
+}
+
+fn changed(mut turn: AttentionTurn, changes: &[(&str, Option<(u64, u64)>)]) -> AttentionTurn {
+    turn.changes = changes
+        .iter()
+        .map(|(file, lines)| AttentionChange {
+            file: Some((*file).to_owned()).filter(|file| !file.is_empty()),
+            lines: *lines,
+        })
+        .collect();
+    turn
 }
 
 fn kept(source: &str, turn: AttentionTurn) -> KeptTurn {
@@ -977,7 +1039,8 @@ fn kept(source: &str, turn: AttentionTurn) -> KeptTurn {
 }
 
 #[test]
-fn the_attention_of_each_turn_reads_back_by_source_and_ordinal_with_its_places_in_order() {
+fn the_attention_of_each_turn_reads_back_by_source_and_ordinal_with_its_places_and_changes_in_order()
+ {
     let scratch = Scratch::new();
     let files = [("a.rs", "fn a() {}")];
     let mut index = scratch.open();
@@ -989,7 +1052,10 @@ fn the_attention_of_each_turn_reads_back_by_source_and_ordinal_with_its_places_i
         from: 0,
         turns: vec![
             turn(1, &[("opus", 10)], &[]),
-            turn(0, &[("opus", 5), ("haiku", 1)], &["b.rs", "a.rs", "b.rs"]),
+            changed(
+                turn(0, &[("opus", 5), ("haiku", 1)], &["b.rs", "a.rs", "b.rs"]),
+                &[("b.rs", Some((3, 1))), ("a.rs", None), ("", Some((0, 2)))],
+            ),
         ],
     }];
     assert!(
@@ -1002,7 +1068,10 @@ fn the_attention_of_each_turn_reads_back_by_source_and_ordinal_with_its_places_i
 
     index.save_attention(Path::new(ROOT), &read).expect("saves");
 
-    let mut first = turn(0, &[("haiku", 1), ("opus", 5)], &["b.rs", "a.rs", "b.rs"]);
+    let mut first = changed(
+        turn(0, &[("haiku", 1), ("opus", 5)], &["b.rs", "a.rs", "b.rs"]),
+        &[("b.rs", Some((3, 1))), ("a.rs", None), ("", Some((0, 2)))],
+    );
     first.spent.sort_by(|a, b| a.model.cmp(&b.model));
     assert_eq!(
         index.attention(Path::new(ROOT)).expect("reads"),
@@ -1043,8 +1112,14 @@ fn a_source_read_again_from_a_turn_replaces_that_turn_and_every_one_after_it() {
                     0,
                     vec![
                         turn(0, &[("opus", 1)], &["a.rs"]),
-                        turn(1, &[("opus", 2)], &["a.rs"]),
-                        turn(2, &[("opus", 3)], &["a.rs"]),
+                        changed(
+                            turn(1, &[("opus", 2)], &["a.rs"]),
+                            &[("a.rs", Some((1, 0)))],
+                        ),
+                        changed(
+                            turn(2, &[("opus", 3)], &["a.rs"]),
+                            &[("a.rs", Some((2, 0)))],
+                        ),
                     ],
                 ),
                 first("niobe:1", "1", 0, vec![turn(0, &[("opus", 9)], &[])]),

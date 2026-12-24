@@ -10,6 +10,12 @@
 //! A turn whose calls worked on no place in the repository shares nothing:
 //! its tokens stay in the ledger as not tied to code, so each model's
 //! measured total is what the parts were given plus what was not tied.
+//!
+//! The lines the agents' edits changed are not shared: each edit is its
+//! file's, as the session recorded it, summed up the tree, whether or not
+//! its turn spent tokens. An edit to a file outside the checkout — a
+//! worktree, a scratch copy, another repository — or to one git does not
+//! list is on no part, and is counted apart as not tied to code.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -27,7 +33,31 @@ pub const RULE: &str = "turn-places";
 pub const RULE_SAID: &str = "each turn's tokens shared among the places its calls worked on, \
                              a place once for each call that worked there";
 
-/// The tokens each part was given, and the repository's ledger.
+/// The edits the agents made to a part's files: how many, how many of them
+/// said enough to count their lines, and those lines.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Edited {
+    /// The edits.
+    pub edits: u64,
+    /// Those whose lines were counted.
+    pub counted: u64,
+    /// The lines they added.
+    pub added: u64,
+    /// The lines they removed.
+    pub removed: u64,
+}
+
+impl Total for Edited {
+    fn add(&mut self, other: &Self) {
+        self.edits = self.edits.saturating_add(other.edits);
+        self.counted = self.counted.saturating_add(other.counted);
+        self.added = self.added.saturating_add(other.added);
+        self.removed = self.removed.saturating_add(other.removed);
+    }
+}
+
+/// The tokens each part was given, the repository's ledger, and the edits
+/// the agents made.
 #[derive(Debug, Clone)]
 pub struct Shared {
     own: BTreeMap<NodeId, Attention>,
@@ -35,6 +65,9 @@ pub struct Shared {
     ledger: Ledger,
     turns: usize,
     tied: usize,
+    edited_own: BTreeMap<NodeId, Edited>,
+    edited_all: BTreeMap<NodeId, Edited>,
+    edited_untied: Edited,
 }
 
 impl Shared {
@@ -46,7 +79,25 @@ impl Shared {
         let mut own: BTreeMap<NodeId, Attention> = BTreeMap::new();
         let mut turns = 0_usize;
         let mut tied = 0_usize;
+        let mut edited_own: BTreeMap<NodeId, Edited> = BTreeMap::new();
+        let mut edited_untied = Edited::default();
         for one in kept {
+            for change in &one.turn.changes {
+                let (added, removed) = change.lines.unwrap_or_default();
+                let edit = Edited {
+                    edits: 1,
+                    counted: u64::from(change.lines.is_some()),
+                    added,
+                    removed,
+                };
+                match &change.file {
+                    Some(file) => edited_own
+                        .entry(placed_on(tree, file, file, &none))
+                        .or_default()
+                        .add(&edit),
+                    None => edited_untied.add(&edit),
+                }
+            }
             let spent: Vec<(ModelId, Tokens)> = one
                 .turn
                 .spent
@@ -85,12 +136,16 @@ impl Shared {
         own.values().for_each(|figure| given.add(figure));
         let ledger = Ledger::settle(measured, &given)?;
         let all = tree.rolled_up(&own).unwrap_or_default();
+        let edited_all = tree.rolled_up(&edited_own).unwrap_or_default();
         Ok(Self {
             own,
             all,
             ledger,
             turns,
             tied,
+            edited_own,
+            edited_all,
+            edited_untied,
         })
     }
 
@@ -104,6 +159,26 @@ impl Shared {
     #[must_use]
     pub fn all(&self, node: &NodeId) -> Attention {
         self.all.get(node).cloned().unwrap_or_default()
+    }
+
+    /// The edits the agents made to `node`'s own file, the parts under it
+    /// left out; none for a part inside a file, since an edit is its file's.
+    #[must_use]
+    pub fn edited_own(&self, node: &NodeId) -> Edited {
+        self.edited_own.get(node).copied().unwrap_or_default()
+    }
+
+    /// The edits the agents made to `node`'s files and every part's under it.
+    #[must_use]
+    pub fn edited_all(&self, node: &NodeId) -> Edited {
+        self.edited_all.get(node).copied().unwrap_or_default()
+    }
+
+    /// The edits the agents made to files no part holds: outside the
+    /// checkout, or not listed by git.
+    #[must_use]
+    pub const fn edited_untied(&self) -> Edited {
+        self.edited_untied
     }
 
     /// Each model's measured total and what of it was not tied to code.

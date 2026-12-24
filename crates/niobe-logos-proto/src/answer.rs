@@ -99,7 +99,8 @@ pub struct NodeRead {
     pub code: Code,
     /// The decisions on it and under it.
     pub decisions: Decisions,
-    /// The type of work done on it, read from git.
+    /// The type of work done on it, read from git, and the edits the agents
+    /// made to it, read from their sessions.
     pub work: Work,
     /// The tokens spent on it, shared out of each turn's.
     pub attention: AttentionRead,
@@ -109,8 +110,9 @@ pub struct NodeRead {
     pub budget: Budget,
 }
 
-/// A part's type-of-work facet: the commits that changed it and the lines
-/// they changed, per type of work, as git's history says.
+/// A part's code-changes facet: the commits that changed it and the lines
+/// they changed, per type of work, as git's history says, and the edits the
+/// agents made to it, as their sessions recorded them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Work {
@@ -129,6 +131,41 @@ pub struct Work {
     pub own: Vec<WorkRow>,
     /// The work on the part and every part under it.
     pub with_parts_under: Vec<WorkRow>,
+    /// The edits the agents made to it.
+    pub agents: AgentEdits,
+}
+
+/// The edits the agents made to a part, as the sessions that made them
+/// recorded each: in Niobe's store and in the Claude Code CLI's transcripts.
+/// An edit is its file's; a part inside a file has none of its own.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentEdits {
+    /// How the figures are counted, in words.
+    pub said: String,
+    /// The edits to the part's own file.
+    pub own: Edits,
+    /// The edits to its files and every part's under it.
+    pub with_parts_under: Edits,
+    /// The edits, in the whole repository's record, to files no part holds:
+    /// outside the checkout — a worktree, a scratch copy, another
+    /// repository — or not listed by git.
+    pub untied: Edits,
+}
+
+/// Edits and the lines they changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Edits {
+    /// How many edits.
+    pub edits: u64,
+    /// How many of them said enough to count their lines; the lines below
+    /// are theirs alone.
+    pub counted: u64,
+    /// The lines they added.
+    pub added: u64,
+    /// The lines they removed.
+    pub removed: u64,
 }
 
 /// One type of work's commits and lines.

@@ -20,7 +20,8 @@ scratch repository's two commits, its `oldest_read` masked, since the commits ar
 runs. The `node` answer's `attention`, which said then that this version did not read the
 attention a part had, holds what the server reads now: no session was recorded in the scratch
 repository, so no turn and no figure. Its `proofs`, a facet added since, holds what the server reads
-now: no code-proof report in the scratch repository. Every other byte is as recorded.
+now: no code-proof report in the scratch repository. Its `work.agents`, added since too, holds no
+edit, for the same reason as `attention`. Every other byte is as recorded.
 
 ## The repository
 

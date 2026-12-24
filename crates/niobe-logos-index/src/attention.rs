@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) Viacheslav Shynkarenko
 
-//! What each turn an agent took in a repository spent, per model, and the
-//! places its calls worked on, as read from where the turn was recorded.
+//! What each turn an agent took in a repository spent, per model, the
+//! places its calls worked on and the files its edits changed, as read from
+//! where the turn was recorded.
 //!
 //! A source is one record of turns — a Niobe session, a transcript the CLI
 //! kept — named as its reader names it, with a mark the reader reads again
@@ -42,6 +43,19 @@ pub struct AttentionTurn {
     /// Each place a call worked on, a place once for each call that worked
     /// there.
     pub places: Vec<AttentionPlace>,
+    /// Each file an edit changed, once for each edit.
+    pub changes: Vec<AttentionChange>,
+}
+
+/// A file an edit changed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AttentionChange {
+    /// The file, from the repository's root; none where it is outside the
+    /// checkout or not a file git lists.
+    pub file: Option<String>,
+    /// The lines it added and removed, where the record said enough to
+    /// count them.
+    pub lines: Option<(u64, u64)>,
 }
 
 /// A place a call worked on.
@@ -121,6 +135,7 @@ impl Index {
                         ordinal,
                         spent: Vec::new(),
                         places: Vec::new(),
+                        changes: Vec::new(),
                     },
                 });
                 turns.len() - 1
@@ -176,6 +191,32 @@ impl Index {
             let (source, ordinal, node) = row.map_err(|error| read(&error))?;
             let index = place(source, count(ordinal), &mut turns);
             turns[index].turn.places.push(node);
+        }
+        let mut changes = self
+            .connection
+            .prepare(
+                "SELECT source, ordinal, file, added, removed FROM attention_changes
+                 WHERE repository = ?1 ORDER BY source, ordinal, change",
+            )
+            .map_err(|error| read(&error))?;
+        let rows = changes
+            .query_map(params![id], |row| {
+                let added: Option<i64> = row.get(3)?;
+                let removed: Option<i64> = row.get(4)?;
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, i64>(1)?,
+                    AttentionChange {
+                        file: row.get(2)?,
+                        lines: added.zip(removed).map(|(a, r)| (count(a), count(r))),
+                    },
+                ))
+            })
+            .map_err(|error| read(&error))?;
+        for row in rows {
+            let (source, ordinal, change) = row.map_err(|error| read(&error))?;
+            let index = place(source, count(ordinal), &mut turns);
+            turns[index].turn.changes.push(change);
         }
         turns.sort_by(|a, b| {
             (a.source.as_str(), a.turn.ordinal).cmp(&(b.source.as_str(), b.turn.ordinal))
@@ -241,6 +282,9 @@ fn write_attention(
     let mut forget_places = transaction.prepare(
         "DELETE FROM attention_places WHERE repository = ?1 AND source = ?2 AND ordinal >= ?3",
     )?;
+    let mut forget_changes = transaction.prepare(
+        "DELETE FROM attention_changes WHERE repository = ?1 AND source = ?2 AND ordinal >= ?3",
+    )?;
     let mut mark = transaction.prepare(
         "INSERT INTO attention_sources (repository, source, mark) VALUES (?1, ?2, ?3)
          ON CONFLICT (repository, source) DO UPDATE SET mark = excluded.mark",
@@ -258,10 +302,15 @@ fn write_attention(
         "INSERT INTO attention_places (repository, source, ordinal, place, node, file)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
     )?;
+    let mut change = transaction.prepare(
+        "INSERT INTO attention_changes (repository, source, ordinal, change, file, added, removed)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+    )?;
     for source in read {
         let from = stored(source.from);
         forget_spent.execute(params![id, source.source, from])?;
         forget_places.execute(params![id, source.source, from])?;
+        forget_changes.execute(params![id, source.source, from])?;
         mark.execute(params![id, source.source, source.mark])?;
         for turn in &source.turns {
             let ordinal = stored(turn.ordinal);
@@ -286,6 +335,18 @@ fn write_attention(
                     stored(at),
                     node.node,
                     node.file
+                ])?;
+            }
+            for (at, one) in turn.changes.iter().enumerate() {
+                let at = u64::try_from(at).unwrap_or(u64::MAX);
+                change.execute(params![
+                    id,
+                    source.source,
+                    ordinal,
+                    stored(at),
+                    one.file,
+                    one.lines.map(|(added, _)| stored(added)),
+                    one.lines.map(|(_, removed)| stored(removed)),
                 ])?;
             }
         }

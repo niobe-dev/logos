@@ -22,7 +22,7 @@ use std::ffi::OsString;
 use std::path::Path;
 
 use niobe_logos_core::RepoPath;
-use niobe_logos_index::{AttentionRead, AttentionTurn, Index, IndexError, Spent};
+use niobe_logos_index::{AttentionChange, AttentionRead, AttentionTurn, Index, IndexError, Spent};
 use serde_json::Value;
 
 use places::Placer;
@@ -36,13 +36,27 @@ pub struct Call {
     pub input: Value,
 }
 
-/// A turn as it was recorded: what each model spent and the calls made.
+/// A file an agent's edit changed, as the session recorded it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Change {
+    /// The file, as the record names it: from the root the session ran in,
+    /// or absolute.
+    pub path: String,
+    /// The lines added and removed, where the record said enough to count
+    /// them.
+    pub lines: Option<(u64, u64)>,
+}
+
+/// A turn as it was recorded: what each model spent, the calls made and the
+/// files its edits changed.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Turn {
     /// Each model's input, output, cache-write and cache-read tokens.
     pub spent: BTreeMap<String, [u64; 4]>,
     /// The calls, in the order made.
     pub calls: Vec<Call>,
+    /// The files its edits changed, in the order changed.
+    pub changes: Vec<Change>,
 }
 
 impl Turn {
@@ -54,7 +68,7 @@ impl Turn {
     }
 
     fn is_empty(&self) -> bool {
-        self.spent.is_empty() && self.calls.is_empty()
+        self.spent.is_empty() && self.calls.is_empty() && self.changes.is_empty()
     }
 }
 
@@ -172,6 +186,14 @@ fn kept_turn(placer: &mut Placer<'_>, turn: &Turn, ordinal: u64) -> AttentionTur
             .calls
             .iter()
             .flat_map(|call| placer.places(call))
+            .collect(),
+        changes: turn
+            .changes
+            .iter()
+            .map(|change| AttentionChange {
+                file: placer.file(&change.path),
+                lines: change.lines,
+            })
             .collect(),
     }
 }

@@ -25,7 +25,9 @@ use rusqlite::{Connection, ErrorCode, OptionalExtension, TransactionBehavior, pa
 mod attention;
 mod history;
 
-pub use attention::{AttentionPlace, AttentionRead, AttentionTurn, KeptTurn, Spent};
+pub use attention::{
+    AttentionChange, AttentionPlace, AttentionRead, AttentionTurn, KeptTurn, Spent,
+};
 pub use history::{HistoryCommit, HistoryPart};
 
 /// What a file was read into, kept by the file's content, the parser
@@ -216,7 +218,7 @@ pub const FILE: &str = "index.sqlite";
 
 /// The version of the tables below. An index of another version is
 /// emptied and laid out again, since it is a cache.
-const SCHEMA: i64 = 9;
+const SCHEMA: i64 = 10;
 
 /// How long a writer waits for another to finish before giving up.
 const BUSY: Duration = Duration::from_secs(30);
@@ -325,6 +327,16 @@ const TABLES: &str = "
         file TEXT NOT NULL,
         PRIMARY KEY (repository, source, ordinal, place)
     ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS attention_changes (
+        repository INTEGER NOT NULL,
+        source TEXT NOT NULL,
+        ordinal INTEGER NOT NULL,
+        change INTEGER NOT NULL,
+        file TEXT,
+        added INTEGER,
+        removed INTEGER,
+        PRIMARY KEY (repository, source, ordinal, change)
+    ) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS history_commits (
         reader TEXT NOT NULL,
         commit_id TEXT NOT NULL,
@@ -398,6 +410,17 @@ const BEFORE_ALIASES: i64 = 7;
 /// kept, and the tables are laid out beside the rest.
 const BEFORE_ATTENTION: i64 = 8;
 
+/// The layout before the files each turn's edits changed were kept: the
+/// turns read are forgotten, so that every source is read again whole with
+/// its changes, and the rest is kept.
+const BEFORE_CHANGES: i64 = 9;
+
+const FROM_BEFORE_CHANGES: &str = "
+    DELETE FROM attention_places;
+    DELETE FROM attention_spent;
+    DELETE FROM attention_sources;
+";
+
 const FROM_BEFORE_INDEXERS: &str = "
     ALTER TABLE precise_files RENAME TO precise_files_before;
     ALTER TABLE precise RENAME TO precise_before;
@@ -420,6 +443,7 @@ const DROP: &str = "
     DROP TABLE IF EXISTS precise;
     DROP TABLE IF EXISTS unread;
     DROP TABLE IF EXISTS aliases;
+    DROP TABLE IF EXISTS attention_changes;
     DROP TABLE IF EXISTS attention_places;
     DROP TABLE IF EXISTS attention_spent;
     DROP TABLE IF EXISTS attention_sources;
@@ -503,6 +527,7 @@ impl Index {
             || version == BEFORE_GENERATED_FILES
             || version == BEFORE_ALIASES
             || version == BEFORE_ATTENTION
+            || version == BEFORE_CHANGES
             || version == SCHEMA;
         if carried {
             transaction.execute_batch(FROM_BEFORE_INDEXERS)?;
@@ -514,6 +539,9 @@ impl Index {
         }
         if ungenerated {
             transaction.execute_batch(FROM_BEFORE_GENERATED)?;
+        }
+        if version == BEFORE_CHANGES {
+            transaction.execute_batch(FROM_BEFORE_CHANGES)?;
         }
         transaction.pragma_update(None, "user_version", SCHEMA)?;
         transaction.execute_batch(TABLES)?;

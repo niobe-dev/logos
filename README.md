@@ -57,7 +57,8 @@ index covers, the code no language reads among it and the code generated from a 
 links between the parts under a path (`logos links`), and keeps decisions as records on the part
 they are about (`logos decide`, `logos decisions`, `logos init`; the format is in
 [`docs/records.md`](docs/records.md)). It reads from git what kind of work changed each part, and
-how many lines, following renames and moved functions (`logos history`). It reads the tokens each
+how many lines, following renames and moved functions (`logos history`), and the lines the agents'
+edits changed, from the sessions that made them. It reads the tokens each
 model spent from the sessions Niobe recorded in the repository and those the Claude Code CLI keeps
 of it, and shares each turn's out among the parts its calls read, searched and edited, an estimate
 that says so, beside the measured totals and what no turn tied to code (`logos attention`). And it

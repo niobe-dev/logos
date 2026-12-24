@@ -183,8 +183,9 @@ impl<'a> Placer<'a> {
         Some((u64::try_from(first).ok()?, u64::try_from(last).ok()?))
     }
 
-    /// The file git lists that `written` names.
-    fn file(&self, written: &str) -> Option<String> {
+    /// The file git lists that `written` names, from the repository's
+    /// root.
+    pub fn file(&self, written: &str) -> Option<String> {
         self.inside(written)
             .filter(|path| self.files.contains(path.as_str()))
     }

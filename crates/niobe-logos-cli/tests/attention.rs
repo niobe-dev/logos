@@ -18,7 +18,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use common::{Scratch, index_into, listed};
-use niobe_logos_cli::attention::shared::Shared;
+use niobe_logos_cli::attention::shared::{Edited, Shared};
 use niobe_logos_cli::attention::{self, Environment};
 use niobe_logos_cli::graph;
 use niobe_logos_core::node::{Total, Tree};
@@ -190,6 +190,26 @@ fn as_the_readme_works_them_out(shared: &Shared) {
         ledger(|entry| entry.untied),
         models(tokens(7, 9, 0, 300), Tokens::default())
     );
+    let one_edit = edited(1, 1, 1, 1);
+    assert_eq!(shared.edited_own(&path("src/shapes.py")), one_edit);
+    assert_eq!(shared.edited_all(&path("src/shapes.py")), one_edit);
+    assert_eq!(
+        shared.edited_own(&area()),
+        Edited::default(),
+        "an edit is its file's"
+    );
+    assert_eq!(shared.edited_all(&path("src")), one_edit);
+    assert_eq!(shared.edited_own(&path("src")), Edited::default());
+    assert_eq!(shared.edited_all(&path("src/report.py")), Edited::default());
+}
+
+const fn edited(edits: u64, counted: u64, added: u64, removed: u64) -> Edited {
+    Edited {
+        edits,
+        counted,
+        added,
+        removed,
+    }
 }
 
 #[test]
@@ -406,6 +426,138 @@ fn written_by_hand(root: &Path) -> String {
         }),
     ];
     lines.iter().map(|line| format!("{line}\n")).collect()
+}
+
+#[test]
+fn an_edit_in_niobes_store_is_its_files_counted_where_it_says_a_file_outside_untied_and_an_agents_note_none()
+ {
+    let scratch = Scratch::new();
+    let config = laid_out(&scratch, true);
+    let root = scratch.repo();
+    let events = [
+        r#"{"type":"file_change","path":"src/report.py"}"#.to_owned(),
+        format!(
+            r#"{{"type":"file_change","path":"{}/src/report.py","added":4,"removed":0}}"#,
+            root.to_string_lossy()
+        ),
+        r#"{"type":"file_change","path":"/elsewhere/notes.md","added":9,"removed":9}"#.to_owned(),
+        r#"{"type":"file_change","path":"src/report.py","added":2,"removed":2,"scope":"agent_memory"}"#
+            .to_owned(),
+    ];
+    let store = rusqlite::Connection::open(root.join(".niobe/sessions.db")).expect("opens");
+    for (at, event) in events.iter().enumerate() {
+        store
+            .execute(
+                "INSERT INTO events (session_id, seq, at, event) VALUES
+                 (2, (SELECT max(seq) + 1 FROM events WHERE session_id = 2), ?1, ?2)",
+                rusqlite::params![
+                    1_798_059_700_000_i64 + i64::try_from(at).expect("small"),
+                    event
+                ],
+            )
+            .expect("the event is kept");
+    }
+    drop(store);
+
+    let (_, shared) = shared(&scratch, config);
+
+    assert_eq!(
+        shared.edited_own(&path("src/report.py")),
+        edited(2, 1, 4, 0),
+        "two edits of it, one that said its lines"
+    );
+    assert_eq!(
+        shared.edited_all(&path("src")),
+        edited(3, 2, 5, 1),
+        "and the fixture's edit of src/shapes.py"
+    );
+    assert_eq!(
+        shared.edited_all(&NodeId::Path(RepoPath::root())),
+        edited(3, 2, 5, 1),
+        "nothing outside the repository or of the agent's own notes"
+    );
+    assert_eq!(
+        shared.edited_untied(),
+        edited(1, 1, 9, 9),
+        "the file outside is counted apart; the agent's note is no edit to code"
+    );
+}
+
+/// A transcript of one turn whose calls wrote a file new, edited it, and
+/// failed an edit, each result as the CLI keeps it.
+fn edits_by_hand(root: &Path) -> String {
+    let root = root.to_string_lossy();
+    let file = format!("{root}/src/report.py");
+    let result = |id: &str, at: &str, kept: serde_json::Value| {
+        serde_json::json!({
+            "type": "user", "isSidechain": false, "timestamp": at, "cwd": root,
+            "message": { "role": "user", "content": [
+                { "type": "tool_result", "tool_use_id": id, "content": "done" }
+            ] },
+            "toolUseResult": kept
+        })
+    };
+    let lines = [
+        serde_json::json!({
+            "type": "user", "isSidechain": false, "timestamp": "2026-12-23T10:00:00.000Z",
+            "cwd": root, "message": { "role": "user", "content": "Write it" }
+        }),
+        serde_json::json!({
+            "type": "assistant", "isSidechain": false, "timestamp": "2026-12-23T10:00:01.000Z",
+            "cwd": root,
+            "message": {
+                "id": "msg_1", "role": "assistant", "model": OPUS,
+                "content": [{ "type": "tool_use", "id": "toolu_1", "name": "Write",
+                              "input": { "file_path": file, "content": "a\nb\nc\n" } }],
+                "usage": { "input_tokens": 5, "output_tokens": 1,
+                           "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0 }
+            }
+        }),
+        result(
+            "toolu_1",
+            "2026-12-23T10:00:02.000Z",
+            serde_json::json!({ "type": "create", "filePath": file,
+                                "content": "a\nb\nc\n", "structuredPatch": [] }),
+        ),
+        result(
+            "toolu_2",
+            "2026-12-23T10:00:03.000Z",
+            serde_json::json!({ "filePath": file, "structuredPatch": [
+                { "oldStart": 1, "oldLines": 2, "newStart": 1, "newLines": 3,
+                  "lines": [" a", "-b", "+B", "+b2"] }
+            ] }),
+        ),
+        result(
+            "toolu_3",
+            "2026-12-23T10:00:04.000Z",
+            serde_json::json!("Error: String to replace not found in file."),
+        ),
+    ];
+    lines.iter().map(|line| format!("{line}\n")).collect()
+}
+
+#[test]
+fn an_edit_in_a_transcript_counts_what_its_patch_marks_or_every_line_written_new_and_a_failure_nothing()
+ {
+    let scratch = Scratch::new();
+    let config = laid_out(&scratch, false);
+    let projects = attention::claude::directory(&scratch.repo(), Some(config.clone().into()), None)
+        .expect("a directory");
+    fs::remove_dir_all(&projects).expect("the fixture's transcripts go");
+    fs::create_dir_all(&projects).expect("made");
+    fs::write(
+        projects.join("5d1f6a0e-1111-4222-8333-944455556667.jsonl"),
+        edits_by_hand(&scratch.repo()),
+    )
+    .expect("written");
+
+    let (_, shared) = shared(&scratch, config);
+
+    assert_eq!(
+        shared.edited_own(&path("src/report.py")),
+        edited(2, 2, 5, 1),
+        "three lines written new, then two added and one removed"
+    );
 }
 
 #[test]

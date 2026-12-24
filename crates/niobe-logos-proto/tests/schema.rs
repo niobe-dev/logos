@@ -14,10 +14,10 @@
 )]
 
 use niobe_logos_proto::answer::{
-    AttentionRead, ChangedSince, Code, CommitSeen, Compiler, Decided, Decision, Decisions,
-    Generated, GraphRead, Held, Introduced, Kept, Landed, LeftOut, Link, NodeRead, Part, Place,
-    Proof, ProofQuoted, ProofStands, Proofs, Quoted, QuotedText, RuleHeld, Tier, TokenRow, Unread,
-    Work, WorkRow,
+    AgentEdits, AttentionRead, ChangedSince, Code, CommitSeen, Compiler, Decided, Decision,
+    Decisions, Edits, Generated, GraphRead, Held, Introduced, Kept, Landed, LeftOut, Link,
+    NodeRead, Part, Place, Proof, ProofQuoted, ProofStands, Proofs, Quoted, QuotedText, RuleHeld,
+    Tier, TokenRow, Unread, Work, WorkRow,
 };
 use niobe_logos_proto::ask::{By, Decide, Graph, Node, ServeDecide};
 use niobe_logos_proto::budget::Spend;
@@ -323,6 +323,27 @@ fn work(full: bool) -> Work {
         said: "lines add up the tree".to_owned(),
         own: if full { vec![row.clone()] } else { Vec::new() },
         with_parts_under: vec![row],
+        agents: AgentEdits {
+            said: "an edit is its file's".to_owned(),
+            own: Edits {
+                edits: u64::from(full),
+                counted: u64::from(full),
+                added: if full { 3 } else { 0 },
+                removed: 0,
+            },
+            with_parts_under: Edits {
+                edits: 4,
+                counted: 3,
+                added: 12,
+                removed: 5,
+            },
+            untied: Edits {
+                edits: 2,
+                counted: 2,
+                added: 9,
+                removed: 9,
+            },
+        },
     }
 }
 

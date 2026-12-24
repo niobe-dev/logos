@@ -83,7 +83,7 @@
     },
     "work": {
       "type": "object",
-      "description": "The commits that changed a part and the lines they changed, per type of work, read from git. Lines add up the tree; a commit is counted once on each part however many of the parts under it it changed.",
+      "description": "The commits that changed a part and the lines they changed, per type of work, read from git, and the edits the agents made to it, read from their sessions. Lines add up the tree; a commit is counted once on each part however many of the parts under it it changed.",
       "properties": {
         "read": { "const": true },
         "commits_read": { "type": "integer", "minimum": 0 },
@@ -91,9 +91,34 @@
         "oldest_read": { "type": "string" },
         "said": { "type": "string" },
         "own": { "type": "array", "items": { "$ref": "#/$defs/work_row" } },
-        "with_parts_under": { "type": "array", "items": { "$ref": "#/$defs/work_row" } }
+        "with_parts_under": { "type": "array", "items": { "$ref": "#/$defs/work_row" } },
+        "agents": { "$ref": "#/$defs/agent_edits" }
       },
-      "required": ["read", "commits_read", "commits_in_all", "said", "own", "with_parts_under"],
+      "required": ["read", "commits_read", "commits_in_all", "said", "own", "with_parts_under", "agents"],
+      "additionalProperties": false
+    },
+    "agent_edits": {
+      "type": "object",
+      "description": "The edits the agents made to a part, as the sessions that made them recorded each, in Niobe's store and in the Claude Code CLI's transcripts. An edit is its file's, summed up the tree; a part inside a file has none of its own. An edit to a file no part holds, outside the checkout or not listed by git, is counted as untied.",
+      "properties": {
+        "said": { "type": "string" },
+        "own": { "$ref": "#/$defs/edits" },
+        "with_parts_under": { "$ref": "#/$defs/edits" },
+        "untied": { "$ref": "#/$defs/edits" }
+      },
+      "required": ["said", "own", "with_parts_under", "untied"],
+      "additionalProperties": false
+    },
+    "edits": {
+      "type": "object",
+      "description": "Edits, how many of them said enough to count their lines, and those lines alone.",
+      "properties": {
+        "edits": { "type": "integer", "minimum": 0 },
+        "counted": { "type": "integer", "minimum": 0 },
+        "added": { "type": "integer", "minimum": 0 },
+        "removed": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["edits", "counted", "added", "removed"],
       "additionalProperties": false
     },
     "work_row": {

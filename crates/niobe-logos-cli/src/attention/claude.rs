@@ -12,7 +12,9 @@
 //! repeating its usage, so a message's tokens are those of its last record.
 //! A sub-agent's messages are kept in a file of their own under
 //! `<session>/subagents/`, and each is the turn's whose prompt came last
-//! before it.
+//! before it. A file an edit changed is read off the result the CLI kept of
+//! the call (`toolUseResult`): the lines its patch adds and removes, or
+//! every line of a file written new.
 //!
 //! Only regular files are read, each to [`LONGEST_FILE`], a line to
 //! [`LONGEST_LINE`], and no more than [`MOST_FILES`] sessions; a transcript
@@ -27,7 +29,7 @@ use std::time::UNIX_EPOCH;
 
 use serde_json::Value;
 
-use super::{Call, Read, Turn};
+use super::{Call, Change, Read, Turn};
 
 /// The most bytes of one transcript read.
 const LONGEST_FILE: u64 = 256 * 1024 * 1024;
@@ -165,20 +167,33 @@ fn transcript(path: &Path, side: &Path) -> Vec<Turn> {
                 let turn = turns.len() - 1;
                 take(&record, turn, &mut turns, &mut requests, &mut by_id);
             }
+            Some("user") => {
+                if let (Some(change), Some(turn)) = (change(&record), turns.last_mut()) {
+                    turn.changes.push(change);
+                }
+            }
             _ => {}
         }
     }
     for (file, _) in side_files(side) {
         let mut by_id: HashMap<String, usize> = HashMap::new();
         for record in records(&file) {
-            if record.get("type").and_then(Value::as_str) != Some("assistant") {
-                continue;
-            }
+            let kind = record.get("type").and_then(Value::as_str);
             let at = stamp(&record);
             let Some(turn) = opened.iter().rposition(|opened| opened.as_str() <= at) else {
                 continue;
             };
-            take(&record, turn, &mut turns, &mut requests, &mut by_id);
+            match kind {
+                Some("assistant") => {
+                    take(&record, turn, &mut turns, &mut requests, &mut by_id);
+                }
+                Some("user") => {
+                    if let (Some(change), Some(turn)) = (change(&record), turns.get_mut(turn)) {
+                        turn.changes.push(change);
+                    }
+                }
+                _ => {}
+            }
         }
     }
     for request in requests {
@@ -251,6 +266,50 @@ fn take(
         },
         None => requests.push(request),
     }
+}
+
+/// The file a tool's result says an edit changed, and the lines it added
+/// and removed: those its patch marks, or every line of a file written new,
+/// whose patch is empty. A result with neither, a failed call's among them,
+/// changed nothing.
+fn change(record: &Value) -> Option<Change> {
+    let result = record.get("toolUseResult")?;
+    let path = result.get("filePath").and_then(Value::as_str)?;
+    let patch = result.get("structuredPatch").and_then(Value::as_array);
+    let content = result.get("content").and_then(Value::as_str);
+    let created = result.get("type").and_then(Value::as_str) == Some("create");
+    let lines = match (patch, content) {
+        (_, Some(content)) if created => (
+            u64::try_from(content.lines().count()).unwrap_or(u64::MAX),
+            0,
+        ),
+        (Some(patch), _) => patched(patch),
+        (None, _) => return None,
+    };
+    Some(Change {
+        path: path.to_owned(),
+        lines: Some(lines),
+    })
+}
+
+/// The lines the hunks of a patch add and remove, by the mark each opens
+/// with.
+fn patched(patch: &[Value]) -> (u64, u64) {
+    let mut added = 0_u64;
+    let mut removed = 0_u64;
+    let lines = patch
+        .iter()
+        .filter_map(|hunk| hunk.get("lines").and_then(Value::as_array))
+        .flatten()
+        .filter_map(Value::as_str);
+    for line in lines {
+        if line.starts_with('+') {
+            added = added.saturating_add(1);
+        } else if line.starts_with('-') {
+            removed = removed.saturating_add(1);
+        }
+    }
+    (added, removed)
 }
 
 /// Whether a `user` record is a prompt: not the CLI's own, not a
