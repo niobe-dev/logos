@@ -213,8 +213,13 @@ fn index_says_what_it_read_and_status_what_the_index_covers() {
         "{indexed}"
     );
     let status = text(&status.stdout);
+    assert!(
+        ["0 s ago", "1 s ago"]
+            .iter()
+            .any(|ago| status.contains(&format!("indexed    5 Rust files of 7 listed, {ago}\n"))),
+        "the index is dated when its snapshot was taken, a moment before `index` ends:\n{status}"
+    );
     for line in [
-        "indexed    5 Rust files of 7 listed, 0 s ago",
         "overlaid   2 lying over the commit",
         "  crates/user/src/extra.rs",
         "  crates/user/src/lib.rs",
