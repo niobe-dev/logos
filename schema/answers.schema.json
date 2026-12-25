@@ -325,6 +325,7 @@
         "by": { "$ref": "#/$defs/by" },
         "at": { "type": "string" },
         "introduced": { "$ref": "#/$defs/introduced" },
+        "superseded_by_someone_else": { "type": "array", "items": { "type": "string" } },
         "parts": { "type": "array", "items": { "$ref": "#/$defs/held" } },
         "place": { "$ref": "#/$defs/place" },
         "rule_held": { "$ref": "#/$defs/rule_held" },
@@ -433,9 +434,12 @@
       "type": "object",
       "properties": {
         "commit": { "type": "string" },
-        "said": { "type": "string" }
+        "said": { "type": "string" },
+        "whose": {
+          "enum": ["this_machine", "not_committed", "yours", "someone_else", "not_known"]
+        }
       },
-      "required": ["said"],
+      "required": ["said", "whose"],
       "additionalProperties": false
     },
     "graph": {

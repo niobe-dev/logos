@@ -66,8 +66,10 @@ const DIFF: [&str; 7] = [
 ];
 
 /// The files each commit on the way to the one checked out added, oldest
-/// commit first: no signature checked, which runs the program the
-/// configuration names, no rename paired, and the path read as written.
+/// commit first, each commit opened by a header holding its name and its
+/// author's email behind a byte no path git lists can hold: no signature
+/// checked, which runs the program the configuration names, no rename
+/// paired, and the path read as written.
 const ADDED: [&str; 10] = [
     "--literal-pathspecs",
     "log",
@@ -77,9 +79,13 @@ const ADDED: [&str; 10] = [
     "--diff-filter=A",
     "--name-only",
     "-z",
-    "--format=commit %H",
+    "--format=%x01%H %ae",
     "HEAD",
 ];
+
+/// The identity git would author a commit with now, by the configuration,
+/// the environment and what it works out of the machine.
+const AUTHOR: [&str; 2] = ["var", "GIT_AUTHOR_IDENT"];
 
 /// Each remote's URL, as the repository's configuration holds it: each
 /// key, a line break, then its value, and a NUL after each.
@@ -94,6 +100,16 @@ pub enum Change {
     Untracked,
     /// It was removed.
     Removed,
+}
+
+/// The commit that first added a file, and the email of its author as the
+/// commit holds it, which whoever made the commit wrote.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Brought {
+    /// The commit.
+    pub commit: CommitId,
+    /// Its author's email, as written in it.
+    pub author: String,
 }
 
 /// The `git` program, found on the absolute entries of `PATH`.
@@ -225,31 +241,29 @@ impl Git {
 
     /// Each file under `dir` of the repository at `root` that a commit on
     /// the way to the one checked out added, with the first commit that
-    /// did: one removed and added again keeps the commit that added it
-    /// first. A file never committed is not there. A name that is no
-    /// [`RepoPath`] is left out.
+    /// did and its author: one removed and added again keeps the commit
+    /// that added it first. A file never committed is not there. A name
+    /// that is no [`RepoPath`] is left out.
     pub fn added(
         &self,
         root: &Path,
         dir: &RepoPath,
         limits: Limits,
-    ) -> Result<BTreeMap<RepoPath, CommitId>, GitError> {
+    ) -> Result<BTreeMap<RepoPath, Brought>, GitError> {
         let mut args: Vec<&str> = ADDED.to_vec();
         args.extend(["--", dir.as_str()]);
         let output = success(self.run(root, &args, limits)?)?;
         let mut added = BTreeMap::new();
-        let mut commit: Option<CommitId> = None;
+        let mut commit: Option<Brought> = None;
         for entry in output.split(|byte| *byte == 0) {
+            let entry = entry.strip_prefix(b"\n").unwrap_or(entry);
+            if let Some(header) = entry.strip_prefix(b"\x01") {
+                commit = brought(header);
+                continue;
+            }
             let Ok(entry) = std::str::from_utf8(entry) else {
                 continue;
             };
-            let entry = entry.trim_start_matches('\n');
-            if let Some(named) = entry.strip_prefix("commit ")
-                && let Ok(named) = CommitId::new(named)
-            {
-                commit = Some(named);
-                continue;
-            }
             let (Some(by), Ok(path)) = (&commit, RepoPath::new(entry)) else {
                 continue;
             };
@@ -258,6 +272,20 @@ impl Git {
             }
         }
         Ok(added)
+    }
+
+    /// The email git would author a commit with in the repository at
+    /// `root` now; none where git cannot work one out.
+    pub fn author(&self, root: &Path, limits: Limits) -> Result<Option<String>, GitError> {
+        let ran = self.run(root, &AUTHOR, limits)?;
+        if !ran.status.success() {
+            return Ok(None);
+        }
+        let ident = String::from_utf8_lossy(&ran.output);
+        Ok(ident
+            .rsplit_once('<')
+            .and_then(|(_, rest)| rest.split_once('>'))
+            .map(|(email, _)| email.to_owned()))
     }
 
     /// The name and URL of each remote of the repository at `root`, in the
@@ -318,6 +346,17 @@ fn hunk_lines(line: &[u8]) -> Option<(usize, usize)> {
 }
 
 /// Whether `path` lies under the directory `dir`.
+/// The commit a header of [`ADDED`] names, and its author; none where the
+/// name is no commit's.
+fn brought(header: &[u8]) -> Option<Brought> {
+    let header = std::str::from_utf8(header).ok()?;
+    let (commit, author) = header.split_once(' ').unwrap_or((header, ""));
+    Some(Brought {
+        commit: CommitId::new(commit).ok()?,
+        author: author.to_owned(),
+    })
+}
+
 fn under(path: &RepoPath, dir: &RepoPath) -> bool {
     dir.is_root()
         || path

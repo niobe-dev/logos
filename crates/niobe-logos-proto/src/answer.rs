@@ -438,6 +438,11 @@ pub struct Decision {
     pub at: String,
     /// The commit that brought the record in.
     pub introduced: Introduced,
+    /// The records that say they supersede this one but were committed by
+    /// someone else, or by an author not known to be the operator, which
+    /// hide none of the operator's records; none where there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub superseded_by_someone_else: Vec<String>,
     /// The parts it is on and how each stands; none where it is on the
     /// whole repository.
     pub parts: Vec<Held>,
@@ -592,9 +597,32 @@ pub struct Introduced {
     /// checked out added the record.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commit: Option<String>,
-    /// In words: added in that commit, not committed yet, or kept on this
-    /// machine alone and never committed.
+    /// In words: added in that commit and by whom, not committed yet, or
+    /// kept on this machine alone and never committed.
     pub said: String,
+    /// Whose the record is, by the commit that added it.
+    pub whose: Whose,
+}
+
+/// Whose a record is, by the commit that added it: a record committed by
+/// someone else came with the repository and speaks for nobody here,
+/// whatever author it names inside. Anyone can write any email into a
+/// commit, so this tells what arrived with a clone from what the operator
+/// committed, not who wrote it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Whose {
+    /// Kept on this machine alone, never committed.
+    ThisMachine,
+    /// In the repository's records, and not committed yet.
+    NotCommitted,
+    /// Added by a commit authored under the operator's email.
+    Yours,
+    /// Added by a commit authored under another email.
+    SomeoneElse,
+    /// Added by a commit, and git works out no email for the operator to
+    /// compare its author with.
+    NotKnown,
 }
 
 /// A level of the graph.

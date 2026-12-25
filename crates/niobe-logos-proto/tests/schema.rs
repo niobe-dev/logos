@@ -19,7 +19,7 @@ use niobe_logos_proto::answer::{
     Generated, GraphRead, Held, How, Introduced, Kept, Known, Landed, LeftOut, Lines, Link,
     LinkEnds, Linked, Matrix, NodeRead, Part, Place, Proof, ProofQuoted, ProofStands, Proofs,
     Provenance, Quoted, QuotedText, Ref, RefsRead, RuleHeld, Tier, TokenRow, Totals, Unread,
-    UsedBy, User, Work, WorkRow,
+    UsedBy, User, Whose, Work, WorkRow,
 };
 use niobe_logos_proto::ask::{By, Committed, Decide, Graph, Node, ServeDecide};
 use niobe_logos_proto::budget::Spend;
@@ -135,6 +135,16 @@ fn decision(full: bool) -> Decision {
         introduced: Introduced {
             commit: full.then(|| "0".repeat(40)),
             said: "not committed yet".to_owned(),
+            whose: if full {
+                Whose::SomeoneElse
+            } else {
+                Whose::ThisMachine
+            },
+        },
+        superseded_by_someone_else: if full {
+            vec![format!("{}.md", "c".repeat(64))]
+        } else {
+            Vec::new()
         },
         parts: vec![held(full)],
         place: if full { Place::Shared } else { Place::Private },
@@ -243,6 +253,7 @@ fn proofs(full: bool) -> Proofs {
         introduced: Introduced {
             commit: None,
             said: "not committed".to_owned(),
+            whose: Whose::NotCommitted,
         },
         quoted: ProofQuoted {
             entry: text("clamp"),
@@ -467,6 +478,23 @@ fn every_answer_holds_to_its_schema_with_every_field_and_with_none_it_may_leave_
                 },
             }),
         );
+    }
+}
+
+#[test]
+fn every_word_for_whose_a_record_is_holds_to_the_schema() {
+    for whose in [
+        Whose::ThisMachine,
+        Whose::NotCommitted,
+        Whose::Yours,
+        Whose::SomeoneElse,
+        Whose::NotKnown,
+    ] {
+        let mut answer = node(true);
+        for one in &mut answer.decisions.shown {
+            one.introduced.whose = whose;
+        }
+        holds(ANSWERS_SCHEMA, &written(&answer));
     }
 }
 

@@ -147,7 +147,12 @@ The same decision is written as the same bytes, and so under the same name, on e
 - A record is added and never written over: it is staged under a name nobody can guess, flushed,
   and linked under its own name, each directory on the way opened without following a link, so a
   link a clone planted is refused rather than written through.
-- A record another `supersedes` is not listed by `logos decisions`, which counts it as hidden.
+- A record another `supersedes` is not listed by `logos decisions`, which counts it as hidden —
+  but a record committed by someone else, by its commit's author's email against the operator's,
+  hides none of the operator's: the operator's stays listed, saying which record claims to
+  supersede it. Each listed record says who added it — `added by you in <commit>`, `added by
+  someone else, <email>, in <commit>`, `not committed yet`, or private — and the operator's are
+  listed before the others.
   What a record's words say of its author, its freshness or its confirmation gains it nothing: the
   author is the `[author]` table alone, which `logos decide` writes as a person, model and session
   unknown.

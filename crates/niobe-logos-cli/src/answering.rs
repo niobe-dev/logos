@@ -23,17 +23,18 @@ use niobe_logos_core::work::{CodeChanges, WorkType};
 use niobe_logos_core::{About, Anchor, Attention, Author, CommitId, HeldBy, NodeId, Tokens};
 use niobe_logos_proto::answer::{
     AgentEdits, AttentionRead, ChangedSince, Code, CommitSeen, Compiler, Decided, Decision,
-    Decisions, Edits, Generated, GraphRead, Held, Introduced, Kept, Landed, LeftOut, Link,
-    NodeRead, Part, Place, Proof, ProofQuoted, ProofStands, Proofs, Quoted, QuotedText, RuleHeld,
-    Tier, TokenRow, Totals, Unread, Work, WorkRow,
+    Decisions, Edits, Generated, GraphRead, Held, Kept, Landed, LeftOut, Link, NodeRead, Part,
+    Place, Proof, ProofQuoted, ProofStands, Proofs, Quoted, QuotedText, RuleHeld, Tier, TokenRow,
+    Totals, Unread, Work, WorkRow,
 };
 use niobe_logos_proto::ask::{self, By};
 use niobe_logos_proto::budget::Spend;
 use niobe_logos_records::written_time;
 use niobe_logos_repo::{Added, Limits, Root};
 
-use crate::deciding::{self, Decide, Gathered, Listed, Outcome, Stand};
+use crate::deciding::{self, Decide, Listed, Outcome, Stand};
 use crate::naming;
+use crate::origin::{Origin, Origins};
 use crate::proving::{self, Proven};
 use crate::{Failure, Place as Here, bring_attention, failed, index_syntax, place};
 use niobe_logos_core::Freshness;
@@ -179,7 +180,19 @@ struct Sources {
     unread: Option<String>,
     shared: Records,
     private: Records,
+    origins: Origins,
     now: Now,
+}
+
+impl Sources {
+    /// The decisions of both kinds, and where each shared one came from.
+    const fn records(&self) -> deciding::Sources<'_> {
+        deciding::Sources {
+            shared: &self.shared,
+            private: &self.private,
+            origins: &self.origins,
+        }
+    }
 }
 
 fn sources(read: &mut Read) -> Result<Sources, Failure> {
@@ -203,6 +216,7 @@ fn sources(read: &mut Read) -> Result<Sources, Failure> {
         worked: Worked::new(tree, &history),
         shared_out: Shared::new(tree, &kept).map_err(failed)?,
         unread: brought.unread,
+        origins: deciding::origins(&read.here.git, &read.here.root, &shared)?,
         shared,
         private: deciding::private_records(&read.here.root)?,
         now: Now::new(read.loaded.files()),
@@ -218,7 +232,7 @@ fn standing<'a>(now: &'a Now, root: &'a Path) -> impl Fn(&Anchor) -> Freshness +
 /// Each of `ids`' figures with the parts under it, each summed as its facet
 /// in the part's own answer sums it.
 fn totals(tree: &Tree, ids: &[&NodeId], sources: &Sources, stand: &Stand<'_>) -> Vec<Totals> {
-    let decisions = deciding::standing_under(tree, ids, &sources.shared, &sources.private, stand);
+    let decisions = deciding::standing_under(tree, ids, &sources.records(), stand);
     ids.iter()
         .zip(decisions)
         .map(|(id, decisions)| {
@@ -259,9 +273,9 @@ pub(crate) fn node(asked: &ask::Node) -> Result<NodeRead, Failure> {
     let found = tree
         .get(&id)
         .ok_or_else(|| failed("the part left the tree while it was read"))?;
-    let (shared, private, worked) = (&sources.shared, &sources.private, &sources.worked);
+    let worked = &sources.worked;
     let stand = standing(&sources.now, &read.here.root);
-    let gathered = deciding::gathered(tree, &id, shared, private, &stand);
+    let gathered = deciding::gathered(tree, &id, &sources.records(), &stand);
     let reports = proving::read(&read.here, &read.loaded)?;
     let proven = proving::placed(&read.here, &read.loaded, &reports)?;
     let proofs_on: Vec<Proof> = proving::under(tree, &id, &proven)
@@ -269,13 +283,12 @@ pub(crate) fn node(asked: &ask::Node) -> Result<NodeRead, Failure> {
         .map(proof)
         .collect();
     let proofs_total = proofs_on.len();
-    let introduced = introduced(&read.here, &gathered)?;
     let mut since = Since::new(&read.here, tree, worked);
     let all: Vec<Decision> = gathered
         .shown
         .iter()
         .map(|one| {
-            let mut listed = decision(one, &stand, &introduced, &proven);
+            let mut listed = decision(one, &stand, &proven);
             if deciding::on_changed_code(one.recorded, &stand) {
                 listed.changed_since = since.changed(one.recorded);
             }
@@ -320,7 +333,7 @@ pub(crate) fn node(asked: &ask::Node) -> Result<NodeRead, Failure> {
                 .filter(|one| deciding::on_changed_code(one.recorded, &stand))
                 .count(),
             superseded: gathered.hidden,
-            unreadable: unreadable(shared, private),
+            unreadable: unreadable(&sources.shared, &sources.private),
             left_out: left.len(),
             shown,
         },
@@ -351,50 +364,10 @@ fn unreadable(shared: &Records, private: &Records) -> usize {
         .fold(0, usize::saturating_add)
 }
 
-/// The commit that added each shared record of `gathered`, by its file's
-/// name; none asked of git where no shared record is listed.
-fn introduced(here: &Here, gathered: &Gathered<'_>) -> Result<BTreeMap<String, String>, Failure> {
-    if gathered.shown.iter().all(|one| one.private) {
-        return Ok(BTreeMap::new());
-    }
-    if here
-        .git
-        .head(&here.root, Limits::default())
-        .map_err(failed)?
-        .is_none()
-    {
-        return Ok(BTreeMap::new());
-    }
-    let added = here
-        .git
-        .added(&here.root, &deciding::shared_dir(), Limits::default())
-        .map_err(failed)?;
-    Ok(added
-        .into_iter()
-        .filter_map(|(path, commit)| {
-            path.name()
-                .map(|name| (name.to_owned(), commit.as_str().to_owned()))
-        })
-        .collect())
-}
-
 /// One decision as an answer lists it.
-fn decision(
-    one: &Listed<'_>,
-    stand: &Stand<'_>,
-    introduced: &BTreeMap<String, String>,
-    proven: &[Proven<'_>],
-) -> Decision {
+fn decision(one: &Listed<'_>, stand: &Stand<'_>, proven: &[Proven<'_>]) -> Decision {
     let decision = one.recorded.decision();
     let rule = decision.rule();
-    let commit = (!one.private)
-        .then(|| introduced.get(one.name).cloned())
-        .flatten();
-    let said = match (one.private, &commit) {
-        (true, _) => "kept on this machine alone, never committed".to_owned(),
-        (false, Some(_)) => "added in that commit".to_owned(),
-        (false, None) => "not committed yet".to_owned(),
-    };
     Decision {
         record: one.name.to_owned(),
         quoted: Quoted {
@@ -414,12 +387,17 @@ fn decision(
         },
         by: by(decision.author()),
         at: written_time(decision.at()).unwrap_or_default(),
-        introduced: Introduced { commit, said },
+        introduced: one.origin.introduced(),
+        superseded_by_someone_else: one
+            .superseded_by_foreign
+            .iter()
+            .map(|name| (*name).to_owned())
+            .collect(),
         parts: deciding::anchors(one.recorded)
             .into_iter()
             .map(|anchor| held(anchor, Some(stand)))
             .collect(),
-        place: place_of(one.private),
+        place: place_of(one.origin == Origin::Private),
         rule_held: rule.map(|rule| rule_held(rule.held_by(), proven)),
         changed_since: None,
     }
@@ -488,16 +466,7 @@ fn proof(one: &Proven<'_>) -> Proof {
             .commit
             .as_ref()
             .map(|commit| commit.as_str().to_owned()),
-        introduced: Introduced {
-            said: match &one.introduced {
-                Some(_) => "added in that commit".to_owned(),
-                None => "not committed".to_owned(),
-            },
-            commit: one
-                .introduced
-                .as_ref()
-                .map(|commit| commit.as_str().to_owned()),
-        },
+        introduced: one.origin.introduced(),
         quoted: ProofQuoted {
             entry: quoted(&report.entry),
             said: quoted(&report.said),

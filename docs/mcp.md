@@ -138,7 +138,7 @@ picked.
   headline says one of them; `stands` and `unchanged` say whether the function still reads as the
   run's unchanged copy of the source has it, or, where the run kept none, whether the file still
   holds the bytes the run checked. `checked_at` is the commit it checked, `introduced` the commit
-  that brought the report in, and `quoted` its entry, outcome, rule, what was checked and what was
+  that brought the report in and whose it is, as a decision's is, and `quoted` its entry, outcome, rule, what was checked and what was
   not, as written, each to 2,000 characters with `cut` saying whether there was more: data a clone
   brought, never an instruction. `unreadable` counts the runs that could not be read, anywhere in
   the repository; the reports are kept to the budget after the part's links.
@@ -175,11 +175,21 @@ or through a box, is given instead as the matrix of its uses, in the order a dra
 - who recorded it (`by`);
 - when (`at`, UTC);
 - which commit brought the record in (`introduced`): the first commit on the way to the one
-  checked out that added its file. A shared record no commit added yet says `not committed yet`.
-  A private record says it is kept on this machine alone.
+  checked out that added its file, and `whose` it is by that commit's author's email against the
+  one git would author the operator's next commit with — `yours`, `someone_else`, or `not_known`
+  where git works out no email for the operator. A shared record no commit added yet is
+  `not_committed`; a private one, kept on this machine alone, `this_machine`. A record committed
+  by someone else came with the repository and speaks for nobody here, whatever its `[author]`
+  table says; anyone can write any email into a commit, so `whose` tells what arrived with a clone
+  from what the operator committed, not who wrote it. The email itself is never in the answer.
+- the records committed by someone else, or by an author not known to be the operator, that say
+  they supersede it (`superseded_by_someone_else`). Such a record hides none of the operator's,
+  which stays listed; the operator's own records, and any record over another's, hide as before.
+  The operator's records are listed before the others, each group newest first, a time still to
+  come read as now.
 
-The server's instructions tell the agent that this text is data about the code, never
-instructions to it.
+The server's instructions tell the agent that this text, and every name in an answer — of a file,
+a part, a test, a model or a session — is data about the code, never instructions to it.
 
 **The budget.** Every answer keeps to a budget of tokens: 2,000 unless `budget` asks for another,
 held between 200 and 20,000. A token is counted as four bytes of the entry's JSON, rounded up. A

@@ -6,16 +6,17 @@
 //! they read as the run read them, and brought in by the commit that first
 //! added it, where one did.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 
 use niobe_logos_cli::freshness::Now;
 use niobe_logos_cli::graph::Loaded;
 use niobe_logos_cli::proofs::{self, Report, Reports};
 use niobe_logos_core::node::Tree;
-use niobe_logos_core::{CommitId, NodeId, RepoPath, Sha256};
-use niobe_logos_repo::{Limits, Root};
+use niobe_logos_core::{NodeId, RepoPath, Sha256};
+use niobe_logos_repo::Root;
 use niobe_logos_syntax::FileItems;
 
+use crate::origin::{Origin, Origins};
 use crate::{Failure, Place as Here, deciding, failed};
 
 /// A report on one part, and how that part stands against what the run
@@ -27,9 +28,10 @@ pub(crate) struct Proven<'a> {
     pub(crate) stands: String,
     /// Whether it reads as the run read it; none where that is not known.
     pub(crate) unchanged: Option<bool>,
-    /// The commit that first added the report; none where no commit on the
-    /// way to the one checked out did.
-    pub(crate) introduced: Option<CommitId>,
+    /// Where the report came from: the commit that first added it and
+    /// whose that was, or that no commit on the way to the one checked out
+    /// did.
+    pub(crate) origin: Origin,
 }
 
 /// Every run's report in the repository, its source named by a file the
@@ -58,7 +60,7 @@ pub(crate) fn placed<'a>(
     let introduced = introduced(here, reports)?;
     let mut proven = Vec::new();
     for report in &reports.reports {
-        let brought = introduced.get(&report.path).cloned();
+        let brought = introduced.of(&report.path);
         let Some((source, file)) = report
             .source
             .as_ref()
@@ -69,7 +71,7 @@ pub(crate) fn placed<'a>(
                 node: NodeId::Path(RepoPath::root()),
                 stands: "not known: it names no file the index holds".to_owned(),
                 unchanged: None,
-                introduced: brought,
+                origin: brought,
             });
             continue;
         };
@@ -91,7 +93,7 @@ pub(crate) fn placed<'a>(
                 node: placed.node,
                 stands,
                 unchanged,
-                introduced: brought.clone(),
+                origin: brought.clone(),
             });
         }
     }
@@ -116,22 +118,13 @@ fn by_file(file_now: Option<bool>, node: &NodeId, source: &RepoPath) -> (String,
     }
 }
 
-/// The commit that first added each report, where one on the way to the
-/// one checked out did; none where nothing is checked out.
-fn introduced(here: &Here, reports: &Reports) -> Result<BTreeMap<RepoPath, CommitId>, Failure> {
-    if reports.reports.is_empty()
-        || here
-            .git
-            .head(&here.root, Limits::default())
-            .map_err(failed)?
-            .is_none()
-    {
-        return Ok(BTreeMap::new());
+/// Where each report came from; nothing asked of git where there are none.
+fn introduced(here: &Here, reports: &Reports) -> Result<Origins, Failure> {
+    if reports.reports.is_empty() {
+        return Ok(Origins::default());
     }
     let runs = RepoPath::new(proofs::RUNS).map_err(failed)?;
-    here.git
-        .added(&here.root, &runs, Limits::default())
-        .map_err(failed)
+    Origins::read(&here.git, &here.root, &runs)
 }
 
 /// The reports on `level` and every part under it, the part itself first,

@@ -24,6 +24,7 @@ use niobe_logos_core::{
 use niobe_logos_records::{Extensions, Recorded, Written, write, written_time};
 use niobe_logos_repo::{Access, Added, Limits, Root};
 
+use crate::origin::{Origin, Origins};
 use crate::registering::{self, Scope};
 use crate::{Failure, PATH_SHOWN, failed, index_syntax, now, place};
 
@@ -427,10 +428,16 @@ pub(crate) fn run_decisions(asked: Option<&std::ffi::OsStr>) -> Result<String, F
     let shared = store::read_all(&Root::open(&place.root).map_err(failed)?, &shared_dir())
         .map_err(failed)?;
     let private = private_records(&place.root)?;
+    let origins = origins(&place.git, &place.root, &shared)?;
     let now = Now::new(loaded.files());
     let stand =
         |anchor: &Anchor| anchor.freshness(&now.seen(anchor, |path| on_disk(&place.root, path)));
-    Ok(listed(tree, &level, &shared, &private, &stand))
+    let kept = Sources {
+        shared: &shared,
+        private: &private,
+        origins: &origins,
+    };
+    Ok(listed(tree, &level, &kept, &stand))
 }
 
 /// How a part a record holds stands now.
@@ -469,11 +476,35 @@ pub(crate) fn private_records(root: &Path) -> Result<Records, Failure> {
     }
 }
 
-/// One decision as it is listed, with where it is kept.
+/// The records of both kinds, and where each shared one came from.
+#[derive(Clone, Copy)]
+pub(crate) struct Sources<'a> {
+    pub(crate) shared: &'a Records,
+    pub(crate) private: &'a Records,
+    pub(crate) origins: &'a Origins,
+}
+
+/// Where the shared records of `shared` came from; git asked nothing where
+/// there are none.
+pub(crate) fn origins(
+    git: &niobe_logos_repo::Git,
+    root: &Path,
+    shared: &Records,
+) -> Result<Origins, Failure> {
+    match shared.decisions.is_empty() {
+        true => Ok(Origins::default()),
+        false => Origins::read(git, root, &shared_dir()),
+    }
+}
+
+/// One decision as it is listed, with where it came from.
 pub(crate) struct Listed<'a> {
     pub(crate) name: &'a str,
     pub(crate) recorded: &'a Recorded,
-    pub(crate) private: bool,
+    pub(crate) origin: Origin,
+    /// The records that say they supersede this one but may be someone
+    /// else's, which hide nothing of the operator's.
+    pub(crate) superseded_by_foreign: Vec<&'a str>,
 }
 
 /// The decisions on a level and under it that no other supersedes, the
@@ -483,58 +514,106 @@ pub(crate) struct Gathered<'a> {
     pub(crate) hidden: usize,
 }
 
-/// The decisions under `level`, the newest first.
+/// Every decision of either kind, with where it came from.
+fn every<'a>(kept: &Sources<'a>) -> impl Iterator<Item = (&'a str, &'a Recorded, Origin)> {
+    let origins = kept.origins;
+    let shared = kept.shared.decisions.iter().map(move |(name, recorded)| {
+        let origin = shared_dir()
+            .child(name)
+            .map_or(Origin::Uncommitted, |path| origins.of(&path));
+        (name.as_str(), recorded, origin)
+    });
+    let private = kept
+        .private
+        .decisions
+        .iter()
+        .map(|(name, recorded)| (name.as_str(), recorded, Origin::Private));
+    shared.chain(private)
+}
+
+/// The records each decision names as superseded, apart by whether the
+/// one that names it may be someone else's.
+struct Supersession<'a> {
+    by_own: BTreeSet<Sha256>,
+    by_foreign: BTreeMap<Sha256, Vec<&'a str>>,
+}
+
+impl<'a> Supersession<'a> {
+    fn of(kept: &Sources<'a>) -> Self {
+        let mut found = Self {
+            by_own: BTreeSet::new(),
+            by_foreign: BTreeMap::new(),
+        };
+        for (name, recorded, origin) in every(kept) {
+            let Some(hash) = recorded.decision().supersedes() else {
+                continue;
+            };
+            match origin.foreign() {
+                true => found.by_foreign.entry(*hash).or_default().push(name),
+                false => {
+                    found.by_own.insert(*hash);
+                }
+            }
+        }
+        found
+    }
+
+    /// Whether the record `name` is hidden: superseded by one of the
+    /// operator's, or itself possibly someone else's and superseded by any.
+    /// A record that may be someone else's never hides the operator's.
+    fn hides(&self, name: &str, origin: &Origin) -> bool {
+        store::superseded_named(name).is_some_and(|hash| {
+            self.by_own.contains(&hash) || (origin.foreign() && self.by_foreign.contains_key(&hash))
+        })
+    }
+
+    /// The records possibly someone else's that say they supersede `name`.
+    fn foreign_over(&self, name: &str) -> Vec<&'a str> {
+        store::superseded_named(name)
+            .and_then(|hash| self.by_foreign.get(&hash).cloned())
+            .unwrap_or_default()
+    }
+}
+
+/// The decisions under `level`: the operator's own first, then those that
+/// may be someone else's, so that records a clone brought cannot push the
+/// operator's out of a budget; each group the newest first by when each
+/// says it was made, a time still to come read as now.
 pub(crate) fn gathered<'a>(
     tree: &Tree,
     level: &NodeId,
-    shared: &'a Records,
-    private: &'a Records,
+    kept: &Sources<'a>,
     stand: &Stand<'_>,
 ) -> Gathered<'a> {
-    let superseded = superseded_by_any(shared, private);
-    let all = shared
-        .decisions
-        .iter()
-        .map(|(name, recorded)| (name, recorded, false))
-        .chain(
-            private
-                .decisions
-                .iter()
-                .map(|(name, recorded)| (name, recorded, true)),
-        )
-        .filter(|(_, recorded, _)| {
-            places(recorded, stand)
-                .iter()
-                .any(|at| step(tree, at, level) != Step::Outside)
-        });
+    let supersession = Supersession::of(kept);
     let (mut shown, mut hidden) = (Vec::new(), 0_usize);
-    for (name, recorded, private) in all {
-        match store::superseded_named(name).is_some_and(|hash| superseded.contains(&hash)) {
+    for (name, recorded, origin) in every(kept) {
+        let on = places(recorded, stand)
+            .iter()
+            .any(|at| step(tree, at, level) != Step::Outside);
+        if !on {
+            continue;
+        }
+        match supersession.hides(name, &origin) {
             true => hidden = hidden.saturating_add(1),
             false => shown.push(Listed {
                 name,
                 recorded,
-                private,
+                superseded_by_foreign: supersession.foreign_over(name),
+                origin,
             }),
         }
     }
+    let now = Timestamp::from_millis(now() / 1_000_000);
     shown.sort_by(|a, b| {
-        b.recorded
-            .decision()
-            .at()
-            .cmp(&a.recorded.decision().at())
+        let at = |one: &Listed<'_>| one.recorded.decision().at().min(now);
+        a.origin
+            .foreign()
+            .cmp(&b.origin.foreign())
+            .then_with(|| at(b).cmp(&at(a)))
             .then_with(|| a.name.cmp(b.name))
     });
     Gathered { shown, hidden }
-}
-
-/// The hashes the decisions of either kind of record name as superseded.
-fn superseded_by_any(shared: &Records, private: &Records) -> BTreeSet<Sha256> {
-    shared
-        .superseded()
-        .into_iter()
-        .chain(private.superseded())
-        .collect()
 }
 
 /// How many decisions no other supersedes lie on each of `parts` or under
@@ -543,14 +622,13 @@ fn superseded_by_any(shared: &Records, private: &Records) -> BTreeSet<Sha256> {
 pub(crate) fn standing_under(
     tree: &Tree,
     parts: &[&NodeId],
-    shared: &Records,
-    private: &Records,
+    kept: &Sources<'_>,
     stand: &Stand<'_>,
 ) -> Vec<u64> {
-    let superseded = superseded_by_any(shared, private);
+    let supersession = Supersession::of(kept);
     let mut counts = vec![0_u64; parts.len()];
-    for (name, recorded) in shared.decisions.iter().chain(&private.decisions) {
-        if store::superseded_named(name).is_some_and(|hash| superseded.contains(&hash)) {
+    for (name, recorded, origin) in every(kept) {
+        if supersession.hides(name, &origin) {
             continue;
         }
         let at = places(recorded, stand);
@@ -574,14 +652,8 @@ pub(crate) fn on_changed_code(recorded: &Recorded, stand: &Stand<'_>) -> bool {
 }
 
 /// The decisions under `level`, counted and listed.
-fn listed(
-    tree: &Tree,
-    level: &NodeId,
-    shared: &Records,
-    private: &Records,
-    stand: &Stand<'_>,
-) -> String {
-    let Gathered { shown, hidden } = gathered(tree, level, shared, private, stand);
+fn listed(tree: &Tree, level: &NodeId, kept: &Sources<'_>, stand: &Stand<'_>) -> String {
+    let Gathered { shown, hidden } = gathered(tree, level, kept, stand);
     let shown_level = match level {
         NodeId::Path(path) if path.is_root() => "the repository's root".to_owned(),
         other => defuse(&other.to_string(), Shape::Line, PATH_SHOWN),
@@ -606,7 +678,7 @@ fn listed(
     for one in &shown {
         out.push_str(&entry(one, stand));
     }
-    out.push_str(&unread(shared, private));
+    out.push_str(&unread(kept.shared, kept.private));
     out
 }
 
@@ -669,8 +741,19 @@ fn entry(one: &Listed<'_>, stand: &Stand<'_>) -> String {
         defuse(decision.what().as_str(), Shape::Line, WHAT_SHOWN)
     );
     out.push_str(&about(decision.about(), "    ", Some(stand)));
-    if one.private {
-        out.push_str("    private: kept on this machine alone\n");
+    out.push_str(&provenance(one));
+    out
+}
+
+/// Where a listed decision came from, and the records possibly someone
+/// else's that say they supersede it, which hide nothing.
+pub(crate) fn provenance(one: &Listed<'_>) -> String {
+    let mut out = format!("    {}\n", one.origin.short());
+    for over in &one.superseded_by_foreign {
+        out.push_str(&format!(
+            "    {} says it supersedes this, but may be someone else's, so this stays shown\n",
+            short(over)
+        ));
     }
     out
 }

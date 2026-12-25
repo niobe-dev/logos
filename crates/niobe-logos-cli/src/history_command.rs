@@ -66,7 +66,13 @@ pub(crate) fn run_history(asked: Option<&OsStr>) -> Result<String, Failure> {
     let stand = |anchor: &Anchor| {
         anchor.freshness(&now.seen(anchor, |path| deciding::on_disk(&root, path)))
     };
-    let decisions = deciding::gathered(tree, &level, &shared, &private, &stand).shown;
+    let origins = deciding::origins(&here.git, &here.root, &shared)?;
+    let kept = deciding::Sources {
+        shared: &shared,
+        private: &private,
+        origins: &origins,
+    };
+    let decisions = deciding::gathered(tree, &level, &kept, &stand).shown;
     let touched = worked.touching(tree, &level);
     let sessions = sessioning::sessions_of(
         &here.root,
@@ -116,12 +122,17 @@ fn written(
             )
         })
         .collect();
+    let now = crate::now() / 1_000_000;
     events.extend(decisions.iter().map(|one| {
         let decision = one.recorded.decision();
+        let whose = match one.origin.foreign() {
+            true => format!(" · {}", one.origin.short()),
+            false => String::new(),
+        };
         (
-            decision.at().millis(),
+            decision.at().millis().min(now),
             format!(
-                "  {}  {:<12} {}\n",
+                "  {}  {:<12} {}{whose}\n",
                 written_time(decision.at())
                     .map(|at| day(&at))
                     .unwrap_or_default(),

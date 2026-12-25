@@ -688,7 +688,7 @@ fn each_file_under_a_directory_is_dated_by_the_first_commit_that_added_it() {
 
     let shown: Vec<(&str, &str)> = added
         .iter()
-        .map(|(path, commit)| (path.as_str(), commit.as_str()))
+        .map(|(path, brought)| (path.as_str(), brought.commit.as_str()))
         .collect();
     assert_eq!(
         shown,
@@ -723,8 +723,90 @@ fn dating_what_was_added_runs_no_signature_program_the_repository_names() {
     assert_eq!(
         added
             .get(&path("kept/one.md"))
-            .map(|commit| commit.as_str()),
+            .map(|brought| brought.commit.as_str()),
         Some(first.as_str())
     );
     assert!(!mark.exists(), "no program the repository names was run");
+}
+
+#[test]
+fn each_file_added_carries_the_email_its_commit_was_authored_under() {
+    let scratch = Scratch::new();
+    scratch.git(&["init", "-q"]);
+    scratch.write("kept/mine.md", b"mine\n");
+    scratch.git(&["add", "."]);
+    let _ = committed(&scratch, "mine");
+    scratch.write("kept/theirs.md", b"theirs\n");
+    scratch.git(&["add", "."]);
+    scratch.git(&[
+        "-c",
+        "user.name=B",
+        "-c",
+        "user.email=b@example.com",
+        "commit",
+        "-qm",
+        "theirs",
+    ]);
+
+    let added = real_git()
+        .added(&scratch.repo(), &path("kept"), Limits::default())
+        .expect("git answers");
+
+    let authors: Vec<(&str, &str)> = added
+        .iter()
+        .map(|(path, brought)| (path.as_str(), brought.author.as_str()))
+        .collect();
+    assert_eq!(
+        authors,
+        [
+            ("kept/mine.md", "a@example.com"),
+            ("kept/theirs.md", "b@example.com")
+        ]
+    );
+}
+
+#[test]
+fn a_file_named_as_a_commit_is_not_read_as_one() {
+    let scratch = Scratch::new();
+    scratch.git(&["init", "-q"]);
+    scratch.write("kept/one.md", b"one\n");
+    scratch.git(&["add", "."]);
+    let first = committed(&scratch, "first");
+    let forged = format!("commit {}", "0".repeat(40));
+    scratch.write(&format!("kept/{forged}"), b"forged\n");
+    scratch.write("kept/two.md", b"two\n");
+    scratch.git(&["add", "."]);
+    let second = committed(&scratch, "second");
+
+    let added = real_git()
+        .added(&scratch.repo(), &path("kept"), Limits::default())
+        .expect("git answers");
+
+    let shown: Vec<(&str, &str)> = added
+        .iter()
+        .map(|(path, brought)| (path.as_str(), brought.commit.as_str()))
+        .collect();
+    let forged_path = format!("kept/{forged}");
+    assert_eq!(
+        shown,
+        [
+            (forged_path.as_str(), second.as_str()),
+            ("kept/one.md", first.as_str()),
+            ("kept/two.md", second.as_str())
+        ]
+    );
+}
+
+#[test]
+fn the_author_is_the_email_the_repository_configures_for_its_commits() {
+    let scratch = Scratch::new();
+    scratch.git(&["init", "-q"]);
+    scratch.git(&["config", "user.name", "Me"]);
+    scratch.git(&["config", "user.email", "me@example.com"]);
+
+    let author = real_git()
+        .author(&scratch.repo(), Limits::default())
+        .expect("git answers");
+
+    assert_eq!(author.as_deref(), Some("me@example.com"));
 }

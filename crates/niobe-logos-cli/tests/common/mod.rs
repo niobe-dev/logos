@@ -64,8 +64,19 @@ impl Scratch {
     }
 
     /// Runs the real `git` in the repository, away from the operator's own
-    /// configuration.
+    /// configuration. A repository made with `init` is given, in its own
+    /// configuration, the identity [`Scratch::commit_all`] commits under,
+    /// so that `logos`, which reads the operator's identity from git as a
+    /// commit would, reads that one wherever the suite runs.
     pub fn git(&self, args: &[&str]) {
+        self.git_alone(args);
+        if args.first() == Some(&"init") {
+            self.git_alone(&["config", "user.name", "A"]);
+            self.git_alone(&["config", "user.email", "a@example.com"]);
+        }
+    }
+
+    fn git_alone(&self, args: &[&str]) {
         let status = Command::new("git")
             .args(args)
             .current_dir(self.repo())

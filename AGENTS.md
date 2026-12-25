@@ -729,7 +729,7 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   one name at once.
   `git.rs` is `Git`, which finds the files to read — `git ls-files` of what is tracked and what is
   untracked but not ignored — the commit checked out (`head`, none before the first), the root of
-  the work tree a directory is in (`toplevel`), and the files whose content differs from it, edited, staged or untracked (`changed`, from `git status`), each with how — edited, untracked or removed (`changes`) — and the lines of one that differ, from `git diff HEAD -U0` with no external diff, converter or driver the repository names and the path read literally (`changed_lines`), and the remotes by name and URL (`remotes`, from `git config`), and the first commit on the way to the one checked out that added each file under a directory (`added`, from `git log --diff-filter=A` with no signature checked, since that runs the program the configuration names), every
+  the work tree a directory is in (`toplevel`), and the files whose content differs from it, edited, staged or untracked (`changed`, from `git status`), each with how — edited, untracked or removed (`changes`) — and the lines of one that differ, from `git diff HEAD -U0` with no external diff, converter or driver the repository names and the path read literally (`changed_lines`), and the remotes by name and URL (`remotes`, from `git config`), and the first commit on the way to the one checked out that added each file under a directory, with the email it was authored under (`added`, from `git log --diff-filter=A` with no signature checked, since that runs the program the configuration names, each commit's header opened by a byte no path holds, so a file named like one is read as a file), and the email git would author the next commit with (`author`, from `git var GIT_AUTHOR_IDENT`), every
   command with `core.fsmonitor` off, since it names a program a clone's `.git/config` can set, and
   optional locks off, so that `status` refreshes no `.git/index` — run as `program.rs` runs any
   program; each failure a `GitError` naming what was run, with the first line git said, defused;
@@ -1025,9 +1025,13 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   `init`: `decide` brings the index up to date, anchors the decision, writes it as a person's,
   model and session unknown, and adds it under `.logos/records/` — or, with `--private`, under the
   data directory `store.rs` names, readable by its owner alone — saying where it landed and where
-  it is kept; `decisions` lists every record on a part and under it, newest first, each part it
+  it is kept; `decisions` lists every record on a part and under it, the operator's own before those that
+  may be someone else's and each group newest first, a time still to come read as now, each with
+  who added it (`origin.rs`: by the email of the commit that added it against the one git would
+  author the operator's next commit with), each part it
   holds with how it stands now, those on code changed since counted, the superseded hidden and
-  counted, a part that moved counted where it stands now, each part below counted by the step under the one asked about, a part since
+  counted — but by a record that may be someone else's, which hides none of the operator's and is
+  named under the one it claims — a part that moved counted where it stands now, each part below counted by the step under the one asked about, a part since
   removed counted on the root, and every record not read said with why; `init` lays the records'
   directory out with a README and a `.gitattributes`, and says, for each remote on a host that
   serves public repositories, by its name and never its URL, that the shared records are as public

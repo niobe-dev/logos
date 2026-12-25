@@ -15,6 +15,7 @@ use niobe_logos_cli::proofs::{Quoted, Reports};
 use niobe_logos_core::NodeId;
 use niobe_logos_core::printable::{Shape, defuse};
 
+use crate::origin::Origin;
 use crate::proving::{self, Proven};
 use crate::{Failure, PATH_SHOWN, deciding, failed, index_syntax, place};
 
@@ -82,10 +83,11 @@ fn written(level: &NodeId, reports: &Reports, shown: &[&Proven<'_>]) -> String {
                 || "a commit it does not name".to_owned(),
                 |commit| short(commit.as_str())
             ),
-            one.introduced.as_ref().map_or_else(
-                || "not committed: on this machine only".to_owned(),
-                |commit| format!("brought in by {}", short(commit.as_str()))
-            )
+            match &one.origin {
+                Origin::Private | Origin::Uncommitted =>
+                    "not committed: on this machine only".to_owned(),
+                committed @ Origin::Committed { .. } => committed.short(),
+            }
         );
         if let Some(rule) = &report.rule {
             let _ = writeln!(out, "    rule, as the run quoted it: {}", line(rule));

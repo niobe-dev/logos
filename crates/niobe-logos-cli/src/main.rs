@@ -16,6 +16,7 @@ mod graph_command;
 mod history_command;
 mod naming;
 mod node_command;
+mod origin;
 mod proofs_command;
 mod proving;
 mod reading_command;

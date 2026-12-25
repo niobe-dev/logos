@@ -236,7 +236,10 @@ fn a_rule_held_by_a_proof_shows_its_outcome_and_goes_stale_with_its_function() {
     assert_eq!(percent["outcome"], "no bug found in the encoding");
     assert_eq!(percent["unchanged"], true);
     assert_eq!(percent["checked_at"], head(&scratch));
-    assert_eq!(percent["introduced"], json!({ "said": "not committed" }));
+    assert_eq!(
+        percent["introduced"],
+        json!({ "said": "not committed yet", "whose": "not_committed" })
+    );
     assert_eq!(
         percent["quoted"]["not_checked"],
         json!({ "text": "termination, and the callers.", "cut": false })
@@ -277,11 +280,41 @@ fn a_report_committed_is_attributed_to_the_commit_that_brought_it() {
         .clone();
     assert_eq!(
         percent["introduced"],
-        json!({ "commit": brought, "said": "added in that commit" })
+        json!({ "commit": brought, "said": "added in that commit, by you", "whose": "yours" })
     );
     let text = printed(&scratch, &["proofs", PERCENT]);
     let short: String = brought.chars().take(12).collect();
-    assert!(text.contains(&format!("brought in by {short}")), "{text}");
+    assert!(text.contains(&format!("added by you in {short}")), "{text}");
+}
+
+#[test]
+fn a_report_another_author_committed_is_shown_as_theirs() {
+    let scratch = laid_out();
+    fs::write(scratch.repo().join(".git/info/exclude"), "").expect("no longer excluded");
+    scratch.git(&["add", "-A"]);
+    scratch.git(&[
+        "-c",
+        "user.name=Other",
+        "-c",
+        "user.email=other@example.com",
+        "commit",
+        "-qm",
+        "their reports",
+    ]);
+    let answer = node(&scratch, PERCENT);
+    let percent = answer["proofs"]["shown"]
+        .as_array()
+        .expect("a list")
+        .iter()
+        .find(|one| one["report"] == ".code-proof/breeze/percent/REPORT.md")
+        .expect("the percent run")
+        .clone();
+    assert_eq!(percent["introduced"]["whose"], "someone_else");
+    let text = printed(&scratch, &["proofs", PERCENT]);
+    assert!(
+        text.contains("added by someone else, other@example.com, in "),
+        "{text}"
+    );
 }
 
 #[test]
