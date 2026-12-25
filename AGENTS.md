@@ -861,7 +861,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   thousands of seeded decisions — with quotes, backslashes, header lines and wide characters in
   their words — and reads each back as itself, and refuses what the format page refuses.
 - **`crates/niobe-logos-proto/`** — what an agent asks Logos and what Logos answers, as JSON:
-  the shapes `logos mcp` and `logos serve` read (`ask.rs`) and write (`answer.rs`), every one
+  the shapes `logos mcp` and `logos serve` read (`ask.rs`) and write (`answer.rs`), and those
+  `logos card`, `logos find` and `logos refs` print as `--json`, every one
   refusing a key it does not hold, and `budget.rs`, the tokens an answer may take — four bytes of
   its JSON a token, rounded up, said in every answer — and `Spend`, which cuts a list at the first
   entry past what is left and hands the rest back, so a list is a prefix of what was ordered and
@@ -1151,7 +1152,24 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   repositories written there: a level against its picture read by eye, with a link rising and one
   implied, the JSON's boxes and routes against each other and the schema, a name with a
   direction mark shown by its escape, a level of one part alone, and one of 41 parts as its
-  matrix, its uses summing to the links'. `tests/attention.rs` reads the
+  matrix, its uses summing to the links'. `reading_command.rs` is `logos card`, `logos find` and
+  `logos refs`, each naming its part through `naming.rs` and answering from the library's
+  `reading.rs` — a part's card: its kind, where it is written, its signature as written, cut at
+  2,000 characters, the parts using it the most first, five named and the rest counted, and what
+  it does not read, parameters among them; the parts a text names, a name that is the text
+  before one opening with it, fifty listed; every use of a part from outside it by path and line,
+  how and through what, two hundred listed — each exact only where a compiler read the part's
+  file as it is now, every use is one a compiler resolved and no file's uses are the syntax
+  tier's, and a best effort otherwise with each reason said; as `--json` in the shapes
+  `schema/answers.schema.json` publishes, or as text whose every line ends in where its fact came
+  from, every text from the repository defused. `reading.rs` takes the part's id and a graph
+  already loaded, so a program holding the graph answers without reading the repository again.
+  `tests/reading.rs` reads the compiler tier's `calls` fixture through a stand-in
+  `rust-analyzer` — a type's users and every use of it, counted by hand from the source by file
+  and line, a signature over several lines, a file edited since the compiler read it, a name two
+  parts carry refused with both listed, and each answer's JSON held to the schema — and Python
+  no compiler read, for a list cut at fifty with the rest counted and a signature's direction
+  mark shown by its escape. `tests/attention.rs` reads the
   `tests/fixtures/attention/` sessions — Niobe's store dumped as SQL and the CLI's transcripts,
   a sub-agent's among them, both recorded against a stand-in API — and holds the shares to the
   figures its README works out by hand, the same from either record, every part's own and the
@@ -1293,7 +1311,10 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   saved parsed alone, a file saved a moment before indexing read again, a file put back taken from
   its store, two runs at once, and nothing written inside the repository; `tests/index_budget.rs`
   times a cold index of a tree of 227 Rust files and 10.9 MB, as large as Niobe's, against 2 s,
-  and an index after one file saved against 50 ms (§6).
+  and an index after one file saved against 50 ms (§6); `tests/card_budget.rs` times a card from
+  a warm index — the graph built from a copy of this repository's Rust files — of the part most
+  used and of a file against 10 ms, the median of 31, and reports beside it what loading the
+  index and building the graph took, which `logos card` run as a command pays each time.
 - **`xtask/`** — workspace automation, run as `cargo xtask <task>`; the checks CI runs.
   `version.rs` is the workspace version: the places the root manifest writes it, and what the
   conventional-commit subjects since the last release tag call for (§8). `headers.rs` is the
@@ -1534,8 +1555,9 @@ Where tests live:
   namespaces and types nested deep — at one size and four times it, the fastest of eleven readings of each, the
   tests taking turns on a lock, and holds the ratio under the 8 that a reader going back over
   what it read would pass. `niobe-logos-cli/tests/index_budget.rs` holds indexing to absolute
-  budgets, the fastest of three cold runs and the median of eleven after a save; `cargo xtask ci`
-  runs it a second time where it fails, and leaves it out where `LOGOS_UNTIMED` is set, as CI
+  budgets, the fastest of three cold runs and the median of eleven after a save, and
+  `tests/card_budget.rs` a card from a warm index to 10 ms, the median of 31; `cargo xtask ci`
+  runs each a second time where it fails, and leaves it out where `LOGOS_UNTIMED` is set, as CI
   sets it, since a hosted runner's times move by tens of percent between runs of one commit.
 
 ### 6.1 The gate
@@ -1548,6 +1570,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo test --release -p niobe-logos-syntax --test linear
 cargo test --release -p niobe-logos-cli --test index_budget
+cargo test --release -p niobe-logos-cli --test card_budget
 cargo xtask layering
 cargo xtask headers
 cargo xtask audit

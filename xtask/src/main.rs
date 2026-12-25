@@ -144,15 +144,19 @@ const UNTIMED: &str = "LOGOS_UNTIMED";
 /// first run fails, so that only a budget missed twice fails the gate: one
 /// miss on a loaded machine says more about the load than about the code.
 fn budgets(cargo: &dyn Fn(&[&str]) -> Result<(), String>) -> Result<(), String> {
-    let index = [
-        "test",
-        "--release",
-        "--package",
-        "niobe-logos-cli",
-        "--test",
-        "index_budget",
-    ];
-    cargo(&index).or_else(|_| cargo(&index))
+    ["index_budget", "card_budget"]
+        .into_iter()
+        .try_for_each(|binary| {
+            let timed = [
+                "test",
+                "--release",
+                "--package",
+                "niobe-logos-cli",
+                "--test",
+                binary,
+            ];
+            cargo(&timed).or_else(|_| cargo(&timed))
+        })
 }
 
 /// `flags` with `-D warnings` added, unless they already deny warnings.

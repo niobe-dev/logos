@@ -147,6 +147,7 @@ pub fn resolve(files: &[ReadFile<'_>]) -> Resolution {
                             kind: reference.kind(),
                             known: Known::BestEffort(label),
                             route: Route::Unwritten,
+                            line: Some(reference.line()),
                         },
                     });
                 }

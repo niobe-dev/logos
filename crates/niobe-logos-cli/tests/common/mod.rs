@@ -18,7 +18,7 @@ use std::time::{Duration, SystemTime};
 
 use niobe_logos_cli::indexing::{self, Listed, Report};
 use niobe_logos_index::Index;
-use niobe_logos_repo::Git;
+use niobe_logos_repo::{Git, Limits};
 use niobe_logos_syntax::{FileItems, Languages, PARSER, ReadFile, resolve};
 
 /// A directory of its own under the system's temporary directory, taken
@@ -321,4 +321,44 @@ pub fn lay_out_attention(scratch: &Scratch, niobe: bool) -> PathBuf {
         fs::write(at, rooted(fs::read_to_string(path).expect("a transcript"))).expect("written");
     }
     config
+}
+
+/// The Rust files `source` lists, with their bytes.
+pub fn rust_of(source: &Path) -> Vec<(String, Vec<u8>)> {
+    let texts: Vec<(String, Vec<u8>)> = git()
+        .list(source, Limits::default())
+        .expect("git lists the source tree")
+        .paths()
+        .iter()
+        .map(|path| path.as_str().to_owned())
+        .filter(|path| path.ends_with(".rs"))
+        .filter_map(|path| fs::read(source.join(&path)).ok().map(|bytes| (path, bytes)))
+        .collect();
+    assert!(!texts.is_empty(), "the source tree holds Rust files");
+    texts
+}
+
+/// Commits what `scratch` holds and dates it an hour back, as a working
+/// tree's files are that were not saved a moment ago, then has git note
+/// the new dates, as any `git status` run in a checkout does; otherwise
+/// every question the index asks has git hash every file again, which no
+/// checkout in use does.
+pub fn settle(scratch: &Scratch) {
+    scratch.git(&["init", "-q"]);
+    scratch.commit_all();
+    scratch.age();
+    scratch.git(&["update-index", "-q", "--refresh"]);
+}
+
+/// Lays out a copy of `source`'s Rust files.
+pub fn copied(scratch: &Scratch, source: &Path) -> Vec<String> {
+    let written = rust_of(source)
+        .into_iter()
+        .map(|(path, text)| {
+            scratch.write(&path, &text);
+            path
+        })
+        .collect();
+    settle(scratch);
+    written
 }

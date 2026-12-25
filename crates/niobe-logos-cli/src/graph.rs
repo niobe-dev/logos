@@ -91,6 +91,18 @@ impl Loaded {
         self.items.iter().map(|(path, _, items)| (path, items))
     }
 
+    /// Whether a compiler read the file at `path` as it is now: `None` where
+    /// none read it, and `Some(false)` where one read it and it has changed
+    /// since.
+    #[must_use]
+    pub fn compiled_now(&self, path: &RepoPath) -> Option<bool> {
+        let compiled = self
+            .documents
+            .iter()
+            .find(|(compiled, _, _)| compiled == path)?;
+        Some(content_now(&self.snapshot, path) == Some(compiled.1))
+    }
+
     /// How many stored records could not be read back, each file's left out
     /// or left to the syntax tier.
     #[must_use]
@@ -444,6 +456,7 @@ fn imported_paths(
                     kind: reference.kind(),
                     known: Known::BestEffort(label.clone()),
                     route: Route::Direct,
+                    line: Some(reference.line()),
                 });
             }
         }
@@ -506,6 +519,7 @@ fn http_paths(files: &[File<'_>], parts: &Parts) -> Vec<Use> {
                         kind: LinkKind::Calls,
                         known: Known::BestEffort(label.clone()),
                         route: Route::Direct,
+                        line: Some(request.line()),
                     });
                 }
             }
@@ -1116,6 +1130,7 @@ fn files_named(
         kind,
         known: Known::Exact,
         route: Route::Unwritten,
+        line: Some(at.line()),
     });
 }
 
@@ -1269,6 +1284,7 @@ fn joined(
         kind,
         known: by.map_or(Known::Exact, Known::BestEffort),
         route,
+        line: Some(at.line()),
     }
 }
 

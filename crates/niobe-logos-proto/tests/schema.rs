@@ -14,11 +14,12 @@
 )]
 
 use niobe_logos_proto::answer::{
-    AgentEdits, AttentionRead, Boxes, ChangedSince, Code, CommitSeen, Compiler, Decided, Decision,
-    Decisions, Drawing, DrawnBox, DrawnGraph, DrawnLine, Edits, Generated, GraphRead, Held,
-    Introduced, Kept, Landed, LeftOut, Link, LinkEnds, Linked, Matrix, NodeRead, Part, Place,
-    Proof, ProofQuoted, ProofStands, Proofs, Quoted, QuotedText, RuleHeld, Tier, TokenRow, Totals,
-    Unread, Work, WorkRow,
+    AgentEdits, AttentionRead, Boxes, CardRead, ChangedSince, Code, CommitSeen, Compiler, Decided,
+    Decision, Decisions, Drawing, DrawnBox, DrawnGraph, DrawnLine, Edits, FindRead, Found,
+    Generated, GraphRead, Held, How, Introduced, Kept, Known, Landed, LeftOut, Lines, Link,
+    LinkEnds, Linked, Matrix, NodeRead, Part, Place, Proof, ProofQuoted, ProofStands, Proofs,
+    Provenance, Quoted, QuotedText, Ref, RefsRead, RuleHeld, Tier, TokenRow, Totals, Unread,
+    UsedBy, User, Work, WorkRow,
 };
 use niobe_logos_proto::ask::{By, Committed, Decide, Graph, Node, ServeDecide};
 use niobe_logos_proto::budget::Spend;
@@ -334,11 +335,109 @@ fn drawings() -> [Drawing; 2] {
     ]
 }
 
+fn lines() -> Lines {
+    Lines {
+        path: "src/shapes.rs".to_owned(),
+        first: 3,
+        last: 9,
+    }
+}
+
+fn card(full: bool) -> CardRead {
+    CardRead {
+        part: "rust . shapes 0.1.0 shapes/area().".to_owned(),
+        kind: "function".to_owned(),
+        name: "area()".to_owned(),
+        parent: full.then(|| "src/shapes.rs".to_owned()),
+        at: full.then(lines),
+        signature: full.then(|| "pub fn area(width: u32, height: u32) -> u32".to_owned()),
+        provenance: Provenance::Derived,
+        known: if full {
+            Known::BestEffort
+        } else {
+            Known::Exact
+        },
+        best_effort_because: if full {
+            vec!["1 of its 3 uses is read from the text alone".to_owned()]
+        } else {
+            Vec::new()
+        },
+        used_by: UsedBy {
+            parts: 2,
+            uses: 3,
+            exact: 2,
+            calls: 3,
+            references: 0,
+            imports: 0,
+            implements: 0,
+            provenance: Provenance::Derived,
+            users: vec![User {
+                part: "src/report.rs".to_owned(),
+                kind: "file".to_owned(),
+                uses: 2,
+                exact: 2,
+                known: Known::Exact,
+                provenance: Provenance::Derived,
+            }],
+            left_out: 1,
+        },
+        unread: if full {
+            vec!["parameters: not read".to_owned()]
+        } else {
+            Vec::new()
+        },
+    }
+}
+
+fn find(full: bool) -> FindRead {
+    FindRead {
+        text: "area".to_owned(),
+        found: vec![Found {
+            part: "src/area.rs".to_owned(),
+            kind: "file".to_owned(),
+            name: "area.rs".to_owned(),
+            at: full.then(lines),
+            provenance: Provenance::Derived,
+        }],
+        total: 4,
+        left_out: 3,
+    }
+}
+
+fn refs(full: bool) -> RefsRead {
+    RefsRead {
+        part: "src/shapes.rs".to_owned(),
+        kind: "file".to_owned(),
+        known: Known::BestEffort,
+        best_effort_because: if full {
+            vec!["read from the text alone".to_owned()]
+        } else {
+            Vec::new()
+        },
+        refs: vec![Ref {
+            from: "src/report.rs".to_owned(),
+            how: How::Imports,
+            path: full.then(|| "src/report.rs".to_owned()),
+            line: full.then_some(1),
+            known: Known::BestEffort,
+            rule: full.then(|| "same-name".to_owned()),
+            through: full.then(|| "src/lib.rs".to_owned()),
+            provenance: Provenance::Derived,
+        }],
+        total: 1,
+        exact: 0,
+        left_out: 0,
+    }
+}
+
 #[test]
 fn every_answer_holds_to_its_schema_with_every_field_and_with_none_it_may_leave_out() {
     for full in [true, false] {
         holds(ANSWERS_SCHEMA, &written(&node(full)));
         holds(ANSWERS_SCHEMA, &written(&graph(full)));
+        holds(ANSWERS_SCHEMA, &written(&card(full)));
+        holds(ANSWERS_SCHEMA, &written(&find(full)));
+        holds(ANSWERS_SCHEMA, &written(&refs(full)));
     }
     for drawing in drawings() {
         holds(
@@ -394,6 +493,18 @@ fn an_answer_with_a_field_its_schema_does_not_name_breaks_it() {
     let mut row = written(&node(false));
     row["work"]["with_parts_under"][0]["work"] = json!("chores");
     fails(ANSWERS_SCHEMA, &row);
+    let mut said = written(&card(false));
+    said["provenance"] = json!("guessed");
+    fails(ANSWERS_SCHEMA, &said);
+    let mut unsaid = written(&card(false));
+    unsaid["used_by"]["users"][0]
+        .as_object_mut()
+        .expect("an object")
+        .remove("provenance");
+    fails(ANSWERS_SCHEMA, &unsaid);
+    let mut how = written(&refs(false));
+    how["refs"][0]["how"] = json!("borrows");
+    fails(ANSWERS_SCHEMA, &how);
 }
 
 #[test]

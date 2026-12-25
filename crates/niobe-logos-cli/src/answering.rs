@@ -13,10 +13,11 @@ use niobe_logos_cli::freshness::Now;
 use niobe_logos_cli::graph::{self, Graph, Loaded};
 use niobe_logos_cli::history;
 use niobe_logos_cli::proofs;
+use niobe_logos_cli::reading::kind;
 use niobe_logos_cli::store::{self, Records};
 use niobe_logos_cli::worked::{Done, Worked};
 use niobe_logos_core::ids::{ModelId, SessionId};
-use niobe_logos_core::node::{NodeKind, Tree};
+use niobe_logos_core::node::Tree;
 use niobe_logos_core::time::Timestamp;
 use niobe_logos_core::work::{CodeChanges, WorkType};
 use niobe_logos_core::{About, Anchor, Attention, Author, CommitId, HeldBy, NodeId, Tokens};
@@ -149,13 +150,13 @@ const fn place_of(private: bool) -> Place {
 
 /// The repository as an answer reads it: indexed again where it changed,
 /// and its graph built.
-struct Read {
-    here: Here,
-    loaded: Loaded,
-    graph: Graph,
+pub(crate) struct Read {
+    pub(crate) here: Here,
+    pub(crate) loaded: Loaded,
+    pub(crate) graph: Graph,
 }
 
-fn read() -> Result<Read, Failure> {
+pub(crate) fn read() -> Result<Read, Failure> {
     let mut here = place()?;
     index_syntax(&mut here, Instant::now())?;
     let loaded = graph::load(&here.index, &here.root)
@@ -698,16 +699,6 @@ fn part(tree: &Tree, id: &NodeId, totals: Totals) -> Part {
             .unwrap_or_default(),
         children: tree.children(id).count(),
         totals,
-    }
-}
-
-const fn kind(kind: NodeKind) -> &'static str {
-    match kind {
-        NodeKind::Folder => "folder",
-        NodeKind::File => "file",
-        NodeKind::Namespace => "module",
-        NodeKind::Type => "type",
-        NodeKind::Function => "function",
     }
 }
 

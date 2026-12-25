@@ -65,6 +65,9 @@ pub(super) fn uses(files: &[File<'_>], parts: &Parts) -> Vec<Use> {
                         kind: LinkKind::Calls,
                         known: Known::BestEffort(label.clone()),
                         route: Route::Direct,
+                        // A native method is joined to its implementation by
+                        // its name alone: no line of either writes the use.
+                        line: None,
                     });
                 }
             }

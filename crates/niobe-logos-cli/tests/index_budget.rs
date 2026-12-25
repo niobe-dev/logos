@@ -22,8 +22,7 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use common::{Scratch, git, index_into, listed};
-use niobe_logos_repo::Limits;
+use common::{Scratch, copied, index_into, listed, rust_of, settle};
 
 /// The tree the budgets are set for: the Rust files of a workspace of
 /// about the size of Niobe's, 227 files and 10.9 MB.
@@ -33,33 +32,6 @@ const BYTES: usize = 10_900_000;
 /// Held while a test times, so the tests of this binary take turns rather
 /// than share the cores they are timed on.
 static TURN: Mutex<()> = Mutex::new(());
-
-/// The Rust files `source` lists, with their bytes.
-fn rust_of(source: &Path) -> Vec<(String, Vec<u8>)> {
-    let texts: Vec<(String, Vec<u8>)> = git()
-        .list(source, Limits::default())
-        .expect("git lists the source tree")
-        .paths()
-        .iter()
-        .map(|path| path.as_str().to_owned())
-        .filter(|path| path.ends_with(".rs"))
-        .filter_map(|path| fs::read(source.join(&path)).ok().map(|bytes| (path, bytes)))
-        .collect();
-    assert!(!texts.is_empty(), "the source tree holds Rust files");
-    texts
-}
-
-/// Commits what `scratch` holds and dates it an hour back, as a working
-/// tree's files are that were not saved a moment ago, then has git note
-/// the new dates, as any `git status` run in a checkout does; otherwise
-/// every question the index asks has git hash every file again, which no
-/// checkout in use does.
-fn settle(scratch: &Scratch) {
-    scratch.git(&["init", "-q"]);
-    scratch.commit_all();
-    scratch.age();
-    scratch.git(&["update-index", "-q", "--refresh"]);
-}
 
 /// Lays out `files` Rust files holding `bytes` between them, each made of
 /// `source`'s Rust files one after another and opening with a line of its
@@ -78,19 +50,6 @@ fn sized_like(scratch: &Scratch, source: &Path, files: usize, bytes: usize) -> V
             }
             scratch.write(&at, &made);
             at
-        })
-        .collect();
-    settle(scratch);
-    written
-}
-
-/// Lays out a copy of `source`'s Rust files.
-fn copied(scratch: &Scratch, source: &Path) -> Vec<String> {
-    let written = rust_of(source)
-        .into_iter()
-        .map(|(path, text)| {
-            scratch.write(&path, &text);
-            path
         })
         .collect();
     settle(scratch);

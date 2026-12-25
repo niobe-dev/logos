@@ -50,6 +50,9 @@ pub struct Use {
     pub known: Known,
     /// The way the name came to where it is used.
     pub route: Route,
+    /// The line of the file holding `from` the use is written on, counted
+    /// from 1; `None` where what read it named no line.
+    pub line: Option<usize>,
 }
 
 /// The way a name came to where it is used.
@@ -344,6 +347,7 @@ mod tests {
             kind,
             known: Known::Exact,
             route,
+            line: None,
         }
     }
 

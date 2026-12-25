@@ -18,6 +18,7 @@ mod naming;
 mod node_command;
 mod proofs_command;
 mod proving;
+mod reading_command;
 mod registering;
 mod serving;
 mod sessioning;
@@ -121,6 +122,22 @@ commands:
              clear of the others and of the boxes. --json gives the level an
              agent's graph tool is given and, beside it, each box's place and
              size in cells and each line's route, or the matrix
+  card <part> [--json]
+             what <part> is — its kind, where it is written, its signature as
+             written — and the parts that use it, the most first, the first
+             five named and the rest counted. Each line ends in where its fact
+             came from, and the card says whether a compiler read it all as it
+             is now or why it is a best effort. Parameters are not read
+  find <text> [--json]
+             the parts whose names hold <text>, case ignored, a name that is
+             <text> first, then one that opens with it; the first fifty listed
+             and the rest counted
+  refs <part> [--json]
+             every use of <part> and the parts under it from outside it,
+             where each is written, by path and line: who uses it, how, and
+             whether a compiler resolved it; the first two hundred listed and
+             the rest counted. --json for these three gives the shape
+             schema/answers.schema.json publishes
   decisions [<part>]
              the decisions on <part>, the repository's root where none is
              given, and on everything under it, counted by the parts under it
@@ -234,6 +251,21 @@ enum Request {
         part: Option<OsString>,
         json: bool,
     },
+    /// What a part is and who uses it, as text or as JSON.
+    Card {
+        part: OsString,
+        json: bool,
+    },
+    /// The parts whose names hold a text, as text or as JSON.
+    Find {
+        text: OsString,
+        json: bool,
+    },
+    /// Every use of a part, where it is written, as text or as JSON.
+    Refs {
+        part: OsString,
+        json: bool,
+    },
     /// The shared records laid out and the MCP server registered: with the
     /// user's harnesses where `user`, else in the repository's files.
     Init {
@@ -244,8 +276,8 @@ enum Request {
     /// The same answers served as JSON-RPC lines, for a program driving an
     /// agent.
     Serve,
-    /// `decide` with no decision given.
-    NoDecision,
+    /// A command given without what it needs, said in these words.
+    Needs(&'static str),
     /// No argument at all.
     Nothing,
     /// An argument `logos` does not know, as it was given.
@@ -270,11 +302,14 @@ fn request(mut args: impl Iterator<Item = OsString>) -> Request {
         };
         return Request::Graph { part, json };
     }
+    if first == "card" || first == "find" || first == "refs" {
+        return reading_request(&first, args);
+    }
     if first == "decide" {
         return match deciding::parse(args) {
             Ok(asked) => Request::Decide(Box::new(asked)),
             Err(deciding::Refused::Argument(argument)) => Request::Unknown(argument),
-            Err(deciding::Refused::NoWhat) => Request::NoDecision,
+            Err(deciding::Refused::NoWhat) => Request::Needs("decide needs what was decided"),
         };
     }
     let second = args.next();
@@ -308,7 +343,24 @@ fn request(mut args: impl Iterator<Item = OsString>) -> Request {
     }
 }
 
-/// `node`'s and `graph`'s arguments: a part and `--json`, each at most
+/// `card`'s, `find`'s or `refs`'s arguments, each of which needs the part
+/// or the text it reads.
+fn reading_request(command: &OsString, args: impl Iterator<Item = OsString>) -> Request {
+    let (asked, json) = match part_and_json(args) {
+        Ok(asked) => asked,
+        Err(extra) => return Request::Unknown(extra),
+    };
+    match (command.to_str(), asked) {
+        (Some("card"), Some(part)) => Request::Card { part, json },
+        (Some("find"), Some(text)) => Request::Find { text, json },
+        (Some("refs"), Some(part)) => Request::Refs { part, json },
+        (Some("find"), None) => Request::Needs("find needs the text a name holds"),
+        (Some("card"), None) => Request::Needs("card needs the part it is of"),
+        _ => Request::Needs("refs needs the part whose uses it lists"),
+    }
+}
+
+/// `node`'s, `graph`'s and the reading commands' arguments: a part and `--json`, each at most
 /// once, in either order; the first argument past those otherwise.
 fn part_and_json(
     args: impl Iterator<Item = OsString>,
@@ -345,17 +397,17 @@ fn main() -> ExitCode {
         Request::Proofs(part) => answered(proofs_command::run_proofs(part.as_deref())),
         Request::Node { part, json } => answered(node_command::run_node(part.as_deref(), json)),
         Request::Graph { part, json } => answered(graph_command::run_graph(part.as_deref(), json)),
+        Request::Card { part, json } => answered(reading_command::run_card(&part, json)),
+        Request::Find { text, json } => answered(reading_command::run_find(&text, json)),
+        Request::Refs { part, json } => answered(reading_command::run_refs(&part, json)),
         Request::Init { user } => answered(deciding::run_init(match user {
             true => registering::Scope::User,
             false => registering::Scope::Project,
         })),
         Request::Mcp => answered(serving::run_mcp()),
         Request::Serve => answered(serving::run_serve()),
-        Request::NoDecision => (
-            writeln!(
-                io::stderr().lock(),
-                "logos: decide needs what was decided\n\n{HELP}"
-            ),
+        Request::Needs(what) => (
+            writeln!(io::stderr().lock(), "logos: {what}\n\n{HELP}"),
             ExitCode::from(USAGE_ERROR),
         ),
         Request::Nothing => (
@@ -1286,7 +1338,10 @@ mod tests {
             asked(&["decisions", "src"]),
             Request::Decisions(Some(OsString::from("src")))
         );
-        assert_eq!(asked(&["decide"]), Request::NoDecision);
+        assert_eq!(
+            asked(&["decide"]),
+            Request::Needs("decide needs what was decided")
+        );
         assert!(matches!(
             asked(&["decide", "Refuse it."]),
             Request::Decide(_)
@@ -1298,6 +1353,48 @@ mod tests {
         assert_eq!(
             asked(&["indexes"]),
             Request::Unknown(OsString::from("indexes"))
+        );
+    }
+
+    #[test]
+    fn a_reading_command_takes_what_it_reads_and_json_in_either_order() {
+        assert_eq!(
+            asked(&["card", "src/a.rs:3"]),
+            Request::Card {
+                part: "src/a.rs:3".into(),
+                json: false
+            }
+        );
+        assert_eq!(
+            asked(&["find", "--json", "load"]),
+            Request::Find {
+                text: "load".into(),
+                json: true
+            }
+        );
+        assert_eq!(
+            asked(&["refs", "Index", "--json"]),
+            Request::Refs {
+                part: "Index".into(),
+                json: true
+            }
+        );
+        assert_eq!(asked(&["refs", "a", "b"]), Request::Unknown("b".into()));
+    }
+
+    #[test]
+    fn a_reading_command_without_what_it_reads_says_so() {
+        assert_eq!(
+            asked(&["card"]),
+            Request::Needs("card needs the part it is of")
+        );
+        assert_eq!(
+            asked(&["find", "--json"]),
+            Request::Needs("find needs the text a name holds")
+        );
+        assert_eq!(
+            asked(&["refs"]),
+            Request::Needs("refs needs the part whose uses it lists")
         );
     }
 }

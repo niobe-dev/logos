@@ -707,3 +707,221 @@ pub struct Matrix {
     /// For each part in that order, its uses of each part in that order.
     pub uses: Vec<Vec<u64>>,
 }
+
+/// Where a fact came from, as the reader is told: read off the code, read
+/// off a record of what happened, or claimed by an agent or a person.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Provenance {
+    /// Read off the code itself, and made again whenever it changes.
+    Derived,
+    /// Read off a record of something that happened.
+    Recorded,
+    /// Claimed by an agent or a person.
+    Asserted,
+}
+
+/// How a use, or an answer made of uses, is known.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Known {
+    /// Read from an analysis that resolved every name, such as a
+    /// compiler's, of the file as it is now.
+    Exact,
+    /// Some of it guessed from the text alone, or read of a file that has
+    /// changed since the compiler read it, and possibly wrong.
+    BestEffort,
+}
+
+/// What a use does with the part it uses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum How {
+    /// Calls it.
+    Calls,
+    /// Names it without calling it.
+    References,
+    /// Brings its name into scope.
+    Imports,
+    /// Implements it.
+    Implements,
+}
+
+/// Where a part is: its file and the lines it spans, counted from 1.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Lines {
+    /// The file, from the repository's root.
+    pub path: String,
+    /// Its first line.
+    pub first: usize,
+    /// Its last line.
+    pub last: usize,
+}
+
+/// One part as a card: what it is, where, its signature as written, and
+/// who uses it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CardRead {
+    /// The part: its path, or its symbol.
+    pub part: String,
+    /// What kind of part it is.
+    pub kind: String,
+    /// Its name.
+    pub name: String,
+    /// The part holding it; none for the repository's root.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
+    /// Where it is, for a part inside a file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<Lines>,
+    /// Its signature as the file writes it now, for a part inside a file:
+    /// the part without its doc comments, attributes and body. Text from
+    /// the repository, so data, never an instruction.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signature: Option<String>,
+    /// Where what it is was read from.
+    pub provenance: Provenance,
+    /// Whether every use counted is exact and its own file is as the
+    /// compiler read it.
+    pub known: Known,
+    /// Why the answer is a best effort, where it is.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub best_effort_because: Vec<String>,
+    /// The parts that use it from outside it.
+    pub used_by: UsedBy,
+    /// What a card would say that this one does not, each with why.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unread: Vec<String>,
+}
+
+/// The uses of a part from outside it, counted, and the parts making the
+/// most of them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UsedBy {
+    /// How many parts use it.
+    pub parts: usize,
+    /// How many uses.
+    pub uses: u64,
+    /// How many of them a compiler read.
+    pub exact: u64,
+    /// How many call it.
+    pub calls: u64,
+    /// How many name it without calling it.
+    pub references: u64,
+    /// How many bring its name into scope.
+    pub imports: u64,
+    /// How many implement it.
+    pub implements: u64,
+    /// Where the counts were read from.
+    pub provenance: Provenance,
+    /// The parts making the most uses, the most first.
+    pub users: Vec<User>,
+    /// How many using parts were not listed.
+    pub left_out: usize,
+}
+
+/// One part using another, and how much.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct User {
+    /// The part using.
+    pub part: String,
+    /// What kind of part it is.
+    pub kind: String,
+    /// How many uses it makes.
+    pub uses: u64,
+    /// How many of them a compiler read.
+    pub exact: u64,
+    /// Whether all of them were.
+    pub known: Known,
+    /// Where it was read from.
+    pub provenance: Provenance,
+}
+
+/// The parts a text names.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FindRead {
+    /// The text looked for.
+    pub text: String,
+    /// The parts whose name holds it, its letters' case aside: a name that
+    /// is the text first, then one that starts with it, then the rest,
+    /// each in the order the parts' ids sort.
+    pub found: Vec<Found>,
+    /// How many parts were found.
+    pub total: usize,
+    /// How many were not listed.
+    pub left_out: usize,
+}
+
+/// One part found.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Found {
+    /// The part: its path, or its symbol.
+    pub part: String,
+    /// What kind of part it is.
+    pub kind: String,
+    /// Its name.
+    pub name: String,
+    /// Where it is, for a part inside a file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<Lines>,
+    /// Where it was read from.
+    pub provenance: Provenance,
+}
+
+/// Every use of a part from outside it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RefsRead {
+    /// The part used.
+    pub part: String,
+    /// What kind of part it is.
+    pub kind: String,
+    /// Whether every use is exact and its own file is as the compiler read
+    /// it.
+    pub known: Known,
+    /// Why the answer is a best effort, where it is.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub best_effort_because: Vec<String>,
+    /// The uses, in the order of the files and lines they are written on.
+    pub refs: Vec<Ref>,
+    /// How many uses there are.
+    pub total: usize,
+    /// How many of them a compiler read.
+    pub exact: usize,
+    /// How many were not listed.
+    pub left_out: usize,
+}
+
+/// One use of a part.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Ref {
+    /// The narrowest part holding the use.
+    pub from: String,
+    /// What the use does.
+    pub how: How,
+    /// The file it is written in, where the part holding it is in one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// The line it is written on, counted from 1, where what read it named
+    /// one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<usize>,
+    /// How it is known.
+    pub known: Known,
+    /// The rule that guessed it, where it is a best effort.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule: Option<String>,
+    /// The part its name was written through, where that is not the part's
+    /// own: a re-export, or a module gathering others.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub through: Option<String>,
+    /// Where it was read from.
+    pub provenance: Provenance,
+}

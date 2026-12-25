@@ -135,6 +135,7 @@ fn random_uses(random: &mut Seeded, laid: &Laid) -> Vec<Use> {
                     laid.containers[random.below(laid.containers.len().min(3))].clone(),
                 ),
             },
+            line: None,
         })
         .collect()
 }

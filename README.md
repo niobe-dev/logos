@@ -67,7 +67,11 @@ all of it for one part, named by its path, its symbol, a `path:line` or a name, 
 `logos graph [<part>]` draws one level — the parts directly under a part and the links between
 them — in box characters, a part above the parts it uses wherever the links allow, or gives it as
 the matrix of its uses where it holds more than 40 parts or no picture keeps every line clear of
-the others and of the boxes. And it
+the others and of the boxes. `logos card <part>` says what a part is — its kind, where it is
+written, its signature — and who uses it, the most first; `logos find <text>` lists the parts
+whose names hold a text; `logos refs <part>` lists every use of a part by path and line. Every
+line of the three ends in where its fact came from, and each says whether a compiler read it all
+as it is now or why it is a best effort; a part's parameters are not read. And it
 reads the reports [code-proof](https://github.com/facebookresearch/code-proof) leaves in a
 repository onto the functions they checked, saying whether each function still reads as the run
 read it and what holds a decision's rule, a report being its agent's check of its own encoding of

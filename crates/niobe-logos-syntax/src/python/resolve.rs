@@ -62,6 +62,7 @@ pub(crate) fn resolve(files: &[ReadFile<'_>]) -> Resolution {
                             kind,
                             known: Known::BestEffort(label),
                             route: Route::Unwritten,
+                            line: Some(reference.line()),
                         },
                     );
                 }
