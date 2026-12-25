@@ -120,7 +120,7 @@ fn read(source: &str) -> Result<FileItems, SyntaxError> {
     parser
         .set_language(&tree_sitter_graphql::LANGUAGE.into())
         .map_err(|_| SyntaxError::Parser)?;
-    let tree = parser.parse(source, None).ok_or(SyntaxError::Parser)?;
+    let tree = crate::parsing::parsed(&mut parser, source)?;
     let definitions = top(tree.root_node());
     let mut reader = Reader {
         source: source.as_bytes(),

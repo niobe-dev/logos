@@ -352,7 +352,7 @@ pub(crate) fn read_in(
             .set_included_ranges(ranges)
             .map_err(|_| SyntaxError::Parser)?;
     }
-    let tree = parser.parse(source, None).ok_or(SyntaxError::Parser)?;
+    let tree = crate::parsing::parsed(&mut parser, source)?;
     let mut reader = Reader {
         grammar: &SCRIPT,
         source: source.as_bytes(),

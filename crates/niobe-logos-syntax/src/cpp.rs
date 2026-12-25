@@ -245,7 +245,7 @@ fn read(source: &str, path: &str) -> Result<FileItems, SyntaxError> {
     parser
         .set_language(&grammar)
         .map_err(|_| SyntaxError::Parser)?;
-    let tree = parser.parse(source, None).ok_or(SyntaxError::Parser)?;
+    let tree = crate::parsing::parsed(&mut parser, source)?;
     let root = tree.root_node();
     let mut reader = Reader {
         grammar: &CPP,

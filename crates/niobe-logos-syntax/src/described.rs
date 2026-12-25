@@ -259,9 +259,9 @@ impl Language for Described {
         )
         .map_err(SyntaxError::Name)?;
         let mut parser = self.take()?;
-        let tree = parser.parse(source, None);
+        let tree = crate::parsing::parsed(&mut parser, source);
         self.give_back(parser);
-        let tree = tree.ok_or(SyntaxError::Parser)?;
+        let tree = tree?;
         let table = self.description.table();
         let grammar = table.grammar();
         let mut reader = Reader {

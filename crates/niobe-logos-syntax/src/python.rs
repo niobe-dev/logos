@@ -189,7 +189,7 @@ fn read(source: &str, place: &Place, reading: Reading) -> Result<FileItems, Synt
     parser
         .set_language(&tree_sitter_python::LANGUAGE.into())
         .map_err(|_| SyntaxError::Parser)?;
-    let tree = parser.parse(source, None).ok_or(SyntaxError::Parser)?;
+    let tree = crate::parsing::parsed(&mut parser, source)?;
     let mut reader = Reader {
         grammar: &PYTHON,
         source: source.as_bytes(),

@@ -142,6 +142,15 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   line the narrowest part holding it, none inside another, and whether a line is in no part; its
   constructors (`Span::new`, `Item::new`, `FileItems::new`) build parts for a language read
   without tree-sitter, refusing two parts of one name and a part whose parent is none.
+  `parsing.rs` is every tree-sitter parse, held to work in proportion to the file and counted
+  rather than timed, so the same bytes read alike on any machine: the bytes the lexer is handed,
+  in chunks of 4 KiB so that it asks again each time it scans past one, to 64 for each byte of
+  the file and a mebibyte at least, and the parser's progress checks to 1,000 a kibibyte and
+  10,000 at least; past either the file is left unread as `SyntaxError::Costly`. Measured on the
+  syntax suite's fixtures and on this repository and Niobe's, a file of 4 KiB or more was handed
+  at most 13 times its bytes and a parse made at most 35 checks a kibibyte; unbounded, a Rust
+  file of raw strings opened and never closed took two minutes for 180 KB and a Swift file of
+  unclosed comments nine, each now refused within the bound (`tests/costly.rs`).
   `language.rs` is the seam every language is read through: a `Language` names itself, claims a
   file by its path, names the parser its stores are kept under, may name the files its packages
   are named in (`Manifest`), places a file in a package and module among its `Surroundings` —

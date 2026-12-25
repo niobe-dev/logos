@@ -43,6 +43,7 @@ mod language;
 mod layout;
 mod mdx;
 mod objc;
+mod parsing;
 mod php;
 mod prisma;
 mod proto;
@@ -81,6 +82,7 @@ pub use language::{
 pub use layout::{Place, place};
 pub use mdx::{MDX_PARSER, Mdx};
 pub use objc::{MATLAB, OBJC_PARSER, ObjectiveC, objective_c};
+pub use parsing::{CHECKS_PER_KIB, HANDED_PER_BYTE};
 pub use php::{PHP_PARSER, Php};
 pub use prisma::{PRISMA_PARSER, Prisma};
 pub use proto::{PROTO_PARSER, Protobuf};
@@ -496,6 +498,10 @@ pub enum SyntaxError {
     TooLarge,
     /// The parser gave no tree.
     Parser,
+    /// The parser was stopped past the work a file of its size is allowed:
+    /// [`CHECKS_PER_KIB`] of tree-sitter's progress checks a kibibyte, or
+    /// [`HANDED_PER_BYTE`] times its bytes handed to the lexer.
+    Costly,
     /// The package or a module path cannot be written in a symbol.
     Name(SymbolError),
     /// A language's reader said parts no tree can hold, and why.
@@ -512,6 +518,12 @@ impl fmt::Display for SyntaxError {
         match self {
             Self::TooLarge => write!(f, "the file is larger than {LARGEST} bytes"),
             Self::Parser => f.write_str("the parser gave no tree"),
+            Self::Costly => write!(
+                f,
+                "the parser was stopped past the work a file of its size takes: \
+                 {CHECKS_PER_KIB} progress checks a kibibyte, or {HANDED_PER_BYTE} \
+                 times its bytes handed to the lexer"
+            ),
             Self::Name(error) => write!(f, "a name cannot be written in a symbol: {error}"),
             Self::Parts(why) => write!(f, "the parts read cannot be kept: {why}"),
             Self::Grammar => f.write_str("the language's grammar could not be compiled"),
