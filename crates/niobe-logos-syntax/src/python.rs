@@ -128,7 +128,12 @@ impl Language for Python {
                     OsString::from("--quiet"),
                 ]
             }),
-            environment: |_| Vec::new(),
+            // It runs at the root, where Python puts the directory it runs
+            // in first on the path it imports from, so a module the
+            // repository holds could stand in for one of the standard
+            // library's in any Python it starts; this keeps that directory
+            // off the path (Python 3.11 and later).
+            environment: |_| vec![("PYTHONSAFEPATH", OsString::from("1"))],
             files: |_| vec![(ENVIRONMENT, "[]\n".to_owned())],
             before: None,
         })

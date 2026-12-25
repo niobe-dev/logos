@@ -127,8 +127,9 @@ fn pycalls() -> Scratch {
 
 /// A stand-in `scip-python` in the stand-ins' directory, which appends
 /// where it ran and its arguments to `mark` and, where the environment
-/// file it was handed names no package, runs `then` with `$10` the file it
-/// was asked to write.
+/// file it was handed names no package and it was told to keep Python off
+/// the directory it runs in, runs `then` with `$10` the file it was asked
+/// to write.
 fn python_stand_in(scratch: &Scratch, then: &str) -> PathBuf {
     let bin = scratch.cache("bin");
     fs::create_dir_all(&bin).expect("a directory is made");
@@ -136,7 +137,7 @@ fn python_stand_in(scratch: &Scratch, then: &str) -> PathBuf {
     write_executable(
         &bin.join("scip-python"),
         &format!(
-            "#!/bin/sh\necho \"$PWD|scip-python|$*\" >> '{}'\n[ \"$(cat \"$8\")\" = '[]' ] || exit 3\n{then}\n",
+            "#!/bin/sh\necho \"$PWD|scip-python|$*\" >> '{}'\n[ \"$(cat \"$8\")\" = '[]' ] || exit 3\n[ \"$PYTHONSAFEPATH\" = 1 ] || exit 4\n{then}\n",
             mark.display()
         ),
     );

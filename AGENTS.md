@@ -220,7 +220,9 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   <root package> --project-version . --environment <an empty list> --output <file> --quiet`: a
   version given, it asks git for none, and handed an environment naming no package, it asks pip
   for none, so the one program it starts is the `python3` on `PATH`, asked for its search paths,
-  and it runs none of the project's code. `script.rs` is `TypeScript` (`.ts`, `.tsx`, `.mts`,
+  with `PYTHONSAFEPATH=1` so that the root it runs in is not put on the path that Python imports
+  from — a module the repository holds standing in for one of the standard library's — and it
+  runs none of the project's code (on Python 3.11 and later, which read that variable). `script.rs` is `TypeScript` (`.ts`, `.tsx`, `.mts`,
   `.cts`) and `JavaScript` (`.js`, `.jsx`, `.mjs`, `.cjs`), each read with tree-sitter's grammar
   of the file's dialect — TSX's for `.tsx` and JavaScript's, which reads JSX, for the rest of
   JavaScript's — and named as scip-typescript 0.6.2 names a part when handed every folder holding
@@ -1242,8 +1244,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   answering; a file edited while it ran left to the syntax tier; a repository of no language with
   an indexer told so by `links` and refused by `--precise` with none started; and against a
   stand-in `scip-python` writing the `pycalls` index: a Python repository compiled, run in the
-  repository with its arguments and an environment file naming no package, writing nothing
-  there; Rust and Python in one repository, both answers kept and listed; and one of the two
+  repository with its arguments, an environment file naming no package and `PYTHONSAFEPATH`
+  set, writing nothing there; Rust and Python in one repository, both answers kept and listed; and one of the two
   failing, the other's kept and the failure said; and against a stand-in `scip-typescript`
   writing the `tscalls` index: TypeScript and JavaScript compiled by one run, handed every
   project the deepest first, writing nothing in the repository, its links the README's; and
