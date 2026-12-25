@@ -84,6 +84,19 @@ read as parts (`logos languages` lists them), and a SCIP indexer the description
 uses to them; the format is in
 [`docs/languages.md`](docs/languages.md). `logos --help` lists every command.
 
+## Installing
+
+```sh
+curl -fsSL https://github.com/niobe-dev/logos/releases/latest/download/install.sh | sh
+```
+
+On macOS (arm64, x86_64) or Linux (x86_64, arm64), the script checks the archive against the
+SHA-256 published beside it and puts `logos` in `~/.local/bin`; `LOGOS_INSTALL_DIR` puts it
+elsewhere and `LOGOS_VERSION` picks a release. It edits no shell profile and asks for no `sudo`.
+
+[Niobe](https://github.com/niobe-dev/niobe)'s installer installs `logos` beside `niobe` the same
+way, and `niobe doctor` says which one a session starts.
+
 ## Building
 
 Rust 1.95 or later, and `cmake`, which the WebAssembly runtime's build runs to write its C

@@ -1354,7 +1354,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   `version.rs` is the workspace version: the places the root manifest writes it, and what the
   conventional-commit subjects since the last release tag call for (§8). `headers.rs` is the
   copyright header each file type carries (§5), `network.rs` the names the layering check reads
-  the tree for (§2.3), and `audit.rs` the sweep over whole-line comments for a section banner, a
+  the tree for (§2.3), `formula.rs` the Homebrew formula written from the SHA-256 files a
+  release published, which the release workflow commits to the tap, and `audit.rs` the sweep over whole-line comments for a section banner, a
   reference to planning outside the repository or a `FIXME`, `HACK` or `XXX` (§4), each failing
   the gate; the gate lints `install.sh` with `shellcheck -s sh`, and where `CI` is set a missing
   shellcheck fails it.
@@ -1364,6 +1365,12 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   a directory in the way; `LOGOS_VERSION` picks a release and `LOGOS_DOWNLOAD_URL` another place
   to fetch from. `crates/niobe-logos-cli/tests/install.rs` runs it against a release laid out on
   disk.
+- **`.github/workflows/release.yml`** — a tag `v<version>` runs the gate on macOS and Linux,
+  builds macOS (arm64, x86_64) and static musl Linux (x86_64, arm64) binaries and publishes them,
+  with their checksums and `install.sh`, as a GitHub Release, then commits the Homebrew formula
+  for it to the tap and fails red where it cannot. The tag must equal the workspace version, and
+  an annotated tag's own message is what the release page says. Run by hand it builds the
+  archives and publishes nothing. No crate is published.
 
 ### 1.1 Layering (BINDING)
 
@@ -1709,8 +1716,9 @@ green, and the real mismatch surfaces a round later. Before editing a line to fi
 
 The workspace carries one version, in `[workspace.package]`; every crate inherits it and the
 binary's `--version` prints it. A release is the tag `v<version>`, which has to equal the
-workspace version, so the two move in one commit and never separately. No workflow builds or
-publishes anything from a tag yet.
+workspace version, so the two move in one commit and never separately: the release workflow
+refuses a tag that names another version, and an annotated tag's own message is what the release
+page says.
 
 Semantic versioning, with the 0.x contract written down: while the major version is `0`, `0.MINOR`
 is the compatibility unit, so a breaking change moves the **minor**, and the patch stays fixes

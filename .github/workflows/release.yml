@@ -1,0 +1,242 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) Viacheslav Shynkarenko
+
+# Builds the logos binary for every target install.sh knows and publishes it to
+# a GitHub Release, with a SHA-256 beside each archive and the installer itself,
+# so that `releases/latest/download/install.sh` is always the script that
+# matches the archives next to it.
+#
+# A pushed tag `v<version>` publishes; the tag must equal the workspace version,
+# so the binary's `--version` says what the release is called. Run by hand, the
+# workflow builds and uploads the archives as workflow artifacts and publishes
+# nothing, which is how a change to this file is tried.
+
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+# Read-only by default; the one job that publishes asks for more.
+permissions:
+  contents: read
+
+jobs:
+  # The whole gate, on the commit the tag names and on both systems a binary
+  # ships for, as CI runs it: a tag pushed on a commit CI never saw green, or
+  # saw red on either, publishes nothing.
+  gate:
+    name: Gate (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: true
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    env:
+      RUSTFLAGS: -D warnings
+      # The same compiler as CI's gate, for the same reason.
+      RUSTUP_TOOLCHAIN: "1.99.1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install the toolchain
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt,clippy
+
+      # The gate lints install.sh with shellcheck, which `CI` makes
+      # mandatory, and the macOS image does not carry it.
+      - name: Install shellcheck where the image lacks it
+        run: command -v shellcheck || { if [ "$RUNNER_OS" = macOS ]; then brew install shellcheck; else sudo apt-get install -y shellcheck; fi; }
+
+      # Untimed, for the reason CI's gate is: a hosted runner's times move by
+      # tens of percent between runs of one commit.
+      - name: The gate
+        run: cargo xtask ci
+        env:
+          LOGOS_UNTIMED: "1"
+
+  build:
+    name: ${{ matrix.target }}
+    needs: gate
+    runs-on: ${{ matrix.os }}
+    env:
+      # The compiler the gate passed, so the binaries published are built by
+      # the one their tests ran under.
+      RUSTUP_TOOLCHAIN: "1.99.1"
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            os: macos-latest
+          # Built on the same Apple-silicon runner: the Xcode toolchain links
+          # both architectures, which keeps both macOS builds on one image.
+          - target: x86_64-apple-darwin
+            os: macos-latest
+          # musl, statically linked, so one binary runs on any distribution
+          # whatever its glibc; SQLite is compiled in by rusqlite's `bundled`,
+          # and the grammars' C with it.
+          - target: x86_64-unknown-linux-musl
+            os: ubuntu-latest
+          - target: aarch64-unknown-linux-musl
+            os: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: The tag names the workspace version
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
+            echo "tag ${GITHUB_REF_NAME} does not match the workspace version ${version}" >&2
+            exit 1
+          fi
+
+      - name: Install the toolchain
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target ${{ matrix.target }}
+
+      - name: Install musl
+        if: contains(matrix.target, 'musl')
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+
+      - name: Build
+        shell: bash
+        run: |
+          target=${{ matrix.target }}
+          # The C compiler for SQLite and the grammars: musl-gcc, where cc would
+          # otherwise pick the glibc one and the static link would fail.
+          if [[ "$target" == *musl ]]; then
+            export "CC_${target//-/_}=musl-gcc"
+          fi
+          cargo build --release --locked --package niobe-logos-cli --target "$target"
+
+      - name: A binary built for this runner starts
+        if: matrix.target != 'x86_64-apple-darwin'
+        run: target/${{ matrix.target }}/release/logos --version
+
+      # The Intel build is cross-compiled on the Apple-silicon runner, and
+      # runs there under Rosetta.
+      - name: The Intel macOS binary starts
+        if: matrix.target == 'x86_64-apple-darwin'
+        run: arch -x86_64 target/${{ matrix.target }}/release/logos --version
+
+      - name: Package
+        shell: bash
+        run: |
+          archive=logos-${{ matrix.target }}.tar.gz
+          tar -czf "$archive" -C target/${{ matrix.target }}/release logos
+          shasum -a 256 "$archive" > "$archive.sha256"
+          cat "$archive.sha256"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: logos-${{ matrix.target }}
+          path: logos-${{ matrix.target }}.tar.gz*
+          if-no-files-found: error
+
+  publish:
+    name: Publish
+    needs: build
+    # Only a pushed tag publishes: a run by hand on a tag builds and uploads
+    # the archives as artifacts and nothing else, as the header says.
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Create the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # An annotated tag's message is the release notes, so what the
+          # release page says was written and reviewed with the release commit,
+          # in git, rather than composed in a web form once the binaries are
+          # already published.
+          #
+          # The tag is read from the API and not from the checkout: after
+          # fetching the tags, actions/checkout fetches the tagged commit again
+          # as `+<sha>:refs/tags/<tag>`, which overwrites the local ref with the
+          # commit, so on the runner every tag looks lightweight no matter how
+          # it was pushed.
+          ref=$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${GITHUB_REF_NAME}" \
+            --jq '.object | "\(.type) \(.sha)"')
+          if [ "${ref%% *}" = tag ]; then
+            gh api "repos/${GITHUB_REPOSITORY}/git/tags/${ref##* }" --jq .message > notes.md
+            notes=(--notes-file notes.md)
+          else
+            # Pushed without -a, so the tag has no message of its own.
+            notes=(--generate-notes)
+          fi
+
+          gh release create "${GITHUB_REF_NAME}" \
+            --verify-tag \
+            --title "logos ${GITHUB_REF_NAME}" \
+            "${notes[@]}" \
+            dist/* install.sh
+
+  # The Homebrew formula, written from the checksums this release published and
+  # committed to the tap, so the two cannot name different archives. Without
+  # the token the job fails: a release whose tap was not updated is red, not
+  # quietly skipped, and the formula can be regenerated by running it again.
+  tap:
+    name: Homebrew tap
+    needs: publish
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      RUSTUP_TOOLCHAIN: "1.99.1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install the toolchain
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+
+      - name: A token for the tap is configured
+        shell: bash
+        env:
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          if [ -z "${TAP_TOKEN}" ]; then
+            echo "HOMEBREW_TAP_TOKEN is not set: the tap was not updated for ${GITHUB_REF_NAME}" >&2
+            exit 1
+          fi
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Write the formula and commit it to the tap
+        shell: bash
+        env:
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          git clone --depth 1 "https://x-access-token:${TAP_TOKEN}@github.com/niobe-dev/homebrew-tap.git" tap
+          # Given the tap's formula, a release older than the one it names
+          # (a fix on an earlier line, or this job run again after a later
+          # release) leaves it as it is rather than moving installs back.
+          cargo xtask formula "${GITHUB_REF_NAME}" dist tap/Formula/logos.rb > logos.rb
+          mkdir -p tap/Formula
+          cp logos.rb tap/Formula/logos.rb
+          cd tap
+          git config user.name "logos release"
+          git config user.email "noreply@github.com"
+          git add Formula/logos.rb
+          # Run again for the same tag, the formula is the same and there is
+          # nothing to commit.
+          git diff --cached --quiet || git commit -m "logos ${GITHUB_REF_NAME}"
+          git push origin HEAD
