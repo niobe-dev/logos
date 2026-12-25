@@ -1583,9 +1583,11 @@ Where tests live:
   fastest of five, where a join going over every part for each occurrence or every alias for
   each import took 14 and 18 times as long. `niobe-logos-cli/tests/index_budget.rs` holds indexing to absolute
   budgets, the fastest of three cold runs and the median of eleven after a save, and
-  `tests/card_budget.rs` a card from a warm index to 10 ms, the median of 31; `cargo xtask ci`
-  runs each a second time where it fails, and leaves it out where `LOGOS_UNTIMED` is set, as CI
-  sets it, since a hosted runner's times move by tens of percent between runs of one commit.
+  `tests/card_budget.rs` a card from a warm index to 10 ms, the median of 31. `cargo xtask ci`
+  runs every timed binary from one list (`TIMED` in `xtask/src/main.rs`), each a second time where
+  it fails, so only a binary missed twice fails the gate, and leaves the budgets in milliseconds
+  out where `LOGOS_UNTIMED` is set, as CI sets it, since a hosted runner's times move by tens of
+  percent between runs of one commit; a ratio is two runs on one machine and is kept everywhere.
 
 ### 6.1 The gate
 

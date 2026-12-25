@@ -116,25 +116,7 @@ fn ci() -> Result<(), String> {
         "warnings",
     ])?;
     cargo(&["test", "--workspace"])?;
-    cargo(&[
-        "test",
-        "--release",
-        "--package",
-        "niobe-logos-syntax",
-        "--test",
-        "linear",
-    ])?;
-    cargo(&[
-        "test",
-        "--release",
-        "--package",
-        "niobe-logos-cli",
-        "--test",
-        "join_linear",
-    ])?;
-    if std::env::var_os(UNTIMED).is_none() {
-        budgets(&cargo)?;
-    }
+    timed(&cargo, std::env::var_os(UNTIMED).is_some())?;
     layering()?;
     headers()?;
     audit()?;
@@ -148,22 +130,66 @@ fn ci() -> Result<(), String> {
 /// on the developer's machine. A ratio, as `linear` holds, is kept everywhere.
 const UNTIMED: &str = "LOGOS_UNTIMED";
 
-/// Runs each test binary timed against a budget, a second time where the
-/// first run fails, so that only a budget missed twice fails the gate: one
-/// miss on a loaded machine says more about the load than about the code.
-fn budgets(cargo: &dyn Fn(&[&str]) -> Result<(), String>) -> Result<(), String> {
-    ["index_budget", "card_budget"]
-        .into_iter()
-        .try_for_each(|binary| {
-            let timed = [
+/// What a timed test binary holds the code to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Held {
+    /// The time on one input against the time on one four times as long: a
+    /// ratio of two runs on one machine, kept wherever the gate runs.
+    Ratio,
+    /// A time in milliseconds, kept on the developer's machine and left out
+    /// where [`UNTIMED`] is set.
+    Budget,
+}
+
+/// A test binary timed in an optimised build.
+struct Timed {
+    package: &'static str,
+    binary: &'static str,
+    held: Held,
+}
+
+/// Every timed test binary, in the order the gate runs them.
+const TIMED: &[Timed] = &[
+    Timed {
+        package: "niobe-logos-syntax",
+        binary: "linear",
+        held: Held::Ratio,
+    },
+    Timed {
+        package: "niobe-logos-cli",
+        binary: "join_linear",
+        held: Held::Ratio,
+    },
+    Timed {
+        package: "niobe-logos-cli",
+        binary: "index_budget",
+        held: Held::Budget,
+    },
+    Timed {
+        package: "niobe-logos-cli",
+        binary: "card_budget",
+        held: Held::Budget,
+    },
+];
+
+/// Runs each timed test binary in an optimised build, the budgets left out
+/// where `untimed`, and each a second time where the first run fails, so
+/// that only a binary missed twice fails the gate: one miss on a loaded
+/// machine says more about the load than about the code.
+fn timed(cargo: &dyn Fn(&[&str]) -> Result<(), String>, untimed: bool) -> Result<(), String> {
+    TIMED
+        .iter()
+        .filter(|one| !untimed || one.held == Held::Ratio)
+        .try_for_each(|one| {
+            let args = [
                 "test",
                 "--release",
                 "--package",
-                "niobe-logos-cli",
+                one.package,
                 "--test",
-                binary,
+                one.binary,
             ];
-            cargo(&timed).or_else(|_| cargo(&timed))
+            cargo(&args).or_else(|_| cargo(&args))
         })
 }
 
@@ -843,6 +869,60 @@ fn cargo_with(args: &[&str], rustflags: Option<&str>) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::RefCell;
+
+    /// The timed binaries `timed` asks cargo to run, `misses` of the first
+    /// failing for each binary named in `failing`.
+    fn ran(untimed: bool, failing: &[&str], misses: usize) -> (Result<(), String>, Vec<String>) {
+        let calls: RefCell<Vec<String>> = RefCell::new(Vec::new());
+        let cargo = |args: &[&str]| {
+            let binary = args.last().copied().unwrap_or_default().to_owned();
+            let before = calls.borrow().iter().filter(|one| **one == binary).count();
+            calls.borrow_mut().push(binary.clone());
+            match failing.contains(&binary.as_str()) && before < misses {
+                true => Err(format!("{binary} missed")),
+                false => Ok(()),
+            }
+        };
+        let result = timed(&cargo, untimed);
+        (result, calls.into_inner())
+    }
+
+    #[test]
+    fn every_timed_binary_runs_in_an_optimised_build_on_the_gate() {
+        let (result, calls) = ran(false, &[], 0);
+        assert_eq!(result, Ok(()));
+        let every: Vec<&str> = TIMED.iter().map(|one| one.binary).collect();
+        assert_eq!(calls, every);
+    }
+
+    #[test]
+    fn a_ratio_missed_once_runs_again_and_passes_the_gate() {
+        let (result, calls) = ran(false, &["linear"], 1);
+        assert_eq!(result, Ok(()));
+        assert_eq!(calls.iter().filter(|one| *one == "linear").count(), 2);
+    }
+
+    #[test]
+    fn a_timed_binary_missed_twice_fails_the_gate() {
+        let (result, _) = ran(false, &["join_linear"], 2);
+        assert!(result.is_err());
+        let (result, _) = ran(false, &["card_budget"], 2);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn untimed_the_gate_keeps_the_ratios_and_leaves_out_the_budgets() {
+        let (result, calls) = ran(true, &[], 0);
+        assert_eq!(result, Ok(()));
+        let ratios: Vec<&str> = TIMED
+            .iter()
+            .filter(|one| one.held == Held::Ratio)
+            .map(|one| one.binary)
+            .collect();
+        assert_eq!(calls, ratios);
+        assert!(!ratios.is_empty());
+    }
 
     /// `args` holds `--all-features` and `--target all`.
     fn reads_the_whole_tree(args: &[&str]) -> bool {
