@@ -208,7 +208,7 @@ panics, that request fails and the next one is answered.
 
 Each line is a JSON-RPC 2.0 request ([`schema/serve.schema.json`](../schema/serve.schema.json)),
 with the method `decide`, `node` or `graph` and the tool's arguments as its parameters, or
-`drawn` or `committed`. Its result
+`drawn`, `committed` or `marks`. Its result
 is the answer itself. `drawn` takes `graph`'s arguments and answers the level drawn, as `logos
 graph --json` prints it, for a program that paints the level itself. `decide` also takes `by`, who decided: `{"kind": "person"}`, or
 `{"kind": "agent", "model": …, "session": …}`. Without it, the decision is recorded as an
@@ -221,6 +221,16 @@ id>}`. Its result says the session the commit is linked to and whether it was li
 commit told again is left as it is. Links are kept on this machine alone, beside the private
 records in the data directory, never in the repository, since a session's id names something only
 this machine's harness knows. `logos history` names the session beside each commit linked to one.
+
+`marks` reads the decisions standing on one file, for an editor to mark the lines they are on:
+`{"path": <the file from the repository's root>}`. Its result (`marked` in the schema) counts the
+decisions on the file itself, then lists each part of the file a decision stands on by the lines it
+spans, in the order of its first line: how many decisions, how many of them set a rule, and how many
+may be someone else's (`theirs`), committed under an email that is not the operator's. A superseded
+decision is left out, as `decisions` leaves it out. A decision on a part the code no longer holds is
+in no file's marks, since nothing says which file held it; `logos decisions` lists it at the root.
+Only the records are read, not the history or the turns, so it answers as fast as an index refresh
+and a lookup. A path that is not a file Logos reads is refused.
 
 A request Logos understood but could not carry out is answered with error `-32000` and why.
 

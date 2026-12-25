@@ -775,6 +775,56 @@ pub enum How {
     Implements,
 }
 
+/// The decisions standing on one file and on each part of it, for an
+/// editor to mark the lines each part spans. A decision on a part the code
+/// no longer holds is in no file's marks: nothing says which file held it,
+/// and it is counted at the repository's root.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Marked {
+    /// The file, from the repository's root.
+    pub path: String,
+    /// The decisions on the file itself.
+    pub file: Standing,
+    /// Each part of the file a decision stands on, in the order of its
+    /// first line, as many as [`Marked::left_out`] leaves.
+    pub marks: Vec<Mark>,
+    /// The parts with decisions past the most an answer lists.
+    pub left_out: usize,
+}
+
+/// One part of a file with the decisions standing on it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Mark {
+    /// The part, as a symbol.
+    pub part: String,
+    /// The first line it spans, counted from 1.
+    pub first: usize,
+    /// The last line it spans.
+    pub last: usize,
+    /// The decisions no other supersedes standing on it.
+    pub decisions: usize,
+    /// Those of them that set a rule.
+    pub rules: usize,
+    /// Those of them that may be someone else's.
+    pub theirs: usize,
+}
+
+/// How many decisions stand on a part, how many of them set a rule, and
+/// how many may be someone else's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Standing {
+    /// The decisions no other supersedes.
+    pub decisions: usize,
+    /// Those of them that set a rule.
+    pub rules: usize,
+    /// Those of them committed under an email not the operator's, or one
+    /// that cannot be compared: they speak for nobody here.
+    pub theirs: usize,
+}
+
 /// Where a part is: its file and the lines it spans, counted from 1.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

@@ -17,15 +17,18 @@ use niobe_logos_cli::reading::kind;
 use niobe_logos_cli::store::{self, Records};
 use niobe_logos_cli::worked::{Done, Worked};
 use niobe_logos_core::ids::{ModelId, SessionId};
+use niobe_logos_core::node::NodeKind;
 use niobe_logos_core::node::Tree;
 use niobe_logos_core::time::Timestamp;
 use niobe_logos_core::work::{CodeChanges, WorkType};
-use niobe_logos_core::{About, Anchor, Attention, Author, CommitId, HeldBy, NodeId, Tokens};
+use niobe_logos_core::{
+    About, Anchor, Attention, Author, CommitId, HeldBy, NodeId, RepoPath, Tokens,
+};
 use niobe_logos_proto::answer::{
     AgentEdits, AttentionRead, ChangedSince, Code, CommitSeen, Compiler, Decided, Decision,
-    Decisions, Edits, Generated, GraphRead, Held, Kept, Landed, LeftOut, Link, NodeRead, Part,
-    Place, Proof, ProofQuoted, ProofStands, Proofs, Quoted, QuotedText, RuleHeld, Tier, TokenRow,
-    Totals, Unread, Work, WorkRow,
+    Decisions, Edits, Generated, GraphRead, Held, Kept, Landed, LeftOut, Link, Marked, NodeRead,
+    Part, Place, Proof, ProofQuoted, ProofStands, Proofs, Quoted, QuotedText, RuleHeld, Tier,
+    TokenRow, Totals, Unread, Work, WorkRow,
 };
 use niobe_logos_proto::ask::{self, By};
 use niobe_logos_proto::budget::Spend;
@@ -348,6 +351,45 @@ pub(crate) fn node(asked: &ask::Node) -> Result<NodeRead, Failure> {
         },
         budget: spend.budget(),
     })
+}
+
+/// The decisions standing on the file `asked` names and on each part of
+/// it, by the lines each part spans: the records alone, with none of the
+/// history or the turns a part's facets read, since an editor asks again
+/// each time a file is opened or saved.
+pub(crate) fn marks(asked: &ask::Marks) -> Result<Marked, Failure> {
+    let read = read()?;
+    let path = RepoPath::new(&asked.path).map_err(failed)?;
+    let tree = read.graph.tree();
+    let is_file = tree
+        .get(&NodeId::Path(path.clone()))
+        .is_some_and(|found| found.kind() == NodeKind::File);
+    let items = read
+        .loaded
+        .files()
+        .find(|(held, _)| **held == path)
+        .map(|(_, items)| items.items());
+    let (true, Some(items)) = (is_file, items) else {
+        return Err(failed(format!(
+            "marks are read for a file logos reads, and {} is not one",
+            asked.path
+        )));
+    };
+    let shared = store::read_all(
+        &Root::open(&read.here.root).map_err(failed)?,
+        &deciding::shared_dir(),
+    )
+    .map_err(failed)?;
+    let private = deciding::private_records(&read.here.root)?;
+    let origins = deciding::origins(&read.here.git, &read.here.root, &shared)?;
+    let now = Now::new(read.loaded.files());
+    let stand = standing(&now, &read.here.root);
+    let kept = deciding::Sources {
+        shared: &shared,
+        private: &private,
+        origins: &origins,
+    };
+    Ok(deciding::marked(tree, items, &path, &kept, &stand))
 }
 
 /// The record files that could not be read as decisions, of any kind.

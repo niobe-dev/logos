@@ -189,7 +189,8 @@ commands:
              an agent's harness to start: the tools decide, node and graph
   serve      the same answers as JSON-RPC 2.0 lines on standard input and
              output, for a program driving an agent; its decide also takes who
-             decided (schema/serve.schema.json)
+             decided, and its marks name the lines of a file's parts each
+             decision stands on, for an editor (schema/serve.schema.json)
   --version  print the version
   --help     print this
 

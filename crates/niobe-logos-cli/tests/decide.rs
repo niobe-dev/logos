@@ -692,6 +692,15 @@ fn a_record_another_author_committed_may_still_be_superseded_by_the_operator() {
 /// The `node` answer for `part` through `logos serve`, as an agent's client
 /// asks it.
 fn served_node(scratch: &Scratch, part: &str) -> serde_json::Value {
+    served(
+        scratch,
+        "node",
+        &serde_json::json!({ "part": part, "budget": 20_000 }),
+    )
+}
+
+/// The answer to one `logos serve` request, its result or its error.
+fn served_reply(scratch: &Scratch, method: &str, params: &serde_json::Value) -> serde_json::Value {
     use std::io::{BufRead, BufReader, Write};
     let mut child = Command::new(env!("CARGO_BIN_EXE_logos"))
         .arg("serve")
@@ -708,8 +717,8 @@ fn served_node(scratch: &Scratch, part: &str) -> serde_json::Value {
     let request = serde_json::json!({
         "jsonrpc": "2.0",
         "id": 1,
-        "method": "node",
-        "params": { "part": part, "budget": 20_000 },
+        "method": method,
+        "params": params,
     });
     writeln!(input, "{request}").expect("the request is written");
     drop(input);
@@ -718,7 +727,140 @@ fn served_node(scratch: &Scratch, part: &str) -> serde_json::Value {
         .read_line(&mut line)
         .expect("a reply is read");
     let _ = child.wait();
-    let reply: serde_json::Value =
-        serde_json::from_str(&line).unwrap_or_else(|_| panic!("a reply is JSON: {line:?}"));
-    reply["result"].clone()
+    serde_json::from_str(&line).unwrap_or_else(|_| panic!("a reply is JSON: {line:?}"))
+}
+
+/// The result of one `logos serve` request.
+fn served(scratch: &Scratch, method: &str, params: &serde_json::Value) -> serde_json::Value {
+    served_reply(scratch, method, params)["result"].clone()
+}
+
+#[test]
+fn marks_name_the_lines_of_each_part_of_a_file_a_decision_stands_on() {
+    let scratch = repository();
+    answer(
+        &scratch,
+        &[
+            "decide",
+            "Add one to the size.",
+            "--about",
+            "src/header.rs:7",
+            "--rule",
+            "The size read is never zero.",
+        ],
+    );
+    answer(
+        &scratch,
+        &["decide", "Keep the size.", "--about", "src/header.rs:2"],
+    );
+    answer(&scratch, &["decide", "Mine.", "--about", "src/header.rs"]);
+    answer(
+        &scratch,
+        &["decide", "Elsewhere.", "--about", "src/body.rs"],
+    );
+    let before = shared(&scratch);
+    answer(
+        &scratch,
+        &["decide", "Replaced.", "--about", "src/header.rs:7"],
+    );
+    let name = shared(&scratch)
+        .into_keys()
+        .find(|name| !before.contains_key(name))
+        .expect("the record is kept");
+    answer(
+        &scratch,
+        &[
+            "decide",
+            "Correction.",
+            "--about",
+            "src/header.rs:7",
+            "--supersedes",
+            &name,
+        ],
+    );
+
+    let marks = served(
+        &scratch,
+        "marks",
+        &serde_json::json!({ "path": "src/header.rs" }),
+    );
+
+    assert_eq!(
+        marks,
+        serde_json::json!({
+            "path": "src/header.rs",
+            "file": { "decisions": 1, "rules": 0, "theirs": 0 },
+            "marks": [
+                {
+                    "part": "cargo repo . header/Header#",
+                    "first": 1,
+                    "last": 3,
+                    "decisions": 1,
+                    "rules": 0,
+                    "theirs": 0
+                },
+                {
+                    "part": "cargo repo . header/impl#[Header]read().",
+                    "first": 6,
+                    "last": 8,
+                    "decisions": 2,
+                    "rules": 1,
+                    "theirs": 0
+                }
+            ],
+            "left_out": 0
+        }),
+        "a field is no part, so line 2 is the struct's; the superseded record is left out, and \
+         the one on body.rs is not this file's"
+    );
+}
+
+#[test]
+fn marks_count_another_authors_records_as_theirs_and_leave_out_a_part_since_removed() {
+    let scratch = repository();
+    answer(
+        &scratch,
+        &["decide", "Gone soon.", "--about", "src/header.rs:7"],
+    );
+    scratch.commit_all();
+    let before = shared(&scratch);
+    answer(&scratch, &["decide", "Mine.", "--about", "src/header.rs"]);
+    scratch.commit_all();
+    let mine = shared(&scratch)
+        .into_keys()
+        .find(|name| !before.contains_key(name))
+        .expect("mine is kept");
+    foreign_correction(&scratch, &mine);
+    scratch.write(
+        "src/header.rs",
+        b"pub struct Header {\n    size: usize,\n}\n",
+    );
+    scratch.commit_all();
+
+    let marks = served(
+        &scratch,
+        "marks",
+        &serde_json::json!({ "path": "src/header.rs" }),
+    );
+
+    assert_eq!(
+        marks["file"],
+        serde_json::json!({ "decisions": 2, "rules": 0, "theirs": 1 })
+    );
+    assert_eq!(
+        marks["marks"],
+        serde_json::json!([]),
+        "no line holds read() now"
+    );
+}
+
+#[test]
+fn marks_are_refused_for_a_directory_and_for_a_path_outside_the_repository() {
+    let scratch = repository();
+
+    for path in ["src", "../elsewhere.rs", "/etc/hosts"] {
+        let reply = served_reply(&scratch, "marks", &serde_json::json!({ "path": path }));
+        assert!(reply.get("result").is_none(), "{path}: {reply}");
+        assert!(reply["error"]["message"].is_string(), "{path}: {reply}");
+    }
 }

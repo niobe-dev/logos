@@ -1225,7 +1225,9 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   protocol versions it speaks, the instructions the harness shows the model, the three tools with
   their argument schemas as published less their file's own name, and a tool's failure as an
   error result the agent reads — and `logos serve`, whose `decide` also takes who decided and
-  whose `drawn` answers a level with its drawing, for a program that paints it.
+  whose `drawn` answers a level with its drawing, for a program that paints it, and whose
+  `marks` answers the decisions standing on one file and on each part of it by the lines the part
+  spans (`answering::marks`, `deciding::marked`), the records alone read, for an editor's gutter.
   `driving.rs` is what the program driving the agent says of its session in the file
   `LOGOS_SESSION_FILE` names — the session and model a decision over MCP is by, read again at each
   `decide`, a value that is no id left unknown rather than refusing the decision, and whether the

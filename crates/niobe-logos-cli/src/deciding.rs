@@ -19,10 +19,12 @@ use niobe_logos_core::node::Tree;
 use niobe_logos_core::printable::{Shape, defuse};
 use niobe_logos_core::{
     About, Anchor, Author, Decision, Draft, Freshness, HeldBy, NodeId, Part, RepoPath, Rule,
-    Sha256, Timestamp,
+    Sha256, Symbol, Timestamp,
 };
+use niobe_logos_proto::answer::{Mark, Marked, Standing};
 use niobe_logos_records::{Extensions, Recorded, Written, write, written_time};
 use niobe_logos_repo::{Access, Added, Limits, Root};
+use niobe_logos_syntax::Item;
 
 use crate::origin::{Origin, Origins};
 use crate::registering::{self, Scope};
@@ -642,6 +644,78 @@ pub(crate) fn standing_under(
         }
     }
     counts
+}
+
+/// The most parts of a file a `marks` answer lists, the rest counted.
+const MARKS_MOST: usize = 10_000;
+
+/// The decisions no other supersedes standing on the file at `path` and on
+/// each of its `items` by the lines it spans, as [`gathered`] lists them for
+/// the file, each counted once on each part it holds there. A decision on
+/// a part the code no longer holds is on none of them, since nothing says
+/// which file held it.
+pub(crate) fn marked(
+    tree: &Tree,
+    items: &[Item],
+    path: &RepoPath,
+    kept: &Sources<'_>,
+    stand: &Stand<'_>,
+) -> Marked {
+    let file = NodeId::Path(path.clone());
+    let spans: BTreeMap<&Symbol, &Item> = items.iter().map(|item| (item.symbol(), item)).collect();
+    let mut on_file = Standing::default();
+    let mut on: BTreeMap<&Symbol, Standing> = BTreeMap::new();
+    for one in gathered(tree, &file, kept, stand).shown {
+        let rule = one.recorded.decision().rule().is_some();
+        let theirs = one.origin.foreign();
+        let held: BTreeSet<NodeId> = places(one.recorded, stand).into_iter().collect();
+        for place in &held {
+            let standing = match place {
+                NodeId::Path(_) if *place == file => &mut on_file,
+                NodeId::Symbol(symbol) => match spans.get_key_value(symbol.as_ref()) {
+                    Some((symbol, _)) => on.entry(symbol).or_default(),
+                    None => continue,
+                },
+                NodeId::Path(_) => continue,
+            };
+            count(standing, rule, theirs);
+        }
+    }
+    let mut marks: Vec<Mark> = on
+        .into_iter()
+        .filter_map(|(symbol, standing)| {
+            let item = spans.get(symbol)?;
+            Some(Mark {
+                part: symbol.to_string(),
+                first: item.span().first_line(),
+                last: item.span().last_line(),
+                decisions: standing.decisions,
+                rules: standing.rules,
+                theirs: standing.theirs,
+            })
+        })
+        .collect();
+    marks.sort_by(|a, b| (a.first, a.last, &a.part).cmp(&(b.first, b.last, &b.part)));
+    let left_out = marks.len().saturating_sub(MARKS_MOST);
+    marks.truncate(MARKS_MOST);
+    Marked {
+        path: path.as_str().to_owned(),
+        file: on_file,
+        marks,
+        left_out,
+    }
+}
+
+/// One more decision on a part: setting a rule where `rule`, and possibly
+/// someone else's where `theirs`.
+fn count(standing: &mut Standing, rule: bool, theirs: bool) {
+    standing.decisions = standing.decisions.saturating_add(1);
+    if rule {
+        standing.rules = standing.rules.saturating_add(1);
+    }
+    if theirs {
+        standing.theirs = standing.theirs.saturating_add(1);
+    }
 }
 
 /// Whether any part `recorded` holds no longer stands as it was.

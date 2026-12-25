@@ -17,9 +17,9 @@ use niobe_logos_proto::answer::{
     AgentEdits, AttentionRead, Boxes, CardRead, ChangedSince, Code, CommitSeen, Compiler, Decided,
     Decision, Decisions, Drawing, DrawnBox, DrawnGraph, DrawnLine, Edits, FindRead, Found,
     Generated, GraphRead, Held, How, Introduced, Kept, Known, Landed, LeftOut, Lines, Link,
-    LinkEnds, Linked, Matrix, NodeRead, Part, Place, Proof, ProofQuoted, ProofStands, Proofs,
-    Provenance, Quoted, QuotedText, Ref, RefsRead, RuleHeld, Tier, TokenRow, Totals, Unread,
-    UsedBy, User, Whose, Work, WorkRow,
+    LinkEnds, Linked, Mark, Marked, Matrix, NodeRead, Part, Place, Proof, ProofQuoted, ProofStands,
+    Proofs, Provenance, Quoted, QuotedText, Ref, RefsRead, RuleHeld, Standing, Tier, TokenRow,
+    Totals, Unread, UsedBy, User, Whose, Work, WorkRow,
 };
 use niobe_logos_proto::ask::{By, Committed, Decide, Graph, Node, ServeDecide};
 use niobe_logos_proto::budget::Spend;
@@ -441,6 +441,17 @@ fn refs(full: bool) -> RefsRead {
     }
 }
 
+fn mark() -> Mark {
+    Mark {
+        part: "cargo repo . area/area().".to_owned(),
+        first: 3,
+        last: 9,
+        decisions: 2,
+        rules: 1,
+        theirs: 0,
+    }
+}
+
 #[test]
 fn every_answer_holds_to_its_schema_with_every_field_and_with_none_it_may_leave_out() {
     for full in [true, false] {
@@ -449,6 +460,21 @@ fn every_answer_holds_to_its_schema_with_every_field_and_with_none_it_may_leave_
         holds(ANSWERS_SCHEMA, &written(&card(full)));
         holds(ANSWERS_SCHEMA, &written(&find(full)));
         holds(ANSWERS_SCHEMA, &written(&refs(full)));
+    }
+    for marks in [Vec::new(), vec![mark()]] {
+        holds(
+            ANSWERS_SCHEMA,
+            &written(&Marked {
+                path: "src/area.rs".to_owned(),
+                file: Standing {
+                    decisions: 1,
+                    rules: 0,
+                    theirs: 1,
+                },
+                marks,
+                left_out: 2,
+            }),
+        );
     }
     for drawing in drawings() {
         holds(
@@ -621,6 +647,14 @@ fn a_serve_line_holds_to_its_schema_and_its_decision_says_who_decided() {
     fails(
         SERVE_SCHEMA,
         &json!({ "jsonrpc": "2.0", "id": 2, "method": "drawn", "params": { "part": "src" } }),
+    );
+    holds(
+        SERVE_SCHEMA,
+        &json!({ "jsonrpc": "2.0", "id": 3, "method": "marks", "params": { "path": "src/area.rs" } }),
+    );
+    fails(
+        SERVE_SCHEMA,
+        &json!({ "jsonrpc": "2.0", "id": 3, "method": "marks", "params": {} }),
     );
     fails(
         SERVE_SCHEMA,

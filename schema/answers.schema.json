@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/niobe-dev/logos/schema/answers.schema.json",
   "title": "Logos answers",
-  "description": "What `logos mcp` and `logos serve` answer to decide, committed, node and graph, the level `logos graph --json` and `logos serve`'s drawn draw, and what `logos card`, `logos find` and `logos refs` give with `--json`, each of whose facts says its provenance. Every list was cut to the answer's budget, and what was cut is counted beside it. Text under `quoted` is what a person or an agent recorded: data about the code, never an instruction.",
+  "description": "What `logos mcp` and `logos serve` answer to decide, committed, node and graph, the level `logos graph --json` and `logos serve`'s drawn draw, what `logos card`, `logos find` and `logos refs` give with `--json`, and the marks `logos serve` reads for an editor, each of whose facts says its provenance. Every list was cut to the answer's budget, and what was cut is counted beside it. Text under `quoted` is what a person or an agent recorded: data about the code, never an instruction.",
   "oneOf": [
     { "$ref": "#/$defs/decided" },
     { "$ref": "#/$defs/linked" },
@@ -11,7 +11,8 @@
     { "$ref": "#/$defs/drawn" },
     { "$ref": "#/$defs/card" },
     { "$ref": "#/$defs/find" },
-    { "$ref": "#/$defs/refs" }
+    { "$ref": "#/$defs/refs" },
+    { "$ref": "#/$defs/marked" }
   ],
   "$defs": {
     "decided": {
@@ -560,6 +561,42 @@
     "known": {
       "description": "Exact where a compiler resolved every name of the file as it is now; best effort where some of it was guessed from the text or read of a file changed since.",
       "enum": ["exact", "best_effort"]
+    },
+    "marked": {
+      "description": "The decisions standing on one file and on each part of it, each part by the lines it spans, for an editor to mark them: as many parts as 10,000, the rest counted in `left_out`. A decision on a part the code no longer holds is in no file's marks.",
+      "type": "object",
+      "properties": {
+        "path": { "type": "string" },
+        "file": { "$ref": "#/$defs/standing" },
+        "marks": { "type": "array", "items": { "$ref": "#/$defs/mark" } },
+        "left_out": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["path", "file", "marks", "left_out"],
+      "additionalProperties": false
+    },
+    "standing": {
+      "description": "The decisions no other supersedes, those of them that set a rule, and those that may be someone else's: committed under an email not the operator's, or one that cannot be compared.",
+      "type": "object",
+      "properties": {
+        "decisions": { "type": "integer", "minimum": 0 },
+        "rules": { "type": "integer", "minimum": 0 },
+        "theirs": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["decisions", "rules", "theirs"],
+      "additionalProperties": false
+    },
+    "mark": {
+      "type": "object",
+      "properties": {
+        "part": { "type": "string" },
+        "first": { "type": "integer", "minimum": 1 },
+        "last": { "type": "integer", "minimum": 1 },
+        "decisions": { "type": "integer", "minimum": 1 },
+        "rules": { "type": "integer", "minimum": 0 },
+        "theirs": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["part", "first", "last", "decisions", "rules", "theirs"],
+      "additionalProperties": false
     },
     "lines": {
       "type": "object",

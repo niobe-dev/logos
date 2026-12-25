@@ -190,6 +190,7 @@ fn serve(method: &str, params: Value) -> Result<Value, Refusal> {
         "node" => answering::node(&parameters(params)?).map(as_value),
         "graph" => answering::graph(&parameters(params)?).map(as_value),
         "drawn" => graph_command::drawn(&parameters(params)?).map(as_value),
+        "marks" => answering::marks(&parameters(params)?).map(as_value),
         _ => {
             return Err(Refusal::new(
                 METHOD_NOT_FOUND,

@@ -150,6 +150,15 @@ pub struct Graph {
     pub budget: Option<u32>,
 }
 
+/// A file whose marks to read: the lines of each part of it a decision
+/// stands on.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Marks {
+    /// The file, from the repository's root.
+    pub path: String,
+}
+
 #[expect(
     clippy::trivially_copy_pass_by_ref,
     reason = "serde's skip_serializing_if hands the field by reference"

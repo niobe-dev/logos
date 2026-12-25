@@ -59,6 +59,18 @@
       },
       "required": ["jsonrpc", "id", "method", "params"],
       "additionalProperties": false
+    },
+    {
+      "description": "The marks of one file: answered with answers.schema.json's `marked`, each part of the file a decision stands on by the lines it spans.",
+      "type": "object",
+      "properties": {
+        "jsonrpc": { "const": "2.0" },
+        "id": { "$ref": "#/$defs/id" },
+        "method": { "const": "marks" },
+        "params": { "$ref": "#/$defs/marks" }
+      },
+      "required": ["jsonrpc", "id", "method", "params"],
+      "additionalProperties": false
     }
   ],
   "$defs": {
@@ -98,6 +110,15 @@
         }
       },
       "required": ["what"],
+      "additionalProperties": false
+    },
+    "marks": {
+      "description": "A file, by its path from the repository's root.",
+      "type": "object",
+      "properties": {
+        "path": { "type": "string" }
+      },
+      "required": ["path"],
       "additionalProperties": false
     },
     "committed": {
