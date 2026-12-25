@@ -496,6 +496,33 @@ fn the_top_of_a_work_tree_is_found_from_a_directory_inside_it() {
 }
 
 #[test]
+fn the_hooks_directory_is_the_one_in_the_git_directory_by_default() {
+    let scratch = Scratch::new();
+    scratch.git(&["init", "-q"]);
+    scratch.write("deep/a.rs", b"fn a() {}\n");
+
+    let hooks = real_git()
+        .hooks(&scratch.repo(), Limits::default())
+        .expect("git answers");
+
+    assert!(hooks.is_absolute(), "{}", hooks.display());
+    assert_eq!(hooks, scratch.repo().join(".git/hooks"));
+}
+
+#[test]
+fn the_hooks_directory_is_where_core_hooks_path_points() {
+    let scratch = Scratch::new();
+    scratch.git(&["init", "-q"]);
+    scratch.git(&["config", "core.hooksPath", "tools/hooks"]);
+
+    let hooks = real_git()
+        .hooks(&scratch.repo(), Limits::default())
+        .expect("git answers");
+
+    assert_eq!(hooks, scratch.repo().join("tools/hooks"));
+}
+
+#[test]
 fn outside_a_work_tree_there_is_no_top_and_git_says_why() {
     let scratch = Scratch::new();
 

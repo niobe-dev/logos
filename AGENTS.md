@@ -740,7 +740,7 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   one name at once.
   `git.rs` is `Git`, which finds the files to read — `git ls-files` of what is tracked and what is
   untracked but not ignored — the commit checked out (`head`, none before the first), the root of
-  the work tree a directory is in (`toplevel`), and the files whose content differs from it, edited, staged or untracked (`changed`, from `git status`), each with how — edited, untracked or removed (`changes`) — and the lines of one that differ, from `git diff HEAD -U0` with no external diff, converter or driver the repository names and the path read literally (`changed_lines`), and the remotes by name and URL (`remotes`, from `git config`), and the first commit on the way to the one checked out that added each file under a directory, with the email it was authored under (`added`, from `git log --diff-filter=A` with no signature checked, since that runs the program the configuration names, each commit's header opened by a byte no path holds, so a file named like one is read as a file), and the email git would author the next commit with (`author`, from `git var GIT_AUTHOR_IDENT`), every
+  the work tree a directory is in (`toplevel`), the directory git runs its hooks from (`hooks`, `core.hooksPath` where it is set), and the files whose content differs from it, edited, staged or untracked (`changed`, from `git status`), each with how — edited, untracked or removed (`changes`) — and the lines of one that differ, from `git diff HEAD -U0` with no external diff, converter or driver the repository names and the path read literally (`changed_lines`), and the remotes by name and URL (`remotes`, from `git config`), and the first commit on the way to the one checked out that added each file under a directory, with the email it was authored under (`added`, from `git log --diff-filter=A` with no signature checked, since that runs the program the configuration names, each commit's header opened by a byte no path holds, so a file named like one is read as a file), and the email git would author the next commit with (`author`, from `git var GIT_AUTHOR_IDENT`), every
   command with `core.fsmonitor` off, since it names a program a clone's `.git/config` can set, and
   optional locks off, so that `status` refreshes no `.git/index` — run as `program.rs` runs any
   program; each failure a `GitError` naming what was run, with the first line git said, defused;
@@ -889,7 +889,7 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   `tests/checker/`, which fails on a keyword it does not read and which the CLI's tests include too.
 - **`crates/niobe-logos-cli/`** — the `logos` binary. `main.rs` reads what a run was asked for off
   its first argument: `--version`, `--help`, `index` (with `--precise`), `status`, `languages`, `links` (with
-  a path), `decide`, `decisions` (with a path or a symbol), `history` (with a path or a symbol), `node` and `graph` (each with a part and `--json`), `init` (with `--user`), `mcp`, `serve`, and a refusal of everything else,
+  a path), `decide`, `decisions` (with a path or a symbol), `history` (with a path or a symbol), `node` and `graph` (each with a part and `--json`), `init` (with `--user`), `hooks` (with `install` or `remove`), `mcp`, `serve`, and a refusal of everything else,
   an unknown argument shown through `printable.rs`, since a terminal acts on what it is sent.
   `index` builds the index of the repository the working directory is in, and `status` brings it
   up to date, as `links` and every command that answers from the index do, and says what it
@@ -1231,6 +1231,19 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   `decide`, a value that is no id left unknown rather than refusing the decision, and whether the
   session asks for decisions, without which the instructions and `decide`'s description ask for
   none — read only as a regular file to 4 KiB.
+  `hooking.rs` is `logos hooks install` and `logos hooks remove`: the `post-checkout`,
+  `post-merge`, `post-commit` and `post-rewrite` hooks, in the directory `git rev-parse --git-path
+  hooks` names (`core.hooksPath` where it is set), written only on the operator's word, since
+  every question brings the index up to date anyway and nothing else Logos does writes under
+  `.git`. Each runs the hook that was there first — renamed beside it as `<hook>.before-logos`,
+  so its bytes and mode stay as they were — with git's arguments and standard input and ends with
+  its status, and then the `logos` the absolute entries of `PATH` found, or this binary, as `logos
+  index` in the background with its output thrown away and git's repository variables unset, and
+  nothing where that program is gone, so git never waits on Logos nor fails for it. A hook is
+  known as Logos' by the mark on its second line; one kept aside already leaves that hook unwritten
+  and the run failed, `remove` renames the kept hook back over Logos' and leaves any other as it
+  is, and each says what it did with every hook. `tests/hooks.rs` runs them against the real
+  `git` with a stand-in `logos` first on `PATH`.
   `registering.rs` is `init` registering `logos mcp`: in `.mcp.json` for Claude Code, in
   `.codex/config.toml` for Codex, and the request to record decisions in `AGENTS.md` under its own
   heading, since Codex shows the model no server's instructions — each file made where missing,

@@ -14,6 +14,7 @@ mod drawing;
 mod driving;
 mod graph_command;
 mod history_command;
+mod hooking;
 mod naming;
 mod node_command;
 mod origin;
@@ -172,6 +173,18 @@ commands:
              decisions in AGENTS.md, since Codex shows the model no server's
              instructions. With --user it is registered for the user instead,
              through `claude mcp add -s user` and `codex mcp add`
+  hooks install
+             write git hooks that bring the index up to date in the
+             background after a checkout, a merge, a commit or a rewrite
+             (post-checkout, post-merge, post-commit, post-rewrite), in the
+             directory git runs hooks from. Every question brings the index
+             up to date anyway; the hooks only do it before one is asked. A
+             hook already there is kept as <hook>.before-logos and run first,
+             its exit status the one git sees; one kept so already is never
+             written over. Nothing else logos does writes under .git
+  hooks remove
+             take out the hooks logos wrote, putting back the ones they ran
+             first byte for byte, and leave any other hook as it is
   mcp        serve the Model Context Protocol on standard input and output, for
              an agent's harness to start: the tools decide, node and graph
   serve      the same answers as JSON-RPC 2.0 lines on standard input and
@@ -273,6 +286,8 @@ enum Request {
     Init {
         user: bool,
     },
+    /// The git hooks that keep the index current written, or taken out.
+    Hooks(hooking::Asked),
     /// The Model Context Protocol served on standard input and output.
     Mcp,
     /// The same answers served as JSON-RPC lines, for a program driving an
@@ -332,12 +347,17 @@ fn request(mut args: impl Iterator<Item = OsString>) -> Request {
         (Some("proofs"), path) => Request::Proofs(path),
         (Some("init"), None) => Request::Init { user: false },
         (Some("init"), Some(flag)) if flag == "--user" => Request::Init { user: true },
+        (Some("hooks"), None) => Request::Needs("hooks needs install or remove"),
+        (Some("hooks"), Some(asked)) if asked == "install" => {
+            Request::Hooks(hooking::Asked::Install)
+        }
+        (Some("hooks"), Some(asked)) if asked == "remove" => Request::Hooks(hooking::Asked::Remove),
         (Some("mcp"), None) => Request::Mcp,
         (Some("serve"), None) => Request::Serve,
         (
             Some(
                 "--version" | "-V" | "--help" | "-h" | "index" | "status" | "languages" | "init"
-                | "mcp" | "serve",
+                | "hooks" | "mcp" | "serve",
             ),
             Some(extra),
         ) => Request::Unknown(extra),
@@ -406,6 +426,7 @@ fn main() -> ExitCode {
             true => registering::Scope::User,
             false => registering::Scope::Project,
         })),
+        Request::Hooks(asked) => answered(hooking::run_hooks(asked)),
         Request::Mcp => answered(serving::run_mcp()),
         Request::Serve => answered(serving::run_serve()),
         Request::Needs(what) => (

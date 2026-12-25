@@ -53,7 +53,9 @@ views, types and enums and their fields, and an MDX page's sections, its imports
 components each section uses, while the code generated from a schema —
 `.pb.go`, `_pb2.py`, `__generated__/` — is counted as the schema's rather than read), says what the
 index covers, the code no language reads among it and the code generated from a schema
-(`logos status`), and the
+(`logos status`) — brought up to date before every answer, from the files as they are saved, and
+after a checkout, a merge or a commit too where `logos hooks install` was asked for, the one
+command that writes under `.git` — and the
 links between the parts under a path (`logos links`), and keeps decisions as records on the part
 they are about (`logos decide`, `logos decisions`, `logos init`; the format is in
 [`docs/records.md`](docs/records.md)). It reads from git what kind of work changed each part, and

@@ -39,6 +39,10 @@ const LIST: [&str; 5] = [
 /// The top of the work tree a directory is in.
 const TOPLEVEL: [&str; 2] = ["rev-parse", "--show-toplevel"];
 
+/// Where the repository's hooks are: in its git directory, or where
+/// `core.hooksPath` points.
+const HOOKS: [&str; 3] = ["rev-parse", "--git-path", "hooks"];
+
 /// The commit checked out, or nothing where there is none yet.
 const HEAD: [&str; 4] = ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"];
 
@@ -142,19 +146,14 @@ impl Git {
 
     /// The top of the work tree `dir` is in, as git writes it.
     pub fn toplevel(&self, dir: &Path, limits: Limits) -> Result<PathBuf, GitError> {
-        let ran = self.run(dir, &TOPLEVEL, limits)?;
-        let command = ran.command.clone();
-        let mut output = success(ran)?;
-        if output.last() == Some(&b'\n') {
-            output.pop();
-        }
-        match output.is_empty() || output.contains(&b'\n') || output.contains(&0) {
-            true => Err(GitError::Malformed {
-                command,
-                what: "a directory",
-            }),
-            false => Ok(PathBuf::from(OsString::from_vec(output))),
-        }
+        one_directory(self.run(dir, &TOPLEVEL, limits)?)
+    }
+
+    /// The directory git runs the hooks of the repository at `root` from:
+    /// its git directory's `hooks`, or where `core.hooksPath` points, a
+    /// relative answer read from `root`.
+    pub fn hooks(&self, root: &Path, limits: Limits) -> Result<PathBuf, GitError> {
+        Ok(root.join(one_directory(self.run(root, &HOOKS, limits)?)?))
     }
 
     /// The commit checked out in the repository at `root`, or `None` where
@@ -329,6 +328,22 @@ impl Git {
         self.program
             .run_fed(root, &all, &[], input, limits)
             .map_err(failed_run)
+    }
+}
+
+/// The one directory a successful run printed on a line of its own.
+fn one_directory(ran: Ran) -> Result<PathBuf, GitError> {
+    let command = ran.command.clone();
+    let mut output = success(ran)?;
+    if output.last() == Some(&b'\n') {
+        output.pop();
+    }
+    match output.is_empty() || output.contains(&b'\n') || output.contains(&0) {
+        true => Err(GitError::Malformed {
+            command,
+            what: "a directory",
+        }),
+        false => Ok(PathBuf::from(OsString::from_vec(output))),
     }
 }
 
