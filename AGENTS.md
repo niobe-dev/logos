@@ -1337,7 +1337,19 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   and an index after one file saved against 50 ms (§6); `tests/card_budget.rs` times a card from
   a warm index — the graph built from a copy of this repository's Rust files — of the part most
   used and of a file against 10 ms, the median of 31, and reports beside it what loading the
-  index and building the graph took, which `logos card` run as a command pays each time.
+  index and building the graph took, which `logos card` run as a command pays each time;
+  `tests/serve_budget.rs` times `logos serve` answering on a warm index of a copy of this
+  repository's Rust files, from the request written to the answer read — `node` and `drawn` of
+  the root and of a crate against 500 ms, and `decide`, its record on disk, against 250 ms, each
+  the median of 11; `tests/history_budget.rs` times the history read again after one new commit,
+  in a repository of a thousand commits made with `git fast-import` whose history the index
+  keeps, against 300 ms, the median of 11; `tests/attention_budget.rs` times attention reading a
+  Niobe store laid out to the shape of a year's — 113 sessions, 374,000 events, each kind as many
+  and as long on average, with Niobe's partial indexes — whole against 2 s, the fastest of 3, and
+  after one more turn against 20 ms, the median of 11; `tests/index_linear.rs` indexes a tree of
+  a million lines of Rust and a quarter of it from nothing, the fastest of 3 each, and holds the
+  ratio under 8. Each budget is two and a half times the median measured on an Apple M2 Pro under
+  the load it works at, written beside the budget in its test.
 - **`xtask/`** — workspace automation, run as `cargo xtask <task>`; the checks CI runs.
   `version.rs` is the workspace version: the places the root manifest writes it, and what the
   conventional-commit subjects since the last release tag call for (§8). `headers.rs` is the
@@ -1583,7 +1595,11 @@ Where tests live:
   fastest of five, where a join going over every part for each occurrence or every alias for
   each import took 14 and 18 times as long. `niobe-logos-cli/tests/index_budget.rs` holds indexing to absolute
   budgets, the fastest of three cold runs and the median of eleven after a save, and
-  `tests/card_budget.rs` a card from a warm index to 10 ms, the median of 31. `cargo xtask ci`
+  `tests/card_budget.rs` a card from a warm index to 10 ms, the median of 31, and
+  `tests/serve_budget.rs`, `tests/history_budget.rs` and `tests/attention_budget.rs` what
+  `logos serve` answers, the history after a commit and attention over Niobe's store to theirs;
+  `tests/index_linear.rs` holds a million-line index to a ratio of 8 against a quarter of it.
+  `cargo xtask ci`
   runs every timed binary from one list (`TIMED` in `xtask/src/main.rs`), each a second time where
   it fails, so only a binary missed twice fails the gate, and leaves the budgets in milliseconds
   out where `LOGOS_UNTIMED` is set, as CI sets it, since a hosted runner's times move by tens of
@@ -1599,8 +1615,12 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo test --release -p niobe-logos-syntax --test linear
 cargo test --release -p niobe-logos-cli --test join_linear
+cargo test --release -p niobe-logos-cli --test index_linear
 cargo test --release -p niobe-logos-cli --test index_budget
 cargo test --release -p niobe-logos-cli --test card_budget
+cargo test --release -p niobe-logos-cli --test serve_budget
+cargo test --release -p niobe-logos-cli --test history_budget
+cargo test --release -p niobe-logos-cli --test attention_budget
 cargo xtask layering
 cargo xtask headers
 cargo xtask audit
