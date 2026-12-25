@@ -910,7 +910,9 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   snapshot saw them, and which was last written more than two seconds before that snapshot was
   taken — a file saved within the same tick as it looks the same — is taken as it was, without
   being opened; any other is read and hashed, and parsed only where no store of those bytes,
-  that parser and that place is kept, the reading and the parsing spread over the machine's processors;
+  that parser and that place is kept, the reading and the parsing spread over the machine's processors
+  and done in batches of no more than 256 MiB of text by the sizes looked at, a file whose size
+  is not known counted as the largest read, so many large files are never held at once;
   and each file a generator wrote is read to the same bound, hashed and kept with the schema its
   first comments name (`generated_files`), one that cannot be read left out, and the import
   aliases the repository sets (`aliases.rs`, kept as `aliases`): each `tsconfig.json`,

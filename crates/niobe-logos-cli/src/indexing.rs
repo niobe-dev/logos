@@ -9,6 +9,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 use std::fs;
+use std::ops::Range;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::sync::Mutex;
@@ -164,8 +165,17 @@ pub fn index(
     };
     let (unchanged, looked) = by_stat(root, &claimed, earlier.as_ref());
     report.unchanged = unchanged.len();
-    let read = parallel(&looked, |looked| read(&reader, looked));
-    let outcome = parse_new(index, read)?;
+    let sizes: Vec<Option<u64>> = looked
+        .iter()
+        .map(|looked| looked.stat.map(|stat| stat.size))
+        .collect();
+    let mut parsing = Parsing::default();
+    for batch in batches(&sizes, BATCH_TEXT) {
+        let looked = looked.get(batch).unwrap_or_default();
+        let read = parallel(looked, |looked| read(&reader, looked));
+        parsing.take(index, read)?;
+    }
+    let outcome = parsing.outcome;
     refused(&mut report, &outcome.held);
     report.unread = unread(&listed.paths, languages, &outcome.held);
     report.generated = generated(&listed.paths);
@@ -373,6 +383,36 @@ fn stat(at: &Path) -> Option<Stat> {
     })
 }
 
+/// The most text read for an index held at once: files are read and
+/// parsed a batch at a time, so a repository of many large files takes no
+/// more memory than this beside the facts kept.
+const BATCH_TEXT: u64 = 256 * 1024 * 1024;
+
+/// The runs of files, by their place in order, read and parsed together,
+/// each holding no more than `most` bytes of the files' `sizes` but one
+/// file larger than that alone. A size is counted as no more than the
+/// largest file read, which is refused past it, and an unknown one as that
+/// largest.
+fn batches(sizes: &[Option<u64>], most: u64) -> Vec<Range<usize>> {
+    let largest = u64::try_from(niobe_logos_syntax::LARGEST).unwrap_or(u64::MAX);
+    let mut batches = Vec::new();
+    let mut start = 0;
+    let mut held = 0_u64;
+    for (at, size) in sizes.iter().enumerate() {
+        let size = size.map_or(largest, |size| size.min(largest));
+        if at > start && held.saturating_add(size) > most {
+            batches.push(start..at);
+            start = at;
+            held = 0;
+        }
+        held = held.saturating_add(size);
+    }
+    if start < sizes.len() {
+        batches.push(start..sizes.len());
+    }
+    batches
+}
+
 /// A file read for this index, or why it was not.
 enum Read<'a> {
     Text {
@@ -411,6 +451,7 @@ struct ToParse<'a> {
 }
 
 /// The files read, each with its store found or made.
+#[derive(Default)]
 struct Outcome {
     files: Vec<Indexed>,
     stores: Vec<Store>,
@@ -428,62 +469,81 @@ struct Held {
     kind: &'static str,
 }
 
-/// Finds each file's store, kept already or made by one parse per content,
-/// language and place, the parses run at once.
-fn parse_new(index: &Index, read: Vec<Read<'_>>) -> Result<Outcome, IndexingError> {
-    let mut outcome = Outcome {
-        files: Vec::new(),
-        stores: Vec::new(),
-        skipped: Vec::new(),
-        held: Vec::new(),
-        reused: 0,
-    };
-    let mut kept: HashMap<(Sha256, &str, String), bool> = HashMap::new();
-    let mut to_parse: Vec<ToParse<'_>> = Vec::new();
-    for read in read {
-        match read {
-            Read::Skipped(skipped) => outcome.skipped.push(skipped),
-            Read::Text {
-                file,
-                stat,
-                text,
-                content,
-            } => {
-                let key = (content, file.language.parser(), file.place.key());
-                let is_kept = match kept.get(&key) {
-                    Some(known) => *known,
-                    None => {
-                        let found = index
-                            .stored(&content, key.1, &key.2)
-                            .map_err(IndexingError::Index)?
-                            .is_some();
-                        kept.insert(key, found);
-                        found
+/// The stores found and made so far, a batch of files read at a time.
+#[derive(Default)]
+struct Parsing<'a> {
+    outcome: Outcome,
+    /// Whether a store was kept already for each content, language and
+    /// place looked up.
+    kept: HashMap<(Sha256, &'a str, String), bool>,
+    /// Each content, language and place a store was made for here.
+    made: HashSet<(Sha256, &'a str, String)>,
+}
+
+impl<'a> Parsing<'a> {
+    /// Finds the store of each file `read`, kept already, made for an
+    /// earlier file or made by one parse per content, language and place,
+    /// the parses run at once.
+    fn take(&mut self, index: &Index, read: Vec<Read<'a>>) -> Result<(), IndexingError> {
+        let mut to_parse: Vec<ToParse<'a>> = Vec::new();
+        for read in read {
+            match read {
+                Read::Skipped(skipped) => self.outcome.skipped.push(skipped),
+                Read::Text {
+                    file,
+                    stat,
+                    text,
+                    content,
+                } => {
+                    let key = (content, file.language.parser(), file.place.key());
+                    if self.made.contains(&key) {
+                        self.outcome.files.push(indexed(file, content, stat));
+                    } else if self.is_kept(index, key)? {
+                        self.outcome.reused = self.outcome.reused.saturating_add(1);
+                        self.outcome.files.push(indexed(file, content, stat));
+                    } else {
+                        to_parse.push(ToParse {
+                            file,
+                            stat,
+                            text,
+                            content,
+                        });
                     }
-                };
-                match is_kept {
-                    true => {
-                        outcome.reused = outcome.reused.saturating_add(1);
-                        outcome.files.push(indexed(file, content, stat));
-                    }
-                    false => to_parse.push(ToParse {
-                        file,
-                        stat,
-                        text,
-                        content,
-                    }),
                 }
             }
         }
+        let parsed = parallel(&to_parse, |parse| {
+            let file = parse.file;
+            file.language
+                .read(&parse.text, &file.place, Reading::Whole)
+                .map(|items| FileItems::encode(&items))
+        });
+        for (parse, facts) in to_parse.into_iter().zip(parsed) {
+            self.made_from(parse, facts);
+        }
+        Ok(())
     }
-    let parsed = parallel(&to_parse, |parse| {
-        let file = parse.file;
-        file.language
-            .read(&parse.text, &file.place, Reading::Whole)
-            .map(|items| FileItems::encode(&items))
-    });
-    let mut made: HashSet<(Sha256, &str, String)> = HashSet::new();
-    for (parse, facts) in to_parse.into_iter().zip(parsed) {
+
+    /// Whether `index` keeps a store for `key`, asked once for each.
+    fn is_kept(
+        &mut self,
+        index: &Index,
+        key: (Sha256, &'a str, String),
+    ) -> Result<bool, IndexingError> {
+        if let Some(known) = self.kept.get(&key) {
+            return Ok(*known);
+        }
+        let found = index
+            .stored(&key.0, key.1, &key.2)
+            .map_err(IndexingError::Index)?
+            .is_some();
+        self.kept.insert(key, found);
+        Ok(found)
+    }
+
+    /// Keeps what parsing `parse` gave: its store, once for each content,
+    /// language and place, or why it holds none.
+    fn made_from(&mut self, parse: ToParse<'a>, facts: Result<Vec<u8>, SyntaxError>) {
         let ToParse {
             file,
             stat,
@@ -493,27 +553,29 @@ fn parse_new(index: &Index, read: Vec<Read<'_>>) -> Result<Outcome, IndexingErro
         match facts {
             Ok(facts) => {
                 let place = file.place.key();
-                if made.insert((content, file.language.parser(), place.clone())) {
-                    outcome.stores.push(Store {
+                if self
+                    .made
+                    .insert((content, file.language.parser(), place.clone()))
+                {
+                    self.outcome.stores.push(Store {
                         content,
                         parser: file.language.parser().to_owned(),
                         place,
                         facts,
                     });
                 }
-                outcome.files.push(indexed(file, content, stat));
+                self.outcome.files.push(indexed(file, content, stat));
             }
-            Err(SyntaxError::Holds(kind)) => outcome.held.push(Held {
+            Err(SyntaxError::Holds(kind)) => self.outcome.held.push(Held {
                 language: file.language.name().to_owned(),
                 kind,
             }),
-            Err(error) => outcome.skipped.push(Skipped {
+            Err(error) => self.outcome.skipped.push(Skipped {
                 path: file.path.clone(),
                 why: error.to_string(),
             }),
         }
     }
-    Ok(outcome)
 }
 
 fn indexed(file: &Claimed<'_>, content: Sha256, stat: Option<Stat>) -> Indexed {
@@ -592,3 +654,49 @@ impl fmt::Display for IndexingError {
 }
 
 impl std::error::Error for IndexingError {}
+
+#[cfg(test)]
+mod tests {
+    use super::batches;
+
+    fn covered(batches: &[std::ops::Range<usize>], files: usize) -> Vec<usize> {
+        batches
+            .iter()
+            .flat_map(Clone::clone)
+            .take(files + 1)
+            .collect()
+    }
+
+    #[test]
+    fn files_are_read_in_batches_of_at_most_the_text_held_at_once_in_their_order() {
+        let sizes = [Some(40), Some(30), Some(30), Some(50), Some(10)];
+        let batches = batches(&sizes, 100);
+        assert_eq!(batches, vec![0..3, 3..5]);
+        assert_eq!(covered(&batches, sizes.len()), vec![0, 1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn a_file_larger_than_a_batch_is_read_alone() {
+        let batches = batches(&[Some(10), Some(500), Some(10)], 100);
+        assert_eq!(batches, vec![0..1, 1..2, 2..3]);
+    }
+
+    #[test]
+    fn a_file_whose_size_is_not_known_is_counted_as_the_largest_read() {
+        let largest = u64::try_from(niobe_logos_syntax::LARGEST).unwrap_or(u64::MAX);
+        let batches = batches(&[Some(1), None, Some(1)], largest);
+        assert_eq!(batches, vec![0..1, 1..2, 2..3]);
+    }
+
+    #[test]
+    fn a_file_counts_no_more_than_the_largest_read() {
+        let largest = u64::try_from(niobe_logos_syntax::LARGEST).unwrap_or(u64::MAX);
+        let batches = batches(&[Some(u64::MAX), Some(u64::MAX)], largest * 2);
+        assert_eq!(batches, vec![0..2]);
+    }
+
+    #[test]
+    fn no_files_make_no_batches() {
+        assert!(batches(&[], 100).is_empty());
+    }
+}
