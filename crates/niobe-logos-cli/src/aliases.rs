@@ -26,7 +26,7 @@
 //! `jsconfig.json` and other `tsconfig.*.json` in name order, then the
 //! framework's.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use niobe_logos_core::RepoPath;
 use niobe_logos_index::ImportAlias;
@@ -50,8 +50,16 @@ pub fn read(listed: &[RepoPath], read: impl Fn(&RepoPath) -> Option<String>) -> 
         .collect();
     configs.sort_by_key(|path| (folder(path), config_rank(path), path.as_str().to_owned()));
     let mut aliases = Vec::new();
+    let mut chain = Chain {
+        present: &present,
+        read: &read,
+        known: HashMap::new(),
+        walked: HashMap::new(),
+        open: HashSet::new(),
+    };
     for config in configs {
-        aliases.extend(typescript(config, &present, &read));
+        aliases.extend(typescript(config, &mut chain));
+        chain.walked.clear();
     }
     let mut frameworks: Vec<&RepoPath> = listed
         .iter()
@@ -148,7 +156,7 @@ type Patterns = Vec<(String, Vec<String>)>;
 
 /// What a config's `paths` and `baseUrl` come to, once those it extends
 /// are laid under it: each from the folder it is written from.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Options {
     /// The patterns and their paths, and the folder the paths are from
     /// where no `baseUrl` is set: the folder of the file that set them.
@@ -158,12 +166,11 @@ struct Options {
 }
 
 /// The aliases the config at `config` sets.
-fn typescript(
+fn typescript<F: Fn(&RepoPath) -> Option<String>>(
     config: &RepoPath,
-    present: &HashSet<&RepoPath>,
-    read: &impl Fn(&RepoPath) -> Option<String>,
+    chain: &mut Chain<'_, F>,
 ) -> Vec<ImportAlias> {
-    let options = options(config, present, read, 0);
+    let (options, _) = chain.options(config, 0);
     let scope = folder(config);
     let mut aliases = Vec::new();
     let base = options.base.clone();
@@ -196,49 +203,83 @@ fn typescript(
     aliases
 }
 
-/// The options of the config at `config`, those it extends laid under its
-/// own, `depth` configs down a chain of them.
-fn options(
-    config: &RepoPath,
-    present: &HashSet<&RepoPath>,
-    read: &impl Fn(&RepoPath) -> Option<String>,
-    depth: usize,
-) -> Options {
-    if depth > DEEPEST {
-        return Options::default();
-    }
-    let Some(object) = read(config).and_then(|text| parse(&text)) else {
-        return Options::default();
-    };
-    let here = folder(config);
-    let mut options = Options::default();
-    for extended in extended(&object) {
-        let Some(path) = extended_path(&here, &extended, present) else {
-            continue;
+/// The configs of the repository read so far, and the walk down their
+/// `extends`: a config several others extend, or one extends many times,
+/// is read once, and one that extends itself, however far down, adds
+/// nothing the second time it is reached.
+struct Chain<'a, F> {
+    present: &'a HashSet<&'a RepoPath>,
+    read: &'a F,
+    /// Each config's options read whole, its chain never cut at
+    /// [`DEEPEST`], so an answer kept is the same however it was reached.
+    known: HashMap<RepoPath, Options>,
+    /// Each config's options read on the walk from one config, its chain
+    /// cut at a loop or at [`DEEPEST`]: what a cut chain comes to depends on
+    /// where the walk began, so it is kept for that walk alone.
+    walked: HashMap<RepoPath, Options>,
+    /// The configs whose options are being read, down the chain to here.
+    open: HashSet<RepoPath>,
+}
+
+impl<F: Fn(&RepoPath) -> Option<String>> Chain<'_, F> {
+    /// The options of the config at `config`, those it extends laid under
+    /// its own, `depth` configs down a chain of them; and whether the chain
+    /// was cut at [`DEEPEST`] or at a loop below it.
+    fn options(&mut self, config: &RepoPath, depth: usize) -> (Options, bool) {
+        if let Some(known) = self.known.get(config) {
+            return (known.clone(), false);
+        }
+        if let Some(walked) = self.walked.get(config) {
+            return (walked.clone(), true);
+        }
+        if depth > DEEPEST || !self.open.insert(config.clone()) {
+            return (Options::default(), true);
+        }
+        let (options, cut) = self.read_whole(config, depth);
+        self.open.remove(config);
+        match cut {
+            true => self.walked.insert(config.clone(), options.clone()),
+            false => self.known.insert(config.clone(), options.clone()),
         };
-        let under = self::options(&path, present, read, depth.saturating_add(1));
-        if under.paths.is_some() {
-            options.paths = under.paths;
+        (options, cut)
+    }
+
+    fn read_whole(&mut self, config: &RepoPath, depth: usize) -> (Options, bool) {
+        let Some(object) = (self.read)(config).and_then(|text| parse(&text)) else {
+            return (Options::default(), false);
+        };
+        let here = folder(config);
+        let mut options = Options::default();
+        let mut cut = false;
+        for extended in extended(&object) {
+            let Some(path) = extended_path(&here, &extended, self.present) else {
+                continue;
+            };
+            let (under, under_cut) = self.options(&path, depth.saturating_add(1));
+            cut |= under_cut;
+            if under.paths.is_some() {
+                options.paths = under.paths;
+            }
+            if under.base.is_some() {
+                options.base = under.base;
+            }
         }
-        if under.base.is_some() {
-            options.base = under.base;
+        let compiler = object.get("compilerOptions").and_then(Value::as_object);
+        if let Some(base) = compiler
+            .and_then(|options| options.get("baseUrl"))
+            .and_then(Value::as_str)
+            .and_then(|base| from_folder(&here, base))
+        {
+            options.base = Some(base);
         }
+        if let Some(paths) = compiler
+            .and_then(|options| options.get("paths"))
+            .and_then(Value::as_object)
+        {
+            options.paths = Some((patterns(paths), here));
+        }
+        (options, cut)
     }
-    let compiler = object.get("compilerOptions").and_then(Value::as_object);
-    if let Some(base) = compiler
-        .and_then(|options| options.get("baseUrl"))
-        .and_then(Value::as_str)
-        .and_then(|base| from_folder(&here, base))
-    {
-        options.base = Some(base);
-    }
-    if let Some(paths) = compiler
-        .and_then(|options| options.get("paths"))
-        .and_then(Value::as_object)
-    {
-        options.paths = Some((patterns(paths), here));
-    }
-    options
 }
 
 /// The patterns of a `paths` object and their paths, each holding no more
@@ -490,6 +531,49 @@ mod tests {
             ],
             "paths come from the file that set them; a later file's replace an earlier's; a package's \
              and a loop add nothing"
+        );
+    }
+
+    #[test]
+    fn configs_that_each_extend_another_many_times_are_each_read_once() {
+        let listed = [path("tsconfig.json"), path("a.json"), path("b.json")];
+        let fanned = r#"{"extends": ["./a.json", "./b.json", "./a.json", "./b.json"]}"#;
+        let reads = std::cell::Cell::new(0_usize);
+        let found = read(&listed, |asked| {
+            reads.set(reads.get() + 1);
+            match asked.as_str() {
+                "b.json" => {
+                    Some(r#"{"compilerOptions": {"paths": {"~/*": ["./src/*"]}}}"#.to_owned())
+                }
+                _ => Some(fanned.to_owned()),
+            }
+        });
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(
+            reads.get() <= 3,
+            "a config extended from many places is read once, not once per way to it: {} reads",
+            reads.get()
+        );
+    }
+
+    #[test]
+    fn a_loop_through_many_configs_each_extending_the_next_twice_is_read_in_bounded_time() {
+        let deep = 12_usize;
+        let listed: Vec<RepoPath> = (0..deep)
+            .map(|at| path(&format!("c{at}/tsconfig.json")))
+            .collect();
+        let reads = std::cell::Cell::new(0_usize);
+        let found = read(&listed, |asked| {
+            reads.set(reads.get() + 1);
+            let at: usize = asked.as_str()[1..].split('/').next()?.parse().ok()?;
+            let next = format!("../c{}/tsconfig.json", (at + 1) % deep);
+            Some(format!(r#"{{"extends": ["{next}", "{next}"]}}"#))
+        });
+        assert!(found.is_empty(), "{found:?}");
+        assert!(
+            reads.get() <= deep * deep,
+            "each config is read at most once on the walk from each other: {} reads",
+            reads.get()
         );
     }
 
