@@ -315,7 +315,7 @@ fn a_git_that_never_ends_is_ended_at_the_deadline_with_what_it_started() {
 }
 
 #[test]
-fn a_git_that_ends_leaving_its_output_held_open_is_ended_at_the_deadline() {
+fn a_git_that_ends_leaving_its_output_held_open_is_answered_as_it_ends() {
     let scratch = Scratch::new();
     let git = scratch.stand_in("/bin/sleep 30 &\necho $! > \"${0%/*}/ran\"\nprintf 'a.rs\\0'");
     let limits = Limits {
@@ -324,15 +324,36 @@ fn a_git_that_ends_leaving_its_output_held_open_is_ended_at_the_deadline() {
     };
     let started = Instant::now();
 
-    let error = git
+    let listed = git
         .list(&scratch.repo(), limits)
-        .expect_err("the listing never ends");
+        .expect("the sleep holding its output is ended with it, so the listing ends");
 
-    assert!(matches!(error, GitError::TimedOut { .. }), "{error:?}");
-    assert!(started.elapsed() < DEADLINE + Duration::from_secs(5));
+    assert_eq!(listed.paths().len(), 1);
+    assert!(
+        started.elapsed() < DEADLINE,
+        "answered without waiting for the deadline: {:?}",
+        started.elapsed()
+    );
     assert!(
         ended(&scratch.bin().join("ran")),
         "the sleep holding it is ended"
+    );
+}
+
+#[test]
+fn a_git_that_succeeds_leaves_nothing_it_started_running() {
+    let scratch = Scratch::new();
+    let git = scratch
+        .stand_in("/bin/sleep 30 >/dev/null 2>&1 &\necho $! > \"${0%/*}/ran\"\nprintf 'a.rs\\0'");
+
+    let listed = git
+        .list(&scratch.repo(), Limits::default())
+        .expect("the stand-in lists a file and ends");
+
+    assert_eq!(listed.paths().len(), 1);
+    assert!(
+        ended(&scratch.bin().join("ran")),
+        "the sleep it left behind is ended with it"
     );
 }
 

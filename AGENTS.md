@@ -740,7 +740,9 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   by an absolute path, a relative one finding nothing — started in
   the directory and with the variables the caller names, in a process group of its own with
   nothing on its standard input, its output read to a bound and waited for, pipes and all, to a
-  deadline, past either of which the whole group is ended (`RunError`), or with bytes the caller
+  deadline, past either of which the whole group is ended (`RunError`) — and the group ended too
+  the moment the program ends, before it is reaped, so nothing it left in that group outlives it
+  or holds its output open — or with bytes the caller
   hands it on its standard input, written on a thread of their own so a program that does not read
   them holds nothing up (`run_fed`). `history.rs` reads what commits did, through `Git`: the
   newest commits on the one checked out, merges left out, and how many there are in all
@@ -758,8 +760,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   a scratch directory: a FIFO, a link to `/dev/zero`, a link out of the root, a directory
   swapped for a link, a file past the limit, bytes that are not UTF-8. `tests/git.rs` lists a
   scratch repository with the real `git`, and runs stand-ins that fail, write names no path can
-  be, flood their output, hang, or end leaving a child holding their output open — that child
-  checked to be ended — and holds asking what changed to leaving `.git` byte for byte as it was.
+  be, flood their output, hang, or end leaving a child behind, holding their output open or
+  not — that child checked to be ended, and the listing answered as the stand-in ends — and holds asking what changed to leaving `.git` byte for byte as it was.
   `tests/program.rs` runs a stand-in where it is asked, with the variables and `PATH` it is handed,
   and one named by an absolute path, a relative one, a missing file and a directory finding
   nothing.

@@ -18,7 +18,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use niobe_logos_core::printable::{Shape, defuse_bytes};
-use rustix::process::{Pid, Signal};
+use rustix::process::{Pid, Signal, WaitId, WaitIdOptions};
 
 /// The most of a program's standard output read, in bytes, unless the
 /// caller says.
@@ -106,8 +106,10 @@ impl Program {
     /// Logos was started with and `PATH` kept to its absolute entries.
     ///
     /// It is started in a process group of its own, with nothing on its
-    /// standard input; past `limits` the whole group is ended, so nothing
-    /// it started holds the answer up or outlives it.
+    /// standard input; the whole group is ended as the program ends, and
+    /// past `limits` before then, so nothing it started in that group
+    /// holds the answer up or outlives it. A process that left the group
+    /// with `setsid` is not reached.
     pub fn run(
         &self,
         dir: &Path,
@@ -182,7 +184,7 @@ impl Program {
                 return Err(io(error));
             }
         };
-        match wait(&mut child, [&output, &said], &over, limits.deadline) {
+        match wait(group, &mut child, [&output, &said], &over, limits.deadline) {
             Ok(status) => finish(status, output, said, command),
             Err(Bail::Io(error)) => {
                 end(group, &mut child);
@@ -341,7 +343,14 @@ fn read_said(stderr: ChildStderr) -> io::Result<JoinHandle<io::Result<Vec<u8>>>>
 
 /// Waits for the program to end and both its pipes to be read to their
 /// end, until the deadline or until its output goes past its bound.
+///
+/// The moment the program has ended its group is ended too, before the
+/// program is reaped: a pid is not given to another process while it is
+/// still to be reaped, so the group named by it is still the program's,
+/// and what the program left in it can neither outlive it nor hold a pipe
+/// open past it.
 fn wait(
+    group: Pid,
     child: &mut Child,
     readers: [&JoinHandle<io::Result<Vec<u8>>>; 2],
     over: &AtomicBool,
@@ -353,8 +362,9 @@ fn wait(
         if over.load(Ordering::Acquire) {
             return Err(Bail::TooMuch);
         }
-        if ended.is_none() {
-            ended = child.try_wait().map_err(Bail::Io)?;
+        if ended.is_none() && has_ended(group).map_err(Bail::Io)? {
+            let _ = rustix::process::kill_process_group(group, Signal::KILL);
+            ended = Some(child.wait().map_err(Bail::Io)?);
         }
         if let Some(status) = ended
             && readers.iter().all(|reader| reader.is_finished())
@@ -366,6 +376,12 @@ fn wait(
         }
         thread::sleep(POLL);
     }
+}
+
+/// Whether the program led by `group` has ended, leaving it to be reaped.
+fn has_ended(group: Pid) -> io::Result<bool> {
+    let options = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
+    Ok(rustix::process::waitid(WaitId::Pid(group), options)?.is_some())
 }
 
 /// Ends the program's process group and reaps the program. A reader still
