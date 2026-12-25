@@ -891,8 +891,9 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   its first argument: `--version`, `--help`, `index` (with `--precise`), `status`, `languages`, `links` (with
   a path), `decide`, `decisions` (with a path or a symbol), `history` (with a path or a symbol), `node` and `graph` (each with a part and `--json`), `init` (with `--user`), `mcp`, `serve`, and a refusal of everything else,
   an unknown argument shown through `printable.rs`, since a terminal acts on what it is sent.
-  `index` builds the index of the repository the working directory is in, and `status` says what
-  it covers — the commit, when it was taken, the files lying over the commit and those not read
+  `index` builds the index of the repository the working directory is in, and `status` brings it
+  up to date, as `links` and every command that answers from the index do, and says what it
+  covers — the commit, when it was taken, the files lying over the commit and those not read
   and why, the code no language reads by its kind, the most first (`unread`), and the code
   generated from a schema by the schema language, which no language reads (`generated`) — both
   from the index in the cache directory `cache.rs` names: `LOGOS_CACHE_DIR`, else

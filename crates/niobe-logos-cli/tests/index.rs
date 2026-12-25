@@ -200,11 +200,9 @@ fn index_says_what_it_read_and_status_what_the_index_covers() {
     let scratch = repository();
     let cache = scratch.cache("c");
 
-    let before = logos(&scratch, &cache, &["status"]);
     let indexed = logos(&scratch, &cache, &["index"]);
     let status = logos(&scratch, &cache, &["status"]);
 
-    assert!(text(&before.stdout).contains("not indexed yet: `logos index` reads it"));
     let indexed = text(&indexed.stdout);
     assert!(
         indexed.contains(
@@ -231,6 +229,66 @@ fn index_says_what_it_read_and_status_what_the_index_covers() {
         status.contains(&format!("index      {}/index.sqlite", cache.display())),
         "{status}"
     );
+}
+
+#[test]
+fn status_in_a_repository_never_indexed_reads_it_first_and_says_what_it_covers() {
+    let scratch = repository();
+    let cache = scratch.cache("c");
+
+    let status = text(&logos(&scratch, &cache, &["status"]).stdout);
+
+    assert!(
+        status.contains("indexed    5 Rust files of 7 listed, "),
+        "{status}"
+    );
+    assert!(!status.contains("not indexed yet"), "{status}");
+}
+
+#[test]
+fn status_after_a_file_is_saved_covers_it_with_no_index_run_between() {
+    let scratch = repository();
+    let cache = scratch.cache("c");
+    let indexed = logos(&scratch, &cache, &["index"]);
+    assert!(indexed.status.success(), "{}", text(&indexed.stderr));
+
+    scratch.write("crates/user/src/more.rs", b"pub fn more() {}\n");
+    let status = text(&logos(&scratch, &cache, &["status"]).stdout);
+
+    assert!(
+        status.contains("indexed    6 Rust files of 8 listed, "),
+        "{status}"
+    );
+    assert!(status.contains("  crates/user/src/more.rs"), "{status}");
+}
+
+#[test]
+fn links_after_a_file_is_saved_answer_from_it_with_no_index_run_between() {
+    let scratch = repository();
+    let cache = scratch.cache("c");
+    let indexed = logos(&scratch, &cache, &["index"]);
+    assert!(indexed.status.success(), "{}", text(&indexed.stderr));
+    let before = text(&logos(&scratch, &cache, &["links", "crates/user/src"]).stdout);
+
+    scratch.write(
+        "crates/user/src/lib.rs",
+        b"use shapes::read::Reader;\n\nmod extra;\n\npub fn run(r: &Reader) {\n    helper();\n    helper();\n}\n\nfn helper() {}\n",
+    );
+    scratch.write(
+        "crates/user/src/extra.rs",
+        b"pub fn extra() {\n    crate::helper();\n}\n",
+    );
+    let after = text(&logos(&scratch, &cache, &["links", "crates/user/src"]).stdout);
+
+    assert!(
+        before.starts_with("links under crates/user/src: 0\n"),
+        "{before}"
+    );
+    assert!(
+        after.starts_with("links under crates/user/src: 1\n"),
+        "{after}"
+    );
+    assert!(after.contains("extra.rs"), "{after}");
 }
 
 #[test]

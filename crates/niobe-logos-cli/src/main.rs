@@ -90,8 +90,9 @@ commands:
              WebAssembly build of its tree-sitter grammar, naming the
              indexer its uses are joined by, with every file there that is
              not read and why
-  status     say what the index covers: the commit, the files read, the files
-             lying over the commit and the files not read
+  status     bring the index up to date, as every question does, and say what
+             it covers: the commit, the files read, the files lying over the
+             commit and the files not read
   links [<path>]
              the links between the folders, files and parts directly under
              <path>, the repository's root where none is given: how many uses
@@ -1022,10 +1023,11 @@ fn run_links(path: Option<&std::ffi::OsStr>) -> Result<String, Failure> {
             })?
         }
     };
-    let place = place()?;
+    let mut place = place()?;
+    index_syntax(&mut place, Instant::now())?;
     let loaded = graph::load(&place.index, &place.root)
         .map_err(failed)?
-        .ok_or_else(|| failed("the repository is not indexed yet: `logos index` reads it"))?;
+        .ok_or_else(|| failed("the repository is not indexed"))?;
     let graph = loaded.graph(&place.languages).map_err(failed)?;
     let level = NodeId::Path(level);
     if graph.tree().get(&level).is_none() {
@@ -1139,7 +1141,8 @@ fn passed(link: &Link) -> String {
 }
 
 fn run_status() -> Result<String, Failure> {
-    let place = place()?;
+    let mut place = place()?;
+    index_syntax(&mut place, Instant::now())?;
     let snapshot = place.index.snapshot(&place.root).map_err(failed)?;
     let mut out = format!(
         "repository {}\nindex      {}\n",
@@ -1147,7 +1150,7 @@ fn run_status() -> Result<String, Failure> {
         shown(place.index.path())
     );
     match snapshot {
-        None => out.push_str("not indexed yet: `logos index` reads it\n"),
+        None => out.push_str("not indexed\n"),
         Some(snapshot) => out.push_str(&described(&snapshot, &place.languages, now())),
     }
     Ok(out)
