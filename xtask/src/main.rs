@@ -76,7 +76,7 @@ fn main() -> ExitCode {
 usage: cargo xtask <task>
 
 tasks:
-    ci        fmt --check, clippy, tests, layering, headers, audit, versions, then size,
+    ci        fmt --check, clippy, tests, layering, headers, audit, versions, shellcheck, then size,
               with RUSTFLAGS denying warnings as CI does
     layering  check that no crate depends on a workspace crate it may not name, that no
               network crate is in the tree and that no code reads a CLI's credentials
@@ -121,6 +121,7 @@ fn ci() -> Result<(), String> {
     headers()?;
     audit()?;
     version::run(&["--check".to_owned()])?;
+    shellcheck()?;
     size().map(|_| ())
 }
 
@@ -211,6 +212,31 @@ fn timed(cargo: &dyn Fn(&[&str]) -> Result<(), String>, untimed: bool) -> Result
             ];
             cargo(&args).or_else(|_| cargo(&args))
         })
+}
+
+/// Lints `install.sh` as the POSIX `sh` it is run with. CI runs this on the
+/// runner images, which have shellcheck; a developer's machine without it says
+/// it skipped the check rather than failing a gate it cannot run. Where `CI`
+/// is set the gate is the one that guards a merge, so a missing shellcheck
+/// fails it: a check that is skipped silently is a check nobody notices gone.
+fn shellcheck() -> Result<(), String> {
+    println!("$ shellcheck -s sh install.sh");
+    match Command::new("shellcheck")
+        .args(["-s", "sh", "install.sh"])
+        .current_dir(workspace_root())
+        .status()
+    {
+        Ok(status) if status.success() => Ok(()),
+        Ok(status) => Err(format!("shellcheck -s sh install.sh failed with {status}")),
+        Err(e) if e.kind() == ErrorKind::NotFound => {
+            if std::env::var_os("CI").is_some_and(|value| !value.is_empty()) {
+                return Err("shellcheck is not installed, and CI must lint install.sh".to_owned());
+            }
+            println!("shellcheck is not installed: install.sh was not linted");
+            Ok(())
+        }
+        Err(e) => Err(format!("failed to run shellcheck: {e}")),
+    }
 }
 
 /// `flags` with `-D warnings` added, unless they already deny warnings.

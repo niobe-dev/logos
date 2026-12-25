@@ -1,0 +1,199 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) Viacheslav Shynkarenko
+
+# Installs the logos binary from a GitHub Release.
+#
+#   curl -fsSL https://github.com/niobe-dev/logos/releases/latest/download/install.sh | sh
+#
+# Settings, all optional, read from the environment:
+#   LOGOS_VERSION       the release to install, e.g. v0.1.0 (default: the latest)
+#   LOGOS_INSTALL_DIR   where the binary goes (default: ~/.local/bin)
+#   LOGOS_DOWNLOAD_URL  where the release files are fetched from, instead of
+#                       GitHub; any URL curl can read, file:// included
+#
+# The archive is checked against the SHA-256 published beside it before
+# anything is installed. The checksum comes from the same place as the archive,
+# so it catches a download that arrived damaged or cut short, not one replaced
+# where it is published. Nothing outside the install directory is touched:
+# no shell profile is edited, no sudo is asked for.
+#
+# POSIX sh only, and the whole script is one function called on its last line,
+# so a download cut off half way through runs nothing.
+
+set -eu
+
+REPO="niobe-dev/logos"
+
+say() {
+    printf 'logos-install: %s\n' "$*" >&2
+}
+
+fail() {
+    say "error: $*"
+    exit 1
+}
+
+need() {
+    command -v "$1" >/dev/null 2>&1 || fail "needs '$1', which is not on PATH"
+}
+
+# The Rust target triple this machine runs, as the release archives are named.
+target() {
+    os=$(uname -s)
+    arch=$(uname -m)
+    case "$os" in
+        Darwin)
+            # A shell under Rosetta reports x86_64 on Apple silicon; the
+            # native binary is the one to install there.
+            if [ "$arch" = "x86_64" ] &&
+                [ "$(sysctl -n hw.optional.arm64 2>/dev/null || true)" = "1" ]; then
+                arch=arm64
+            fi
+            os=apple-darwin
+            ;;
+        Linux) os=unknown-linux-musl ;;
+        *) fail "no release is built for $os; build from source with cargo" ;;
+    esac
+    case "$arch" in
+        arm64 | aarch64) arch=aarch64 ;;
+        x86_64 | amd64) arch=x86_64 ;;
+        *) fail "no release is built for $arch; build from source with cargo" ;;
+    esac
+    printf '%s-%s\n' "$arch" "$os"
+}
+
+# Fetches the URL $1 into the file $2, or ends the install saying which tool
+# could not: the URL is rarely what is wrong.
+download() {
+    if command -v curl >/dev/null 2>&1; then
+        curl --proto '=https,file' --tlsv1.2 -fsSL "$1" -o "$2" ||
+            fail "curl could not download $1"
+    elif command -v wget >/dev/null 2>&1; then
+        wget_secure "$1" "$2" || fail "wget could not download $1"
+    else
+        fail "needs curl or wget to download the release"
+    fi
+}
+
+# wget restricted to HTTPS. BusyBox's wget, the one Alpine ships instead of
+# curl, has no --https-only and refuses the run where it is given one, so
+# there the URL itself is held to https:// (or file://, as with curl) before
+# it is fetched; a redirect it follows is not checked, which is what the
+# option would have added.
+wget_secure() {
+    if wget --help 2>&1 | grep -q -- '--https-only'; then
+        wget -q --https-only "$1" -O "$2"
+        return
+    fi
+    case "$1" in
+        https://* | file://*) wget -q "$1" -O "$2" ;;
+        *) fail "this wget cannot be held to HTTPS, and $1 is not an https:// URL; install curl" ;;
+    esac
+}
+
+sha256() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$1" | cut -d ' ' -f 1
+    elif command -v shasum >/dev/null 2>&1; then
+        shasum -a 256 "$1" | cut -d ' ' -f 1
+    else
+        fail "needs sha256sum or shasum to verify the download"
+    fi
+}
+
+main() {
+    need uname
+    need tar
+    need mktemp
+
+    version=${LOGOS_VERSION:-latest}
+    install_dir=${LOGOS_INSTALL_DIR:-}
+    if [ -z "$install_dir" ]; then
+        [ -n "${HOME:-}" ] ||
+            fail "HOME is not set; set LOGOS_INSTALL_DIR to say where logos goes"
+        install_dir="$HOME/.local/bin"
+    fi
+    case "$version" in
+        latest) base="https://github.com/$REPO/releases/latest/download" ;;
+        v*) base="https://github.com/$REPO/releases/download/$version" ;;
+        *) base="https://github.com/$REPO/releases/download/v$version" ;;
+    esac
+    base=${LOGOS_DOWNLOAD_URL:-$base}
+
+    triple=$(target)
+    archive="logos-$triple.tar.gz"
+
+    scratch=$(mktemp -d)
+    staged=""
+    trap 'rm -rf "$scratch"; [ -z "$staged" ] || rm -f "$staged"' EXIT
+    # A trapped signal is only noted while a command runs, and the script then
+    # goes on: told to stop, the install has to end here, or it carries on
+    # and puts logos in place. The exit runs the cleanup above.
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+
+    say "downloading $archive ($version)"
+    download "$base/$archive" "$scratch/$archive"
+    download "$base/$archive.sha256" "$scratch/$archive.sha256"
+
+    expected=$(cut -d ' ' -f 1 <"$scratch/$archive.sha256")
+    actual=$(sha256 "$scratch/$archive")
+    if [ -z "$expected" ] || [ "$expected" != "$actual" ]; then
+        fail "$archive does not match its published SHA-256 (expected $expected, got $actual); nothing was installed"
+    fi
+
+    tar -xzf "$scratch/$archive" -C "$scratch"
+    # A link is followed by the test below and by the copy after it, which
+    # would install whatever it leads to on this machine: no checksum covers
+    # that.
+    if [ -L "$scratch/logos" ]; then
+        fail "the logos in $archive is a link; nothing was installed"
+    fi
+    [ -f "$scratch/logos" ] || fail "$archive holds no logos binary"
+
+    mkdir -p "$install_dir"
+    target="$install_dir/logos"
+    # A directory there would take the binary inside it, and a link would be
+    # replaced by it: neither leaves a logos where the message says it is.
+    if [ -d "$target" ] && [ ! -L "$target" ]; then
+        fail "$target is a directory; nothing was installed"
+    fi
+    if [ -L "$target" ]; then
+        fail "$target is a link; remove it or set LOGOS_INSTALL_DIR, nothing was installed"
+    fi
+
+    # Copied beside the target and renamed over it, so a logos that is running
+    # keeps its file and a failed copy leaves the old one in place. Run before
+    # the rename, so a binary that does not run on this machine replaces
+    # nothing.
+    staging="$install_dir/.logos.new"
+    # A directory there would take the copy inside it, and a link would send
+    # it wherever it points; only a file of an earlier, cut-off install is
+    # overwritten.
+    if [ -d "$staging" ] || [ -L "$staging" ]; then
+        fail "$staging is in the way; remove it, nothing was installed"
+    fi
+    # Named from here on, so that the cleanup on exit removes the copy
+    # whichever way the install ends before the rename.
+    staged=$staging
+    cp "$scratch/logos" "$staged"
+    chmod 755 "$staged"
+    if ! installed=$("$staged" --version 2>&1); then
+        fail "the logos in $archive does not run on this machine ($installed); nothing was installed"
+    fi
+    mv -f "$staged" "$target" ||
+        fail "could not put logos at $target; nothing was installed"
+    staged=""
+
+    say "installed $installed to $target"
+    case ":$PATH:" in
+        *":$install_dir:"*) ;;
+        *)
+            say "$install_dir is not on your PATH; add it to your shell profile:"
+            say "  export PATH=\"$install_dir:\$PATH\""
+            ;;
+    esac
+}
+
+main "$@"

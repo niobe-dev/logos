@@ -1356,7 +1356,14 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   copyright header each file type carries (§5), `network.rs` the names the layering check reads
   the tree for (§2.3), and `audit.rs` the sweep over whole-line comments for a section banner, a
   reference to planning outside the repository or a `FIXME`, `HACK` or `XXX` (§4), each failing
-  the gate.
+  the gate; the gate lints `install.sh` with `shellcheck -s sh`, and where `CI` is set a missing
+  shellcheck fails it.
+- **`install.sh`** — what users install logos with: POSIX `sh`, picks the archive for the
+  machine, checks it against its published SHA-256, runs the binary it unpacked before it puts it
+  in place, and puts `logos` in `~/.local/bin` (`LOGOS_INSTALL_DIR`), never through a link or into
+  a directory in the way; `LOGOS_VERSION` picks a release and `LOGOS_DOWNLOAD_URL` another place
+  to fetch from. `crates/niobe-logos-cli/tests/install.rs` runs it against a release laid out on
+  disk.
 
 ### 1.1 Layering (BINDING)
 

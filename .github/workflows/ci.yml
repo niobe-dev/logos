@@ -42,6 +42,11 @@ jobs:
 
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
 
+      # The gate lints install.sh with shellcheck, which `CI` makes
+      # mandatory, and the macOS image does not carry it.
+      - name: Install shellcheck where the image lacks it
+        run: command -v shellcheck || { if [ "$RUNNER_OS" = macOS ]; then brew install shellcheck; else sudo apt-get install -y shellcheck; fi; }
+
       # The same gate, in the same order, as `cargo xtask ci` runs on a
       # developer's machine: a step added there runs here without anyone
       # having to add it twice.
