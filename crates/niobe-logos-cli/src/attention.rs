@@ -129,7 +129,7 @@ pub fn bring_up_to_date(
     };
     let marks = index.attention_marks(root)?;
     let mark = |source: &str| marks.get(source).cloned();
-    let (store, unread) = match niobe::read(root, mark) {
+    let (store, unread) = match niobe::read(root, listed, mark) {
         Ok(store) => (store, None),
         Err(why) => (niobe::Store::default(), Some(why.0)),
     };

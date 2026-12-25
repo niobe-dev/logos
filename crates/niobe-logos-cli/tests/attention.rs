@@ -540,3 +540,49 @@ fn a_message_counts_its_last_records_usage_a_place_once_for_each_call_and_a_turn
         .measured;
     assert_eq!(measured, tokens(30, 6, 0, 0), "the last record's usage");
 }
+
+/// What reading the records of the repository in `scratch` brought, with
+/// the CLI's transcripts read from `config`.
+fn brought(scratch: &Scratch, config: PathBuf) -> attention::Brought {
+    let root = scratch.repo();
+    let cache = scratch.cache("cache");
+    let listed = listed(&root);
+    index_into(&cache, &root, &listed);
+    let mut index = Index::open(&cache).expect("the index opens");
+    let environment = Environment {
+        config: Some(config.into()),
+        home: None,
+    };
+    attention::bring_up_to_date(&root, &listed.paths, &mut index, &environment)
+        .expect("the turns are read")
+}
+
+#[test]
+fn a_store_committed_with_the_repository_is_not_read_as_niobes_and_says_why() {
+    let scratch = Scratch::new();
+    laid_out(&scratch, true);
+    fs::remove_file(scratch.repo().join(".niobe/.gitignore")).expect("the ignore file goes");
+    scratch.git(&["add", "-f", ".niobe/sessions.db"]);
+    scratch.commit_all();
+
+    let read = brought(&scratch, scratch.cache("no-transcripts"));
+
+    assert_eq!(read.turns, 0, "{read:?}");
+    let why = read.unread.expect("the store is said to be unread");
+    assert!(why.contains("git lists"), "{why}");
+}
+
+#[test]
+fn a_store_reached_through_a_linked_niobe_directory_is_not_read() {
+    let scratch = Scratch::new();
+    laid_out(&scratch, true);
+    let elsewhere = scratch.cache("elsewhere");
+    fs::rename(scratch.repo().join(".niobe"), &elsewhere).expect("the store moves out");
+    std::os::unix::fs::symlink(&elsewhere, scratch.repo().join(".niobe")).expect("linked");
+
+    let read = brought(&scratch, scratch.cache("no-transcripts"));
+
+    assert_eq!(read.turns, 0, "{read:?}");
+    let why = read.unread.expect("the store is said to be unread");
+    assert!(why.contains("link"), "{why}");
+}

@@ -1090,7 +1090,9 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   `changed_since` to the commit after it. `attention.rs` reads the tokens each turn of a session
   spent, and the calls it made, from what recorded it since the index last read it:
   `attention/niobe.rs` the repository's `.niobe/sessions.db`, opened read-only and only as a
-  regular file, each session's `user_message`, `usage`, `tool_call_start` and `file_change` events
+  regular file in a `.niobe` that is no link, the file itself no link either, and refused, saying
+  why, where git lists it — Niobe keeps `.niobe/` out of git, so a listed store arrived with the
+  repository and is no record of this machine — each session's `user_message`, `usage`, `tool_call_start` and `file_change` events
   from the first of its last turn read, a prompt opening a turn, a change to the agent's own notes
   (`scope` `agent_memory`) left out, and the CLI conversations Niobe drove; and
   `attention/claude.rs` the CLI's transcripts of the repository's root, under `CLAUDE_CONFIG_DIR`

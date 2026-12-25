@@ -2,7 +2,14 @@
 // Copyright (c) Viacheslav Shynkarenko
 
 //! The turns Niobe recorded in the repository's own store, `.niobe/sessions.db`,
-//! opened read-only and only where it is a regular file.
+//! opened read-only and only where it is a regular file in a `.niobe`
+//! directory that is no link, and that git does not list.
+//!
+//! Niobe keeps `.niobe/` out of git, so a store git lists — committed, or
+//! laid there unignored — is not Niobe's record of the work done on this
+//! machine: what it holds would be shown as measured, so it is refused and
+//! the answer says why. A store reached through a link may be any other
+//! repository's or anyone's, and is refused the same way.
 //!
 //! A turn opens with the operator's prompt (`user_message`) and holds every
 //! `usage` record, `tool_call_start` and `file_change` after it, a
@@ -18,6 +25,8 @@
 use std::collections::HashSet;
 use std::path::Path;
 
+use niobe_logos_core::RepoPath;
+
 use rusqlite::{Connection, OpenFlags, params};
 use serde_json::Value;
 
@@ -28,6 +37,38 @@ const STORE: &str = ".niobe/sessions.db";
 
 /// The most bytes of one event read; a longer one is passed over.
 const LONGEST_EVENT: usize = 16 * 1024 * 1024;
+
+/// The store's path where there is one Niobe could have kept: a regular
+/// file, not a link, in a `.niobe` directory that is not a link, and not a
+/// file git lists.
+fn store_of(root: &Path, listed: &[RepoPath]) -> Result<Option<std::path::PathBuf>, StoreError> {
+    let directory = root.join(".niobe");
+    let path = root.join(STORE);
+    let Ok(found) = std::fs::symlink_metadata(&directory) else {
+        return Ok(None);
+    };
+    if found.file_type().is_symlink() {
+        return Err(StoreError(
+            "`.niobe` is a link, so the store it leads to may be anyone's".to_owned(),
+        ));
+    }
+    match std::fs::symlink_metadata(&path) {
+        Err(_) => return Ok(None),
+        Ok(found) if found.file_type().is_symlink() => {
+            return Err(StoreError(format!(
+                "`{STORE}` is a link, so the store it leads to may be anyone's"
+            )));
+        }
+        Ok(found) if !found.is_file() => return Ok(None),
+        Ok(_) => {}
+    }
+    if listed.iter().any(|one| one.as_str() == STORE) {
+        return Err(StoreError(format!(
+            "`{STORE}` is a file git lists — committed, or not ignored as Niobe ignores it — so it is not Niobe's record of this machine"
+        )));
+    }
+    Ok(Some(path))
+}
 
 /// What was read of the store.
 #[derive(Debug, Default)]
@@ -42,18 +83,23 @@ pub struct Store {
 #[derive(Debug)]
 pub struct StoreError(pub String);
 
-/// Reads the store of the repository at `root`, each session from where
-/// `mark` says its last reading left off; an empty store where there is none.
-pub fn read(root: &Path, mark: impl Fn(&str) -> Option<String>) -> Result<Store, StoreError> {
-    let path = root.join(STORE);
-    let is_file = std::fs::symlink_metadata(&path).is_ok_and(|found| found.file_type().is_file());
-    if !is_file {
+/// Reads the store of the repository at `root`, whose files git lists as
+/// `listed`, each session from where `mark` says its last reading left off;
+/// an empty store where there is none.
+pub fn read(
+    root: &Path,
+    listed: &[RepoPath],
+    mark: impl Fn(&str) -> Option<String>,
+) -> Result<Store, StoreError> {
+    let Some(path) = store_of(root, listed)? else {
         return Ok(Store::default());
-    }
+    };
     let failed = |error: rusqlite::Error| StoreError(error.to_string());
     let connection = Connection::open_with_flags(
         &path,
-        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        OpenFlags::SQLITE_OPEN_READ_ONLY
+            | OpenFlags::SQLITE_OPEN_NO_MUTEX
+            | OpenFlags::SQLITE_OPEN_NOFOLLOW,
     )
     .map_err(failed)?;
     connection
