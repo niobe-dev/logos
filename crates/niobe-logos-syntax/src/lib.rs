@@ -429,7 +429,8 @@ impl FileItems {
     /// finds it for one, found in one pass over the parts rather than one
     /// for each line, where every part's lines lie inside its parent's or
     /// apart from them, as a syntax tree's do.
-    pub(crate) fn narrowest_each(&self, lines: &[usize]) -> Vec<Option<&Item>> {
+    #[must_use]
+    pub fn narrowest_each(&self, lines: &[usize]) -> Vec<Option<&Item>> {
         let mut order: Vec<usize> = (0..lines.len()).collect();
         order.sort_by_key(|&at| lines.get(at).copied().unwrap_or_default());
         let mut found = vec![None; lines.len()];

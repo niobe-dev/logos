@@ -40,7 +40,7 @@ use niobe_logos_index::{
 };
 use niobe_logos_scip::{Document, Occurrence, Role};
 use niobe_logos_syntax::{
-    Candidate, Endpoint, FileItems, Item, Language, Languages, ReadFile, Root, Rule,
+    Candidate, Endpoint, FileItems, Item, Language, Languages, ReadFile, Reference, Root, Rule,
 };
 
 mod aliased;
@@ -356,6 +356,7 @@ pub fn build_with(
         match compiled.get(file.path) {
             Some(read) if read.content == file.content => {
                 counts.compiled = counts.compiled.saturating_add(1);
+                let lines = Lines::of(file, read.document);
                 let joining = Joining {
                     parts: &parts,
                     aliases: &aliases,
@@ -363,6 +364,7 @@ pub fn build_with(
                     tree: &tree,
                     language: languages.of(file.path),
                     defined: &defined,
+                    lines: &lines,
                 };
                 exact(file, read.document, &joining, &mut uses, &mut counts);
             }
@@ -874,27 +876,40 @@ impl Aliases {
                 .items
                 .items()
                 .iter()
-                .rev()
                 .filter(|item| placed(tree, file.path, item.symbol()).is_some())
                 .collect();
-            for occurrence in read.document.occurrences() {
-                if occurrence.role() != Role::Definition {
-                    continue;
+            let definitions: Vec<(usize, &Symbol)> = read
+                .document
+                .occurrences()
+                .iter()
+                .filter(|occurrence| occurrence.role() == Role::Definition)
+                .map(|occurrence| (occurrence.line(), read.document.symbol(occurrence)))
+                .filter(|(_, symbol)| {
+                    !matches!(
+                        symbol.descriptors().last(),
+                        Descriptor::Namespace(_) | Descriptor::Macro(_)
+                    )
+                })
+                .collect();
+            let lines: Vec<usize> = definitions.iter().map(|(line, _)| *line).collect();
+            let mut at = vec![None; definitions.len()];
+            holding_each(&here, &lines, |which, holding| {
+                if let (Some(slot), Some((line, symbol))) =
+                    (at.get_mut(which), definitions.get(which))
+                {
+                    *slot = Some(defined_at(
+                        file.path,
+                        holding,
+                        *line,
+                        language.defined_as(symbol),
+                    ));
                 }
-                let symbol = read.document.symbol(occurrence);
-                if matches!(
-                    symbol.descriptors().last(),
-                    Descriptor::Namespace(_) | Descriptor::Macro(_)
-                ) {
+            });
+            for ((_, symbol), alias) in definitions.iter().zip(at) {
+                let Some(alias) = alias else {
                     continue;
-                }
-                let alias = defined_at(
-                    file.path,
-                    &here,
-                    occurrence.line(),
-                    language.defined_as(symbol),
-                );
-                let found = aliases.entry(symbol.clone()).or_default();
+                };
+                let found = aliases.entry((*symbol).clone()).or_default();
                 if !found.contains(&alias) {
                     found.push(alias);
                 }
@@ -946,29 +961,59 @@ impl Aliases {
     }
 }
 
+/// The parts of `here`, in the order the file holds them, that hold each of
+/// `lines`, the outermost first, handed to `each` with the line's place in
+/// `lines`: found in one pass over the parts rather than one for each line,
+/// where every part's lines lie inside its parent's or apart from them, as
+/// a syntax tree's do and [`FileItems::narrowest_each`] reads them.
+fn holding_each<'a>(here: &[&'a Item], lines: &[usize], mut each: impl FnMut(usize, &[&'a Item])) {
+    let mut order: Vec<usize> = (0..lines.len()).collect();
+    order.sort_by_key(|&at| lines.get(at).copied().unwrap_or_default());
+    let mut open: Vec<&Item> = Vec::new();
+    let mut next = here.iter().copied().peekable();
+    for at in order {
+        let Some(&line) = lines.get(at) else {
+            continue;
+        };
+        while let Some(item) = next.next_if(|item| item.span().first_line() <= line) {
+            while open
+                .last()
+                .is_some_and(|last| last.span().last_line() < item.span().first_line())
+            {
+                open.pop();
+            }
+            open.push(item);
+        }
+        while open
+            .last()
+            .is_some_and(|last| last.span().last_line() < line)
+        {
+            open.pop();
+        }
+        each(at, &open);
+    }
+}
+
 /// What a definition on `line` of the file at `path` is, among the parts
-/// placed `here`, innermost first: the narrowest holding it of the `name`
-/// the language says the part has, or else the narrowest holding it, or
-/// else the file.
-fn defined_at(path: &RepoPath, here: &[&Item], line: usize, name: Option<String>) -> Alias {
-    let holding = || here.iter().filter(|item| item.span().holds(line, line));
-    let narrowest = |items: &mut dyn Iterator<Item = &&Item>| {
-        items
-            .min_by_key(|item| {
-                (
-                    item.span().last_line() - item.span().first_line(),
-                    item.span().bytes().len(),
-                )
-            })
-            .map(|item| NodeId::Symbol(Box::new(item.symbol().clone())))
-    };
+/// `holding` it, the outermost first: the narrowest of the `name` the
+/// language says the part has, or else the narrowest, or else the file.
+fn defined_at(path: &RepoPath, holding: &[&Item], line: usize, name: Option<String>) -> Alias {
+    let node = |item: &&Item| NodeId::Symbol(Box::new(item.symbol().clone()));
     let named = name.and_then(|name| {
-        narrowest(&mut holding().filter(|item| item.symbol().name().as_str() == name))
+        holding
+            .iter()
+            .rev()
+            .find(|item| item.span().holds(line, line) && item.symbol().name().as_str() == name)
+            .map(node)
     });
     let (node, itself) = match named {
         Some(node) => (node, true),
         None => (
-            narrowest(&mut holding()).unwrap_or_else(|| NodeId::Path(path.clone())),
+            holding
+                .last()
+                .filter(|item| item.span().holds(line, line))
+                .map(node)
+                .unwrap_or_else(|| NodeId::Path(path.clone())),
             false,
         ),
     };
@@ -1002,9 +1047,9 @@ fn exact(
         if first.role() == Role::Definition {
             continue;
         }
-        let in_function = file
-            .items
-            .narrowest(first.line(), first.line())
+        let in_function = joining
+            .lines
+            .narrowest(first.line())
             .is_some_and(|item| item.kind() == NodeKind::Function);
         let mut declared: Vec<Declared> = Vec::new();
         for written in place.iter().map(|occurrence| document.symbol(occurrence)) {
@@ -1125,7 +1170,7 @@ fn files_named(
         return;
     }
     uses.push(Use {
-        from: from(file, at, joining.tree),
+        from: from(file, at, joining),
         to,
         kind,
         known: Known::Exact,
@@ -1137,10 +1182,11 @@ fn files_named(
 /// The narrowest part of the tree holding where `at` is written in `file`,
 /// or the file: a part left out of it as a duplicate is another file's
 /// part, as each C program's `main` is the first's.
-fn from(file: &File<'_>, at: &Occurrence, tree: &Tree) -> NodeId {
-    file.items
-        .narrowest(at.line(), at.line())
-        .and_then(|item| placed(tree, file.path, item.symbol()))
+fn from(file: &File<'_>, at: &Occurrence, joining: &Joining<'_>) -> NodeId {
+    joining
+        .lines
+        .narrowest(at.line())
+        .and_then(|item| placed(joining.tree, file.path, item.symbol()))
         .unwrap_or_else(|| NodeId::Path(file.path.clone()))
 }
 
@@ -1163,6 +1209,55 @@ struct Joining<'a> {
     tree: &'a Tree,
     language: Option<&'a dyn Language>,
     defined: &'a HashSet<&'a Symbol>,
+    lines: &'a Lines<'a>,
+}
+
+/// Each line of one file the compiler names something on, with the
+/// narrowest part holding it, and the references the syntax tier read on
+/// each line: worked out once for the file, so that joining its occurrences
+/// goes over its parts and references once rather than once for each.
+struct Lines<'a> {
+    narrowest: HashMap<usize, &'a Item>,
+    references: HashMap<usize, Vec<&'a Reference>>,
+}
+
+impl<'a> Lines<'a> {
+    fn of(file: &File<'a>, document: &Document) -> Self {
+        let mut lines: Vec<usize> = document
+            .occurrences()
+            .iter()
+            .map(Occurrence::line)
+            .collect();
+        lines.sort_unstable();
+        lines.dedup();
+        let narrowest = lines
+            .iter()
+            .zip(file.items.narrowest_each(&lines))
+            .filter_map(|(&line, item)| Some((line, item?)))
+            .collect();
+        let mut references: HashMap<usize, Vec<&'a Reference>> = HashMap::new();
+        for reference in file.items.references() {
+            references
+                .entry(reference.line())
+                .or_default()
+                .push(reference);
+        }
+        Self {
+            narrowest,
+            references,
+        }
+    }
+
+    /// The narrowest part holding `line`, as [`FileItems::narrowest`]
+    /// finds it.
+    fn narrowest(&self, line: usize) -> Option<&'a Item> {
+        self.narrowest.get(&line).copied()
+    }
+
+    /// The references read on `line`, in the order the file holds them.
+    fn references(&self, line: usize) -> &[&'a Reference] {
+        self.references.get(&line).map_or(&[], Vec::as_slice)
+    }
 }
 
 impl Joining<'_> {
@@ -1253,8 +1348,8 @@ fn joined(
     by: Option<Label>,
 ) -> Use {
     let parts = joining.parts;
-    let from = from(file, at, joining.tree);
-    let written_as = written_path(file, at, symbol.name().as_str());
+    let from = from(file, at, joining);
+    let written_as = written_path(joining.lines, at, symbol.name().as_str());
     let function = itself
         && joining
             .tree
@@ -1264,7 +1359,7 @@ fn joined(
         written_as
             .as_ref()
             .map(|written| written.kind)
-            .or_else(|| imported_on(file, at.line())),
+            .or_else(|| imported_on(joining.lines, at.line())),
         symbol,
         function,
     );
@@ -1317,11 +1412,10 @@ struct Written<'a> {
     kind: LinkKind,
 }
 
-fn written_path<'a>(file: &File<'a>, occurrence: &Occurrence, name: &str) -> Option<Written<'a>> {
-    file.items
-        .references()
+fn written_path<'a>(lines: &Lines<'a>, occurrence: &Occurrence, name: &str) -> Option<Written<'a>> {
+    lines
+        .references(occurrence.line())
         .iter()
-        .filter(|reference| reference.line() == occurrence.line())
         .find_map(|reference| {
             reference.candidates().iter().find_map(|candidate| {
                 let at = candidate
@@ -1341,11 +1435,11 @@ fn written_path<'a>(file: &File<'a>, occurrence: &Occurrence, name: &str) -> Opt
 /// Imports, where the syntax tier read an import on the line, though no
 /// path it wrote there names the part: a Python module the compiler names
 /// by its `__init__:`.
-fn imported_on(file: &File<'_>, line: usize) -> Option<LinkKind> {
-    file.items
-        .references()
+fn imported_on(lines: &Lines<'_>, line: usize) -> Option<LinkKind> {
+    lines
+        .references(line)
         .iter()
-        .any(|reference| reference.line() == line && reference.kind() == LinkKind::Imports)
+        .any(|reference| reference.kind() == LinkKind::Imports)
         .then_some(LinkKind::Imports)
 }
 

@@ -124,6 +124,14 @@ fn ci() -> Result<(), String> {
         "--test",
         "linear",
     ])?;
+    cargo(&[
+        "test",
+        "--release",
+        "--package",
+        "niobe-logos-cli",
+        "--test",
+        "join_linear",
+    ])?;
     if std::env::var_os(UNTIMED).is_none() {
         budgets(&cargo)?;
     }

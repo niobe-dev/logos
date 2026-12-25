@@ -1566,7 +1566,11 @@ Where tests live:
   types, members and overloads, a class of many overloads and comments above one member, and
   namespaces and types nested deep — at one size and four times it, the fastest of eleven readings of each, the
   tests taking turns on a lock, and holds the ratio under the 8 that a reader going back over
-  what it read would pass. `niobe-logos-cli/tests/index_budget.rs` holds indexing to absolute
+  what it read would pass. `niobe-logos-cli/tests/join_linear.rs` holds the graph's join to the
+  same ratio: a file of one function a line with a definition and a use on every line, and a
+  file of imports beside as many aliases none fits, each at one size and four times it, the
+  fastest of five, where a join going over every part for each occurrence or every alias for
+  each import took 14 and 18 times as long. `niobe-logos-cli/tests/index_budget.rs` holds indexing to absolute
   budgets, the fastest of three cold runs and the median of eleven after a save, and
   `tests/card_budget.rs` a card from a warm index to 10 ms, the median of 31; `cargo xtask ci`
   runs each a second time where it fails, and leaves it out where `LOGOS_UNTIMED` is set, as CI
@@ -1581,6 +1585,7 @@ cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo test --release -p niobe-logos-syntax --test linear
+cargo test --release -p niobe-logos-cli --test join_linear
 cargo test --release -p niobe-logos-cli --test index_budget
 cargo test --release -p niobe-logos-cli --test card_budget
 cargo xtask layering

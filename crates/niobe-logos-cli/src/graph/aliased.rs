@@ -32,20 +32,64 @@ use super::file_at;
 /// The aliases and workspace packages an import may name a file through.
 #[derive(Debug, Default)]
 pub(super) struct Aliased<'a> {
-    by_scope: HashMap<&'a str, Vec<&'a ImportAlias>>,
+    by_scope: HashMap<&'a str, Scope<'a>>,
     packages: HashMap<&'a str, Option<String>>,
+}
+
+/// The aliases of one scope, looked up by pattern and by what comes
+/// before a pattern's `*`, so that an import tries the few patterns that
+/// can fit it rather than every pattern the scope holds.
+#[derive(Debug, Default)]
+struct Scope<'a> {
+    /// Each pattern's aliases, one for each of its targets, in the order
+    /// read.
+    by_pattern: HashMap<&'a str, Vec<&'a ImportAlias>>,
+    /// The aliases whose pattern has a `*`, by what comes before it, in
+    /// the order read.
+    by_before: HashMap<&'a str, Vec<&'a ImportAlias>>,
+    /// How long what comes before a `*` is in any of them, the longest
+    /// first.
+    lengths: Vec<usize>,
+}
+
+impl<'a> Scope<'a> {
+    fn add(&mut self, alias: &'a ImportAlias) {
+        let pattern = alias.pattern.as_str();
+        self.by_pattern.entry(pattern).or_default().push(alias);
+        if let Some((before, _)) = pattern.split_once('*') {
+            self.by_before.entry(before).or_default().push(alias);
+            if let Err(at) = self.lengths.binary_search_by(|one| before.len().cmp(one)) {
+                self.lengths.insert(at, before.len());
+            }
+        }
+    }
+
+    /// The pattern that is `specifier`'s, and what its `*` stands for: an
+    /// exact one before any with a `*`, and of those the one with the
+    /// longest part before the `*` that fits, ties going to the first read.
+    fn best(&self, specifier: &'a str) -> Option<(&'a str, &'a str)> {
+        if let Some((pattern, _)) = self.by_pattern.get_key_value(specifier) {
+            return Some((pattern, ""));
+        }
+        self.lengths
+            .iter()
+            .filter_map(|&length| specifier.get(..length))
+            .filter_map(|before| self.by_before.get(before))
+            .find_map(|aliases| {
+                aliases.iter().find_map(|alias| {
+                    matched(&alias.pattern, specifier).map(|star| (alias.pattern.as_str(), star))
+                })
+            })
+    }
 }
 
 impl<'a> Aliased<'a> {
     /// The aliases read, by scope in the order read, and the packages the
     /// `package.json` files among `manifests` name.
     pub(super) fn of(aliases: &'a [ImportAlias], manifests: &'a [PackageFile]) -> Self {
-        let mut by_scope: HashMap<&str, Vec<&ImportAlias>> = HashMap::new();
+        let mut by_scope: HashMap<&str, Scope<'_>> = HashMap::new();
         for alias in aliases {
-            by_scope
-                .entry(alias.scope.as_str())
-                .or_default()
-                .push(alias);
+            by_scope.entry(alias.scope.as_str()).or_default().add(alias);
         }
         let mut packages: HashMap<&str, Option<String>> = HashMap::new();
         for manifest in manifests {
@@ -94,7 +138,7 @@ impl<'a> Aliased<'a> {
             if let Some(found) = self
                 .by_scope
                 .get(folder.as_str())
-                .and_then(|aliases| best_in(aliases, specifier, present))
+                .and_then(|scope| best_in(scope, specifier, present))
             {
                 return Some(found);
             }
@@ -122,37 +166,14 @@ impl<'a> Aliased<'a> {
     }
 }
 
-/// The file the best of `aliases` for `specifier` reaches, by the first of
-/// its targets that reaches one.
-fn best_in(
-    aliases: &[&ImportAlias],
-    specifier: &str,
-    present: &HashSet<&RepoPath>,
-) -> Option<RepoPath> {
-    let pattern = aliases
-        .iter()
-        .find(|alias| alias.pattern == specifier)
-        .map(|alias| (alias.pattern.as_str(), ""))
-        .or_else(|| {
-            let mut best: Option<(&str, &str)> = None;
-            for alias in aliases {
-                let Some(star) = matched(&alias.pattern, specifier) else {
-                    continue;
-                };
-                let before = alias.pattern.find('*').unwrap_or_default();
-                if best.is_none_or(|(pattern, _)| pattern.find('*').unwrap_or_default() < before) {
-                    best = Some((alias.pattern.as_str(), star));
-                }
-            }
-            best
-        })?;
-    aliases
-        .iter()
-        .filter(|alias| alias.pattern == pattern.0)
-        .find_map(|alias| {
-            let target = alias.target.replacen('*', pattern.1, 1);
-            from_folder("", &target).and_then(|written| file_at_or_index(&written, present))
-        })
+/// The file the best of `scope`'s patterns for `specifier` reaches, by the
+/// first of its targets that reaches one.
+fn best_in(scope: &Scope<'_>, specifier: &str, present: &HashSet<&RepoPath>) -> Option<RepoPath> {
+    let (pattern, star) = scope.best(specifier)?;
+    scope.by_pattern.get(pattern)?.iter().find_map(|alias| {
+        let target = alias.target.replacen('*', star, 1);
+        from_folder("", &target).and_then(|written| file_at_or_index(&written, present))
+    })
 }
 
 /// What the `*` of `pattern` stands for in `specifier`, where it fits.
