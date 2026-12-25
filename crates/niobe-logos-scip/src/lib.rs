@@ -30,6 +30,13 @@ use crate::wire::{Fields, Value, Writer, packed};
 /// repository of half a million lines. A larger one is refused unread.
 pub const LARGEST: usize = 512 * 1024 * 1024;
 
+/// The most occurrences kept of one index, 24 bytes each held: 384 MiB.
+/// An index past it has the rest counted as [`Skipped::bounded`] and left
+/// out, rather than held whatever its size; the largest index read, at the
+/// fewest bytes an occurrence of a readable symbol can be written in, holds
+/// about twice as many.
+pub const MOST_OCCURRENCES: u64 = 16 * 1024 * 1024;
+
 /// The most bytes kept of the indexer's name or version.
 const NAMED: usize = 256;
 
@@ -92,6 +99,8 @@ pub struct Skipped {
     /// Occurrences with a range of neither three nor four numbers, or a
     /// line past what SCIP can write.
     pub ranges: u64,
+    /// Occurrences past the [`MOST_OCCURRENCES`] kept.
+    pub bounded: u64,
 }
 
 impl Skipped {
@@ -99,6 +108,7 @@ impl Skipped {
         self.documents = self.documents.saturating_add(other.documents);
         self.symbols = self.symbols.saturating_add(other.symbols);
         self.ranges = self.ranges.saturating_add(other.ranges);
+        self.bounded = self.bounded.saturating_add(other.bounded);
     }
 }
 
@@ -199,7 +209,7 @@ impl Document {
             .collect();
         Self {
             path: self.path.clone(),
-            symbols: kept.symbols,
+            symbols: kept.into_symbols(),
             occurrences,
             implementations,
         }
@@ -243,7 +253,8 @@ impl Document {
     /// indexer's own document is read on; a document that cannot be kept
     /// whole is refused rather than read in part.
     pub fn decode(bytes: &[u8]) -> Result<Self, ScipError> {
-        match document(bytes, 0)? {
+        let mut room = MOST_OCCURRENCES;
+        match document(bytes, 0, &mut room)? {
             (Some(document), skipped) if skipped == Skipped::default() => Ok(document),
             _ => Err(ScipError::Malformed {
                 at: 0,
@@ -291,15 +302,16 @@ impl std::error::Error for ScipError {}
 
 /// Reads the index an indexer wrote.
 pub fn read(bytes: &[u8]) -> Result<Scip, ScipError> {
-    read_within(bytes, LARGEST)
+    read_within(bytes, LARGEST, MOST_OCCURRENCES)
 }
 
-fn read_within(bytes: &[u8], largest: usize) -> Result<Scip, ScipError> {
+fn read_within(bytes: &[u8], largest: usize, most: u64) -> Result<Scip, ScipError> {
     if bytes.len() > largest {
         return Err(ScipError::TooLarge { bytes: bytes.len() });
     }
     let mut scip = Scip::default();
     let mut seen = std::collections::HashSet::new();
+    let mut room = most;
     let mut fields = Fields::new(bytes, 0);
     loop {
         let start = fields.offset();
@@ -309,7 +321,7 @@ fn read_within(bytes: &[u8], largest: usize) -> Result<Scip, ScipError> {
         match (field, value) {
             (1, Value::Bytes(metadata)) => scip.tool = tool(metadata, end - metadata.len())?,
             (2, Value::Bytes(found)) => {
-                let (document, skipped) = document(found, end - found.len())?;
+                let (document, skipped) = document(found, end - found.len(), &mut room)?;
                 scip.skipped.add(skipped);
                 match document {
                     Some(document) if seen.insert(document.path.clone()) => {
@@ -360,10 +372,10 @@ fn named(text: &[u8]) -> Option<String> {
         .flatten()
 }
 
-/// The symbols one document names, each once.
+/// The symbols one document names, each once and held once, by its place
+/// in the document's list.
 #[derive(Default)]
 struct Interned {
-    symbols: Vec<Symbol>,
     at: HashMap<Symbol, u32>,
 }
 
@@ -372,10 +384,20 @@ impl Interned {
         if let Some(&at) = self.at.get(symbol) {
             return at;
         }
-        let at = u32::try_from(self.symbols.len()).unwrap_or(u32::MAX);
-        self.symbols.push(symbol.clone());
+        let at = u32::try_from(self.at.len()).unwrap_or(u32::MAX);
         self.at.insert(symbol.clone(), at);
         at
+    }
+
+    /// The symbols in the order they were first named.
+    fn into_symbols(self) -> Vec<Symbol> {
+        let mut placed: Vec<(u32, Symbol)> = self
+            .at
+            .into_iter()
+            .map(|(symbol, at)| (at, symbol))
+            .collect();
+        placed.sort_unstable_by_key(|(at, _)| *at);
+        placed.into_iter().map(|(_, symbol)| symbol).collect()
     }
 }
 
@@ -418,8 +440,13 @@ impl<'a> Reading<'a> {
 }
 
 /// One document, or `None` where it has no path inside the repository, and
-/// what of it was left out.
-fn document(bytes: &[u8], base: usize) -> Result<(Option<Document>, Skipped), ScipError> {
+/// what of it was left out; an occurrence kept takes one of `room`, and one
+/// found with none left is counted and left out.
+fn document(
+    bytes: &[u8],
+    base: usize,
+    room: &mut u64,
+) -> Result<(Option<Document>, Skipped), ScipError> {
     let mut fields = Fields::new(bytes, base);
     let mut path = None;
     let mut reading = Reading::default();
@@ -435,8 +462,12 @@ fn document(bytes: &[u8], base: usize) -> Result<(Option<Document>, Skipped), Sc
                     .filter(|text| !text.is_empty())
                     .and_then(|text| RepoPath::new(text).ok());
             }
+            (2, Value::Bytes(_)) if *room == 0 => skipped.bounded += 1,
             (2, Value::Bytes(found)) => match occurrence(found, end - found.len(), &mut reading)? {
-                Read::Kept(occurrence) => occurrences.push(occurrence),
+                Read::Kept(occurrence) => {
+                    occurrences.push(occurrence);
+                    *room -= 1;
+                }
                 Read::Local => {}
                 Read::Unreadable => skipped.symbols += 1,
                 Read::BadRange => skipped.ranges += 1,
@@ -455,7 +486,7 @@ fn document(bytes: &[u8], base: usize) -> Result<(Option<Document>, Skipped), Sc
     Ok((
         Some(Document {
             path,
-            symbols: reading.interned.symbols,
+            symbols: reading.interned.into_symbols(),
             occurrences,
             implementations,
         }),
@@ -491,9 +522,14 @@ fn occurrence<'a>(
         match (field, value) {
             (1, Value::Bytes(numbers)) => range = packed(numbers, 4),
             (1, Value::Varint(number)) => {
-                if let Some(numbers) = range.as_mut() {
-                    numbers.push(number);
-                }
+                // A range is three or four numbers; a fifth makes it no
+                // range, and nothing more of it is held.
+                range = range
+                    .filter(|numbers| numbers.len() < 4)
+                    .map(|mut numbers| {
+                        numbers.push(number);
+                        numbers
+                    });
             }
             (SINGLE_LINE_RANGE | MULTI_LINE_RANGE, Value::Bytes(message)) => {
                 typed = Some(typed_start(message, end - message.len())?);
@@ -600,7 +636,7 @@ fn implemented<'a>(
 
 #[cfg(test)]
 mod tests {
-    use super::{Role, ScipError, Skipped, read, read_within};
+    use super::{MOST_OCCURRENCES, Role, ScipError, Skipped, read, read_within};
     use crate::wire::Writer;
 
     fn occurrence(range: &[u64], symbol: &str, roles: u64) -> Vec<u8> {
@@ -625,6 +661,38 @@ mod tests {
     }
 
     const AREA: &str = "rust-analyzer cargo calls 0.1.0 geometry/Shape#area().";
+
+    #[test]
+    fn occurrences_past_the_most_kept_are_counted_and_left_out_across_documents() {
+        let one = occurrence(&[4, 2, 6], AREA, 0);
+        let bytes = index(&[
+            document("src/a.rs", &[one.clone(), one.clone()]),
+            document("src/b.rs", &[one.clone(), one]),
+        ]);
+
+        let scip = read_within(&bytes, bytes.len(), 3).expect("a whole index");
+
+        let kept: Vec<usize> = scip
+            .documents()
+            .iter()
+            .map(|document| document.occurrences().len())
+            .collect();
+        assert_eq!(kept, [2, 1]);
+        assert_eq!(scip.skipped().bounded, 1);
+    }
+
+    #[test]
+    fn a_range_written_number_by_number_past_four_is_no_range() {
+        let mut one = Writer::default();
+        (0..10_000).for_each(|number| one.varint(1, number));
+        one.bytes(2, AREA.as_bytes());
+        let bytes = index(&[document("src/a.rs", &[one.bytes])]);
+
+        let scip = read(&bytes).expect("a whole index");
+
+        assert_eq!(scip.skipped().ranges, 1);
+        assert!(scip.documents()[0].occurrences().is_empty());
+    }
 
     #[test]
     fn what_cannot_be_kept_is_counted_and_the_rest_still_reads() {
@@ -653,6 +721,7 @@ mod tests {
                 documents: 3,
                 symbols: 2,
                 ranges: 4,
+                bounded: 0,
             }
         );
         let [only] = scip.documents() else {
@@ -741,9 +810,9 @@ mod tests {
     #[test]
     fn an_index_past_the_largest_is_refused_unread() {
         let bytes = index(&[document("src/a.rs", &[])]);
-        assert!(read_within(&bytes, bytes.len()).is_ok());
+        assert!(read_within(&bytes, bytes.len(), MOST_OCCURRENCES).is_ok());
         assert_eq!(
-            read_within(&bytes, bytes.len() - 1),
+            read_within(&bytes, bytes.len() - 1, MOST_OCCURRENCES),
             Err(ScipError::TooLarge { bytes: bytes.len() })
         );
     }

@@ -906,7 +906,7 @@ fn run_precise(place: &mut Place, done: String) -> Result<String, Failure> {
             })
             .count();
         said.push_str(&format!(
-            "compiled by {}\n  {} of {} {} files kept{}, at {}\n  {} documents, {} symbols and {} ranges it wrote not read\n",
+            "compiled by {}\n  {} of {} {} files kept{}, at {}\n  {} documents, {} symbols and {} ranges it wrote not read{}\n",
             defuse(&kept.tool, Shape::Line, PATH_SHOWN),
             kept.files.len().saturating_sub(generated),
             after
@@ -925,6 +925,13 @@ fn run_precise(place: &mut Place, done: String) -> Result<String, Failure> {
             skipped.documents,
             skipped.symbols,
             skipped.ranges,
+            match skipped.bounded {
+                0 => String::new(),
+                bounded => format!(
+                    ", and {bounded} occurrences past the {} kept of one index left out",
+                    niobe_logos_scip::MOST_OCCURRENCES
+                ),
+            },
         ));
         if let Some(built) = &done.built {
             said.push_str(&shown_built(built));

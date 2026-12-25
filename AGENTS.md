@@ -817,7 +817,9 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   uses it there, and which symbols implement which — a symbol local to a function left out, and a
   symbol not in Logos's form, a range of neither three nor four numbers and a document whose path
   is not a file inside the repository, or one seen before, counted and left out, so the rest still
-  reads; an index past 512 MiB refused unread. `Document::encode` writes a document back as a SCIP
+  reads — a range written number by number held to its fifth, past which it is no range, and the
+  occurrences past the 16 Mi one index keeps (`MOST_OCCURRENCES`) counted as bounded and left out,
+  each symbol held once — an index past 512 MiB refused unread. `Document::encode` writes a document back as a SCIP
   document of just those fields, which an index keeps and `Document::decode` reads on the same
   terms, refusing one it cannot keep whole, and `Document::only` keeps the occurrences of the
   symbols asked for. `tests/read.rs` reads the index rust-analyzer wrote of the `calls` fixture —
