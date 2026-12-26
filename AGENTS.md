@@ -302,8 +302,15 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   `type` for a declaration of one type and above the type's line in a grouped `type ( … )`; its
   surface is what it exports — exported functions' and methods' signatures, exported types
   without their unexported fields, and exported constants and variables by their names and types
-  without their values. Its uses are not read from the text, so its links come from the compiler
-  tier alone. Its indexer is scip-go, run at the root as `index --module-version=.
+  without their values. Each parameter of a function, a method or an interface's method that is a
+  name other than `_` is a part under it, a method's receiver first and the receiver, each of
+  several names sharing a type written with it, a variadic parameter taking every argument from
+  its place on, and `_` or an unnamed parameter keeping its place; read whole, each name in its
+  function's body it binds — none a short variable declaration, a `range` with `:=`, a `var` or an
+  inner function's parameter binds — is a best-effort use of it, and each call by a name — a
+  function, by its package's name or not, or a method on a value, a slice passed with `...`
+  binding to the variadic parameter in its place — is kept with its arguments. Its other uses are
+  not read from the text, so its links come from the compiler tier alone. Its indexer is scip-go, run at the root as `index --module-version=.
   --repository-remote=. --output <file> --quiet`, so it asks git for nothing, with `GOTOOLCHAIN`
   `local`, so a `go.mod` asking for a newer Go fails it rather than have a toolchain fetched and
   run; it loads the packages `./...` finds with `go list`, which may download the modules the
@@ -1328,8 +1335,10 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   Logos writes, every C# file git lists by its whole path, with restore skipped and MSBuild's
   `Directory.*` files off, whatever `global.json`, solution or props the repository holds, writing
   nothing in the repository, its links the README's. `tests/go_graph.rs` builds the graph for the `gocalls` fixture and holds its
-  callers and links to that README, each field's reference a use of its struct, and a file edited
-  since the compiler read it left with no use, since no use of Go is read from the text;
+  callers and links to that README, each field's reference a use of its struct, each parameter's
+  uses by the local scip-go defines where its name is and the values its resolved calls pass, a
+  method's value to its receiver, and a file edited since the compiler read it left with no use
+  but its parameters' read from its text, since no other use of Go is read from the text;
   `tests/java_graph.rs` does the same for the `javacalls` fixture, a constructor called by `new`
   a call and a type named on an import line a naming from the file, and for the `javakotlin`
   fixture, Java beside Kotlin that each call the other, with both indexes the uses both ways, each

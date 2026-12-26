@@ -13,6 +13,8 @@
 //! compiler-grade indexer counts columns in, so the indexer's own symbol
 //! for it, local to the function, is found by where it is defined.
 
+use std::collections::HashMap;
+
 use niobe_logos_core::Symbol;
 use tree_sitter::Node;
 
@@ -236,6 +238,86 @@ pub fn bound<'p>(call: &Call, callee: &[&'p Parameter]) -> Vec<&'p Parameter> {
         }
     }
     found
+}
+
+/// A node beside its parent and its parent's parent, as a walk hands them
+/// down.
+pub(crate) type Placed<'t> = (Node<'t>, Option<Node<'t>>, Option<Node<'t>>);
+
+/// Each name under `body` of a kind in `identifiers` that one of `named`
+/// is and that `binds` does not say binds a value itself, as the index
+/// into `named`'s parameters and the line it is on, in the order written.
+/// The syntax keeps no scope, so a name an inner function or block binds
+/// again is still read as the parameter's. The walk keeps a stack of its
+/// own and hands each node its parent, which tree-sitter finds only by a
+/// walk down from the root.
+pub(crate) fn uses_in(
+    body: Node<'_>,
+    source: &[u8],
+    named: &HashMap<&str, usize>,
+    identifiers: &[&str],
+    binds: fn(Placed<'_>) -> bool,
+) -> Vec<(usize, usize)> {
+    let mut found = Vec::new();
+    if named.is_empty() {
+        return found;
+    }
+    let mut stack: Vec<Placed<'_>> = vec![(body, None, None)];
+    while let Some(placed) = stack.pop() {
+        let (node, parent, _) = placed;
+        if identifiers.contains(&node.kind())
+            && !binds(placed)
+            && let Some(at) = source
+                .get(node.byte_range())
+                .and_then(|text| std::str::from_utf8(text).ok())
+                .and_then(|text| named.get(text))
+        {
+            found.push((*at, node.start_position().row.saturating_add(1)));
+        }
+        let mut cursor = node.walk();
+        let children: Vec<Node<'_>> = node.children(&mut cursor).collect();
+        stack.extend(
+            children
+                .into_iter()
+                .rev()
+                .map(|child| (child, Some(node), parent)),
+        );
+    }
+    found
+}
+
+/// A language's reading of one node as a call: the call, beside the byte
+/// the name it calls starts at; `None` where the node is none.
+pub(crate) type ReadCall = fn(Node<'_>, &[u8]) -> Option<(usize, Call)>;
+
+/// Each call under `root` that `call` reads, in the order the names they
+/// call are written.
+pub(crate) fn calls_in(root: Node<'_>, source: &[u8], call: ReadCall) -> Vec<Call> {
+    let mut found: Vec<(usize, Call)> = Vec::new();
+    let mut stack = vec![root];
+    while let Some(node) = stack.pop() {
+        if let Some(one) = call(node, source) {
+            found.push(one);
+        }
+        let mut cursor = node.walk();
+        stack.extend(node.children(&mut cursor));
+    }
+    found.sort_by_key(|(at, _)| *at);
+    found.into_iter().map(|(_, one)| one).collect()
+}
+
+/// The arguments of a call written in `list`, each by `argument`, comments
+/// left out.
+pub(crate) fn arguments_in(
+    list: Node<'_>,
+    is_comment: impl Fn(&str) -> bool,
+    argument: impl Fn(Node<'_>) -> Argument,
+) -> Vec<Argument> {
+    let mut cursor = list.walk();
+    list.named_children(&mut cursor)
+        .filter(|one| !is_comment(one.kind()))
+        .map(argument)
+        .collect()
 }
 
 /// `text` cut to at most [`WRITTEN_MOST`] characters.

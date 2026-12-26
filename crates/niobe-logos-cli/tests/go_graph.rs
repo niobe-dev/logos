@@ -17,7 +17,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use niobe_logos_cli::graph::{self, Compiled, File, Graph};
-use niobe_logos_core::{Known, LinkKind, NodeId, RepoPath, Sha256, Symbol};
+use niobe_logos_core::{Known, Label, LinkKind, NodeId, RepoPath, Sha256, Symbol};
 use niobe_logos_scip::Scip;
 use niobe_logos_syntax::{FileItems, Languages, Reading, Surroundings};
 
@@ -178,6 +178,84 @@ fn links_written(name: &str, heading: &str) -> Vec<(NodeId, NodeId, u64)> {
         .collect()
 }
 
+/// The uses the graph holds of the repository's own symbols but the
+/// parameters' and the values passed, which the README tables apart.
+fn referenced(graph: &Graph) -> usize {
+    graph
+        .uses()
+        .iter()
+        .filter(|one| one.kind != LinkKind::Passes && !parameter(&one.to))
+        .count()
+}
+
+fn parameter(id: &NodeId) -> bool {
+    matches!(id, NodeId::Symbol(symbol) if symbol.to_string().ends_with(')'))
+}
+
+/// `id` with the module's prefix left off.
+fn short(id: &NodeId) -> String {
+    id.to_string()
+        .replace("gomod example.com/gocalls . `example.com/gocalls/", "")
+        .replace('`', "")
+}
+
+/// Each use of a parameter that is `known` so, as `from -> to @line`.
+fn parameter_uses(graph: &Graph, known: &Known) -> Vec<String> {
+    graph
+        .uses()
+        .iter()
+        .filter(|one| one.kind == LinkKind::References && parameter(&one.to) && &one.known == known)
+        .map(|one| {
+            format!(
+                "{} -> {} @{}",
+                short(&one.from),
+                short(&one.to),
+                one.line.unwrap_or(0)
+            )
+        })
+        .collect()
+}
+
+/// Each value passed, as `from -> to @line`.
+fn passed(graph: &Graph) -> Vec<String> {
+    graph
+        .uses()
+        .iter()
+        .filter(|one| one.kind == LinkKind::Passes)
+        .map(|one| {
+            format!(
+                "{} -> {} @{}",
+                short(&one.from),
+                short(&one.to),
+                one.line.unwrap_or(0)
+            )
+        })
+        .collect()
+}
+
+fn best_effort() -> Known {
+    Known::BestEffort(Label::new("parameter-name").expect("a label"))
+}
+
+/// The parameters' uses the README lists, by the compiler and by the text
+/// alike.
+const NAMED: [&str; 5] = [
+    "report/Describe(). -> report/Describe().(square) @15",
+    "shapes/Square#Area(). -> shapes/Square#Area().(s) @19",
+    "shapes/Square#Area(). -> shapes/Square#Area().(s) @19",
+    "shapes/Total(). -> shapes/Total().(all) @9",
+    "shapes/New(). -> shapes/New().(side) @24",
+];
+
+fn sorted(mut written: Vec<String>) -> Vec<String> {
+    written.sort();
+    written
+}
+
+fn named(written: &[&str]) -> Vec<String> {
+    sorted(written.iter().map(|one| (*one).to_owned()).collect())
+}
+
 #[test]
 fn every_reference_joins_a_go_part_and_each_caller_is_the_readmes() {
     let read = read(CALLS);
@@ -196,9 +274,24 @@ fn every_reference_joins_a_go_part_and_each_caller_is_the_readmes() {
         .collect();
     assert_eq!(callers(&graph), expected);
     assert_eq!(
-        graph.uses().len(),
+        referenced(&graph),
         17,
         "one use for each of the README's 17 references"
+    );
+    assert_eq!(
+        sorted(parameter_uses(&graph, &Known::Exact)),
+        named(&NAMED),
+        "each parameter's uses, by the local scip-go defines where its name is written"
+    );
+    assert_eq!(
+        sorted(passed(&graph)),
+        named(&[
+            "report/Describe(). -> shapes/Square#Area().(s) @15",
+            "report/Named(). -> shapes/New().(side) @20",
+            "report/Named(). -> report/Describe().(square) @22",
+            "report/Named(). -> shapes/Total().(all) @22",
+        ]),
+        "the README's values passed, the value a method is called on to its receiver"
     );
     assert_eq!(
         graph
@@ -248,15 +341,40 @@ fn a_go_file_changed_since_the_compiler_read_it_has_no_uses_until_it_is_read_aga
             .to_string()
             .starts_with("gomod example.com/gocalls . `example.com/gocalls/report`/"),
     };
-    assert!(!graph.uses().iter().any(|one| report(&one.from)));
-    assert_eq!(graph.uses().len(), 17 - 8, "report.go's eight references");
+    assert!(
+        !graph
+            .uses()
+            .iter()
+            .any(|one| report(&one.from) && one.known != best_effort()),
+        "the changed file has no use the compiler read"
+    );
+    assert_eq!(referenced(&graph), 17 - 8, "report.go's eight references");
+    assert_eq!(
+        parameter_uses(&graph, &best_effort()),
+        ["report/Describe(). -> report/Describe().(square) @15"],
+        "its parameter's use read from its text"
+    );
+    assert_eq!(
+        sorted(parameter_uses(&graph, &Known::Exact)),
+        named(&NAMED[1..])
+    );
+    assert!(
+        passed(&graph).is_empty(),
+        "no call the compiler still resolves passes a value"
+    );
     assert_eq!(graph.counts().compiled, 3);
     assert_eq!(graph.counts().best_effort, 1);
     let text =
         graph::build(&files(&read), &HashMap::new(), &Languages::built_in()).expect("a graph");
-    assert!(
-        text.uses().is_empty(),
-        "no use of a Go file is read from the text"
+    assert_eq!(
+        sorted(parameter_uses(&text, &best_effort())),
+        named(&NAMED),
+        "from the text, each parameter's uses in its function's body"
+    );
+    assert_eq!(
+        text.uses().len(),
+        NAMED.len(),
+        "and no other use of a Go file, nor a value passed"
     );
 }
 

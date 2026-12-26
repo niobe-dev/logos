@@ -557,8 +557,8 @@ fn a_store_cut_inside_its_routes_is_refused() {
 /// The SHA-256 of the fixture's files stored one after another, in the
 /// order the README lists them, under the parser versions that store them so.
 const STORED: (&str, &str) = (
-    "python/6 javascript/7 typescript/7 vue/5 go/3 rust/4 java/3 kotlin/3",
-    "sha256:3c1573ae94a3eda3685b09485b8d4f747dac43ebead903aa4159bd178b5fd02b",
+    "python/6 javascript/7 typescript/7 vue/5 go/4 rust/4 java/3 kotlin/3",
+    "sha256:d6da8b9edd6e141291430e44d6451bee085a2592b3fec4791e87e45809bb32d6",
 );
 
 #[test]

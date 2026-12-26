@@ -98,10 +98,40 @@ reference to one joins to its struct: `Side` four times, to `Square#`. None is o
 A reference to a function, a method or an interface's method is a call, and anything else a
 naming.
 
+## Parameters
+
+Each parameter that is a name is a part under its function, a method's receiver first, written with
+its type. scip-go writes each as a local defined where its name is, which is how the compiler's
+uses of it are found; the text reads the same uses from the function's body, `sum` and `one` in
+`Total` bound there and no parameter.
+
+| Function | Parameter | Written | Used |
+| --- | --- | --- | --- |
+| ``gomod example.com/gocalls . `example.com/gocalls/report`/Describe().`` | `square` | `square shapes.Square` | line 15 |
+| ``gomod example.com/gocalls . `example.com/gocalls/shapes`/Square#Area().`` | `s`, the receiver | `s Square` | line 19 twice |
+| ``gomod example.com/gocalls . `example.com/gocalls/shapes`/New().`` | `side` | `side float64` | line 24 |
+| ``gomod example.com/gocalls . `example.com/gocalls/shapes`/Total().`` | `all` | `all []Shape` | line 9 |
+
+## Values passed
+
+Each argument of a call the compiler resolved, joined to the parameter of the callee it binds to,
+the value a method is called on to its receiver. `shapes.New` is called by its package's name,
+which binds to nothing, `New` having no receiver. `fmt`'s calls are outside the module.
+
+| From | Line | Call | To |
+| --- | --- | --- | --- |
+| ``gomod example.com/gocalls . `example.com/gocalls/report`/Describe().`` | 15 | `square.Area()` | `s` |
+| ``gomod example.com/gocalls . `example.com/gocalls/report`/Named().`` | 20 | `shapes.New(2)` | `side` |
+| ``gomod example.com/gocalls . `example.com/gocalls/report`/Named().`` | 22 | `Describe(*one)` | `square` |
+| ``gomod example.com/gocalls . `example.com/gocalls/report`/Named().`` | 22 | `shapes.Total(all)` | `all` |
+
+With `report.go` changed since the compiler read it, none passes a value, and `square`'s use is read
+from the text.
+
 ## Callers
 
 Each function the module defines and every part that calls it. Read from the text, none is found:
-the syntax tier reads no use of a Go file.
+the syntax tier reads no call of a Go file to a part.
 
 | Function | Called by, from the compiler |
 | --- | --- |

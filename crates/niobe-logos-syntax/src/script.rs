@@ -386,7 +386,7 @@ pub(crate) fn read_in(
     file.unnamed = unnamed;
     file.parameters = Some(parameters);
     if reading == Reading::Whole {
-        file.calls = calls(root, source.as_bytes());
+        file.calls = parameter::calls_in(root, source.as_bytes(), call);
         file.references = import_lines(root, source.as_bytes());
         file.references
             .extend(loaded_paths(root, source.as_bytes(), file.items()));
@@ -928,39 +928,24 @@ impl<'s> Reader<'s> {
         if self.whole
             && let Some(body) = node.child_by_field_name("body")
         {
-            self.parameter_uses(body, first);
-        }
-    }
-
-    /// Records, for the parameters from `first` on, each name in `body` that
-    /// is one of theirs and binds nothing itself: the syntax keeps no scope,
-    /// so a name an inner function or block binds again is still read as
-    /// the parameter's.
-    fn parameter_uses(&mut self, body: Node<'_>, first: usize) {
-        let mut named: HashMap<&str, usize> = HashMap::new();
-        for (at, one) in self.parameters.iter().enumerate().skip(first) {
-            named.insert(one.symbol.name().as_str(), at);
-        }
-        if named.is_empty() {
-            return;
-        }
-        let mut found: Vec<(usize, usize)> = Vec::new();
-        let mut stack = vec![(body, None)];
-        while let Some((node, parent)) = stack.pop() {
-            let kind = node.kind();
-            if matches!(kind, "identifier" | "shorthand_property_identifier")
-                && !binds(node, parent)
-                && let Some(at) = self.text(node).and_then(|text| named.get(text))
-            {
-                found.push((*at, node.start_position().row.saturating_add(1)));
-            }
-            let mut cursor = node.walk();
-            let children: Vec<Node<'_>> = node.children(&mut cursor).collect();
-            stack.extend(children.into_iter().rev().map(|child| (child, Some(node))));
-        }
-        for (at, line) in found {
-            if let Some(one) = self.parameters.get_mut(at) {
-                one.uses.push(line);
+            let named: HashMap<&str, usize> = self
+                .parameters
+                .iter()
+                .enumerate()
+                .skip(first)
+                .map(|(at, one)| (one.symbol.name().as_str(), at))
+                .collect();
+            let found = parameter::uses_in(
+                body,
+                self.source,
+                &named,
+                &["identifier", "shorthand_property_identifier"],
+                binds,
+            );
+            for (at, line) in found {
+                if let Some(one) = self.parameters.get_mut(at) {
+                    one.uses.push(line);
+                }
             }
         }
     }
@@ -1245,7 +1230,7 @@ fn is_rest(declared: Node<'_>) -> bool {
 
 /// Whether the name `node`, under `parent`, binds a value rather than uses
 /// one: a declarator's name, or a parameter of an inner function.
-fn binds(node: Node<'_>, parent: Option<Node<'_>>) -> bool {
+fn binds((node, parent, _): parameter::Placed<'_>) -> bool {
     let Some(parent) = parent else {
         return false;
     };
@@ -1261,24 +1246,9 @@ fn binds(node: Node<'_>, parent: Option<Node<'_>>) -> bool {
     }
 }
 
-/// Each call `root` makes by a name, in the order the names are written: a
-/// function by its own name, a method on a value, and a class's
-/// constructor by `new`, named `<constructor>` as scip-typescript names it.
-fn calls(root: Node<'_>, source: &[u8]) -> Vec<Call> {
-    let mut found: Vec<(usize, Call)> = Vec::new();
-    let mut stack = vec![root];
-    while let Some(node) = stack.pop() {
-        if let Some(call) = call(node, source) {
-            found.push(call);
-        }
-        let mut cursor = node.walk();
-        stack.extend(node.children(&mut cursor));
-    }
-    found.sort_by_key(|(at, _)| *at);
-    found.into_iter().map(|(_, call)| call).collect()
-}
-
-/// The call `node` is, beside where the name it calls starts.
+/// The call `node` is, beside where the name it calls starts: a function
+/// by its own name, a method on a value, or a class's constructor by `new`,
+/// named `<constructor>` as scip-typescript names it.
 fn call(node: Node<'_>, source: &[u8]) -> Option<(usize, Call)> {
     let (name, written, receiver) = match node.kind() {
         "call_expression" => {
@@ -1304,14 +1274,10 @@ fn call(node: Node<'_>, source: &[u8]) -> Option<(usize, Call)> {
         .child_by_field_name("arguments")
         .filter(|list| list.kind() == "arguments")
         .map_or_else(Vec::new, |list| {
-            let mut cursor = list.walk();
-            list.named_children(&mut cursor)
-                .filter(|argument| argument.kind() != "comment")
-                .map(|argument| match argument.kind() {
-                    "spread_element" => Argument::Spread,
-                    _ => Argument::Positional,
-                })
-                .collect()
+            parameter::arguments_in(list, is_comment_kind, |argument| match argument.kind() {
+                "spread_element" => Argument::Spread,
+                _ => Argument::Positional,
+            })
         });
     let text = match written {
         Some(written) => written.to_owned(),

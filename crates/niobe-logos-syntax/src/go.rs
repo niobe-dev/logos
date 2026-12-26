@@ -25,8 +25,12 @@
 //! exported types with their exported fields, and the names and types of
 //! its exported constants and variables, without their values.
 //!
-//! Its uses are not read from the text, so its links come from the compiler
-//! tier alone: scip-go, run at the repository's root as [`Go::indexer`]
+//! Each parameter of a function that is a name is a part under it, a
+//! method's receiver first, read whole with the names in the function's
+//! body it binds, and each call by a name is kept with its arguments, so a
+//! call the compiler resolves passes its values to the parameters they
+//! bind. Its other uses are not read from the text, so its links come from
+//! the compiler tier alone: scip-go, run at the repository's root as [`Go::indexer`]
 //! runs it, over the packages `./...` finds there — the module whose
 //! `go.mod` is at the root, a module nested below it left out, as Go leaves
 //! it out; with no `go.mod` at the root, it fails and says so, and the
@@ -40,7 +44,7 @@
 //! neither.
 
 use std::borrow::Cow;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::ffi::OsString;
 
 use niobe_logos_core::sha256::Hasher;
@@ -50,13 +54,14 @@ use tree_sitter::{Node, Parser};
 
 use crate::grammar::{GO, Grammar};
 use crate::language::{Arguments, Directory, Indexer, Invocation, Language, Reading};
+use crate::parameter::{self, Argument, Call, NamePlace, Parameter};
 use crate::surroundings::is_field;
 use crate::tokens::{comments_above, feed, last_row};
 use crate::{FileItems, Item, LARGEST, Manifest, Place, Span, Surroundings, SyntaxError};
 
 /// The version of what [`Go`] reads a file into: an index keys every Go
 /// store by it, so raising it has every Go file read again.
-pub const GO_PARSER: &str = "go/3";
+pub const GO_PARSER: &str = "go/4";
 
 /// The package manager a Go symbol names.
 const MANAGER: &str = "gomod";
@@ -219,6 +224,8 @@ fn read(source: &str, place: &Place, reading: Reading) -> Result<FileItems, Synt
         seen: BTreeSet::new(),
         duplicates: Vec::new(),
         unnamed: 0,
+        parameters: Vec::new(),
+        whole: reading == Reading::Whole,
     };
     let mut cursor = root.walk();
     let declarations: Vec<Node<'_>> = root.children(&mut cursor).collect();
@@ -230,9 +237,11 @@ fn read(source: &str, place: &Place, reading: Reading) -> Result<FileItems, Synt
         mut items,
         duplicates,
         unnamed,
+        mut parameters,
         ..
     } = reader;
     items.sort_by_key(|item| item.span.bytes.start);
+    parameters.sort_by_key(|parameter| parameter.span.bytes.start);
     let mut file = FileItems {
         package: place.package().to_owned(),
         module,
@@ -242,11 +251,12 @@ fn read(source: &str, place: &Place, reading: Reading) -> Result<FileItems, Synt
         duplicates,
         unnamed,
         endpoints: Vec::new(),
-        parameters: None,
+        parameters: Some(parameters),
         calls: Vec::new(),
     };
     if reading == Reading::Whole {
         file.endpoints = crate::routes::go(root, source.as_bytes(), &file);
+        file.calls = parameter::calls_in(root, source.as_bytes(), call);
     }
     Ok(file)
 }
@@ -273,6 +283,9 @@ struct Reader<'a> {
     seen: BTreeSet<Symbol>,
     duplicates: Vec<Symbol>,
     unnamed: usize,
+    parameters: Vec<Parameter>,
+    /// Whether the uses of each parameter in its function are read.
+    whole: bool,
 }
 
 /// A declaration's part, as found before it is named.
@@ -311,7 +324,7 @@ impl Reader<'_> {
             "function_declaration" => {
                 let name = self.name(node);
                 let symbol = name.and_then(|name| self.symbol(&[method(name)]));
-                self.add(symbol, function(node, first));
+                self.add_function(symbol, node, function(node, first));
             }
             "method_declaration" => {
                 let symbol =
@@ -320,7 +333,7 @@ impl Reader<'_> {
                         .and_then(|(receiver, name)| {
                             self.symbol(&[Descriptor::Type(receiver), method(name)])
                         });
-                self.add(symbol, function(node, first));
+                self.add_function(symbol, node, function(node, first));
             }
             "type_declaration" => self.types(node, first),
             _ => {}
@@ -381,8 +394,9 @@ impl Reader<'_> {
             let symbol = self.name(element).and_then(|name| {
                 self.symbol(&[Descriptor::Type(type_name.clone()), Descriptor::Term(name)])
             });
-            self.add(
+            self.add_function(
                 symbol,
+                element,
                 Found {
                     node: element,
                     outer: element,
@@ -409,6 +423,126 @@ impl Reader<'_> {
         let item = self.part(found, symbol);
         self.items.push(item);
         true
+    }
+
+    /// Keeps the function `node` as `symbol`'s part, as [`Self::add`] does,
+    /// with its parameters.
+    fn add_function(&mut self, symbol: Option<Symbol>, node: Node<'_>, found: Found<'_>) {
+        if self.add(symbol.clone(), found)
+            && let Some(symbol) = symbol
+        {
+            self.read_parameters(node, &symbol);
+        }
+    }
+
+    /// Each parameter of the function `node` that is a name other than `_`,
+    /// its receiver first, each of several names sharing a type written with
+    /// that type; a variadic parameter takes every argument from its place
+    /// on, and `_` or an unnamed parameter keeps its place. Where the file is
+    /// read whole, each name in the function's body one of them binds is a
+    /// use of it.
+    fn read_parameters(&mut self, node: Node<'_>, function: &Symbol) {
+        let lists = [
+            (node.child_by_field_name("receiver"), true),
+            (node.child_by_field_name("parameters"), false),
+        ];
+        let first = self.parameters.len();
+        let mut position = 0usize;
+        for (list, receiver) in lists {
+            let Some(list) = list else {
+                continue;
+            };
+            let mut cursor = list.walk();
+            let declared: Vec<Node<'_>> = list
+                .named_children(&mut cursor)
+                .filter(|child| {
+                    matches!(
+                        child.kind(),
+                        "parameter_declaration" | "variadic_parameter_declaration"
+                    )
+                })
+                .collect();
+            for declared in declared {
+                let mut cursor = declared.walk();
+                let names: Vec<Node<'_>> = declared
+                    .children_by_field_name("name", &mut cursor)
+                    .collect();
+                if names.is_empty() {
+                    position = position.saturating_add(1);
+                    continue;
+                }
+                let alone = names.len() == 1;
+                for name in names {
+                    let here = position;
+                    position = position.saturating_add(1);
+                    self.read_parameter(declared, name, alone, function, here, receiver);
+                }
+            }
+        }
+        if self.whole
+            && let Some(body) = node.child_by_field_name("body")
+        {
+            let named: HashMap<&str, usize> = self
+                .parameters
+                .iter()
+                .enumerate()
+                .skip(first)
+                .map(|(at, one)| (one.symbol.name().as_str(), at))
+                .collect();
+            let found = parameter::uses_in(body, self.source, &named, &["identifier"], binds);
+            for (at, line) in found {
+                if let Some(one) = self.parameters.get_mut(at) {
+                    one.uses.push(line);
+                }
+            }
+        }
+    }
+
+    /// The parameter `name` of the declaration `declared` names, written as
+    /// the declaration is where it names it `alone`, and with the type after
+    /// it where it shares the type with other names.
+    fn read_parameter(
+        &mut self,
+        declared: Node<'_>,
+        name: Node<'_>,
+        alone: bool,
+        function: &Symbol,
+        position: usize,
+        receiver: bool,
+    ) {
+        let text = |node: Node<'_>| {
+            self.source
+                .get(node.byte_range())
+                .and_then(|text| std::str::from_utf8(text).ok())
+        };
+        let Some(written_name) = text(name).filter(|written| *written != "_") else {
+            return;
+        };
+        let Some(symbol) = Name::new(written_name)
+            .ok()
+            .and_then(|name| function.child(Descriptor::Parameter(name)).ok())
+        else {
+            return;
+        };
+        let written = match (alone, declared.child_by_field_name("type").and_then(text)) {
+            (false, Some(written_type)) => format!("{written_name} {written_type}"),
+            (true, _) | (false, None) => text(declared).unwrap_or(written_name).to_owned(),
+        };
+        self.parameters.push(Parameter {
+            symbol,
+            function: function.clone(),
+            position,
+            receiver,
+            rest: declared.kind() == "variadic_parameter_declaration",
+            span: Span {
+                first_line: name.start_position().row.saturating_add(1),
+                last_line: last_row(declared).saturating_add(1),
+                bytes: name.start_byte()..declared.end_byte(),
+            },
+            written: parameter::bounded(written.trim()),
+            name: NamePlace::of(name, self.source),
+            uses: Vec::new(),
+        });
     }
 
     /// The symbol of a part at the file's top, named by `descriptors`
@@ -632,6 +766,69 @@ fn function<'t>(node: Node<'t>, first: Node<'t>) -> Found<'t> {
         kind: NodeKind::Function,
         parent: None,
     }
+}
+
+/// Whether the name `node` binds a value rather than uses one: a parameter
+/// of an inner function, a variable or constant declared, or a name a
+/// short variable declaration or a `range` with `:=` binds.
+fn binds((_, parent, grandparent): parameter::Placed<'_>) -> bool {
+    let Some(parent) = parent else {
+        return false;
+    };
+    match parent.kind() {
+        "parameter_declaration" | "variadic_parameter_declaration" | "var_spec" | "const_spec" => {
+            true
+        }
+        "expression_list" => grandparent.is_some_and(|above| {
+            let declares = match above.kind() {
+                "short_var_declaration" => true,
+                "range_clause" => {
+                    let mut cursor = above.walk();
+                    above
+                        .children(&mut cursor)
+                        .any(|child| child.kind() == ":=")
+                }
+                _ => false,
+            };
+            declares && above.child_by_field_name("left") == Some(parent)
+        }),
+        _ => false,
+    }
+}
+
+/// The call `node` is, beside where the name it calls starts: a function by
+/// its name, or by its package's, or a method on a value. A slice passed
+/// with `...` binds to the variadic parameter in its place, as an argument
+/// there does.
+fn call(node: Node<'_>, source: &[u8]) -> Option<(usize, Call)> {
+    if node.kind() != "call_expression" {
+        return None;
+    }
+    let function = node.child_by_field_name("function")?;
+    let (name, receiver) = match function.kind() {
+        "identifier" => (function, false),
+        "selector_expression" => (function.child_by_field_name("field")?, true),
+        _ => return None,
+    };
+    let arguments = node
+        .child_by_field_name("arguments")
+        .map_or_else(Vec::new, |list| {
+            parameter::arguments_in(
+                list,
+                |kind| GO.comments.contains(&kind),
+                |_| Argument::Positional,
+            )
+        });
+    let text = std::str::from_utf8(source.get(name.byte_range())?).ok()?;
+    Some((
+        name.start_byte(),
+        Call {
+            line: name.start_position().row.saturating_add(1),
+            name: text.to_owned(),
+            receiver,
+            arguments,
+        },
+    ))
 }
 
 fn method(name: Name) -> Descriptor {

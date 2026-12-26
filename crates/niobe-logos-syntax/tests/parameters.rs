@@ -2,7 +2,7 @@
 // Copyright (c) Viacheslav Shynkarenko
 
 //! A function's parameters, the calls a file makes and the arguments they
-//! bind, as the Rust, Python and TypeScript readers read them.
+//! bind, as the Rust, Python, TypeScript and Go readers read them.
 
 #![allow(
     clippy::expect_used,
@@ -11,7 +11,7 @@
 
 use niobe_logos_core::RepoPath;
 use niobe_logos_syntax::{
-    Argument, FileItems, JavaScript, Language, Parameter, Python, Reading, Surroundings,
+    Argument, FileItems, Go, JavaScript, Language, Parameter, Python, Reading, Surroundings,
     TypeScript, bound, read_rust,
 };
 
@@ -318,5 +318,83 @@ export function f(a, b = 1, [c, d], ...e) {
             false,
             &[Argument::Positional, Argument::Spread, Argument::Positional][..]
         )
+    );
+}
+
+const GO: &str = "\
+package probe
+
+type Square struct{ Side float64 }
+
+func (s *Square) Scale(by, more float64, _ int, rest ...float64) float64 {
+	total := by
+	for _, one := range rest {
+		total += one * more
+	}
+	return s.Side * total
+}
+
+func Area(int, string) float64 {
+	return New(2).Scale(1, 2, 3, rest...)
+}
+
+type Shape interface {
+	Grow(by float64) Shape
+}
+";
+
+fn go(source: &str) -> FileItems {
+    let path = RepoPath::new("probe/probe.go").expect("a path inside the repository");
+    let place = Go.place(&path, &Surroundings::new("probe"));
+    Go.read(source, &place, Reading::Whole)
+        .expect("a small source reads")
+}
+
+#[test]
+fn a_go_functions_parameters_are_its_names_the_receiver_first() {
+    assert_eq!(
+        listed(&go(GO)),
+        [
+            "probe/Square#Scale().s @0 receiver `s *Square` [10]",
+            "probe/Square#Scale().by @1 `by float64` [6]",
+            "probe/Square#Scale().more @2 `more float64` [8]",
+            "probe/Square#Scale().rest @4 rest `rest ...float64` [7]",
+            "probe/Shape#Grow.by @0 `by float64` []",
+        ],
+        "names sharing a type are each a parameter written with it, `_` and an \
+         unnamed parameter keep their places, and a name a short variable \
+         declaration or a range binds is no use"
+    );
+}
+
+#[test]
+fn a_go_calls_value_binds_the_receiver_and_a_spread_slice_the_rest() {
+    let items = go(GO);
+    let parameters = items.parameters().expect("the Go reader reads parameters");
+    let scale: Vec<&Parameter> = parameters
+        .iter()
+        .filter(|one| one.function().to_string().ends_with("Scale()."))
+        .collect();
+    let calls: Vec<(usize, &str, bool)> = items
+        .calls()
+        .iter()
+        .map(|call| (call.line(), call.name(), call.receiver()))
+        .collect();
+    assert_eq!(calls, [(14, "New", false), (14, "Scale", true)]);
+    let call = items
+        .calls()
+        .iter()
+        .find(|call| call.name() == "Scale")
+        .expect("the call to Scale is read");
+
+    let names: Vec<String> = bound(call, &scale)
+        .iter()
+        .map(|one| one.symbol().name().as_str().to_owned())
+        .collect();
+
+    assert_eq!(
+        names,
+        ["s", "by", "more", "rest"],
+        "the argument in `_`'s place binds to no part"
     );
 }

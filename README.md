@@ -73,7 +73,7 @@ the others and of the boxes. `logos card <part>` says what a part is — its kin
 written, its signature — and who uses it, the most first; `logos find <text>` lists the parts
 whose names hold a text; `logos refs <part>` lists every use of a part by path and line. Every
 line of the three ends in where its fact came from, and each says whether a compiler read it all
-as it is now or why it is a best effort. A Rust, Python, TypeScript or JavaScript function's parameters are parts under it, its
+as it is now or why it is a best effort. A Rust, Python, TypeScript, JavaScript or Go function's parameters are parts under it, its
 card lists them as written, and `logos refs` on one lists where its function names it and every
 call passing it a value; in other languages they are not read, which the card says. And it
 reads the reports [code-proof](https://github.com/facebookresearch/code-proof) leaves in a
