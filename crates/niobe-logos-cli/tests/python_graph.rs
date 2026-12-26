@@ -100,6 +100,23 @@ fn symbol(descriptors: &str) -> NodeId {
     NodeId::Symbol(Box::new(symbol))
 }
 
+/// Whether `id` names a parameter, as `total().(shapes)` does.
+fn parameter(id: &NodeId) -> bool {
+    matches!(id, NodeId::Symbol(symbol) if symbol.to_string().ends_with(')'))
+}
+
+/// Each value passed as `from -> to`, the package's prefix left off, in
+/// the order the graph holds them.
+fn passed(graph: &Graph) -> Vec<String> {
+    let short = |id: &NodeId| id.to_string().replace("python pycalls . ", "");
+    graph
+        .uses()
+        .iter()
+        .filter(|one| one.kind == LinkKind::Passes)
+        .map(|one| format!("{} -> {}", short(&one.from), short(&one.to)))
+        .collect()
+}
+
 fn path(written: &str) -> NodeId {
     NodeId::Path(RepoPath::new(written).expect("a path the test writes is one"))
 }
@@ -165,9 +182,22 @@ fn the_syntax_tiers_python_parts_join_the_compilers_but_for_modules_it_does_not_
         ])
     );
     assert_eq!(
-        graph.uses().len(),
+        graph
+            .uses()
+            .iter()
+            .filter(|one| one.kind != LinkKind::Passes)
+            .count(),
         30,
         "one use for each of the README's 33 references but the three unjoined"
+    );
+    assert_eq!(
+        passed(&graph),
+        [
+            "geometry/total(). -> `geometry.shape`/Shape#area().(self)",
+            "report/describe(). -> `geometry.square`/Square#area().(self)",
+            "stats/of_squares(). -> geometry/total().(shapes)",
+        ],
+        "the README's three values passed"
     );
     assert!(graph.uses().iter().all(|one| one.known == Known::Exact));
     assert_eq!(graph.counts().compiled, 5);
@@ -246,9 +276,18 @@ fn every_use_read_from_the_text_is_one_the_compiler_finds_but_three_imports_it_l
     let text = graph::build(&files(&read), &HashMap::new(), &languages).expect("a graph");
 
     assert_eq!(
-        text.uses().len(),
+        text.uses().iter().filter(|one| !parameter(&one.to)).count(),
         22,
         "the README's 22 uses read from the text"
+    );
+    assert_eq!(
+        text.uses().iter().filter(|one| parameter(&one.to)).count(),
+        8,
+        "the README's seven uses of parameters and one value passed, read from the text"
+    );
+    assert_eq!(
+        passed(&text),
+        ["stats/of_squares(). -> geometry/total().(shapes)"]
     );
     assert!(
         text.uses()
@@ -266,8 +305,8 @@ fn every_use_read_from_the_text_is_one_the_compiler_finds_but_three_imports_it_l
     );
     assert_eq!(
         less(&ends(&compiler), &ends(&text)).values().sum::<usize>(),
-        11,
-        "the README's eleven uses a type or a variable is needed for"
+        6,
+        "the README's six uses a type is needed for"
     );
     assert_eq!(
         callers(&text),
@@ -301,8 +340,8 @@ fn a_python_file_changed_since_the_compiler_read_it_has_its_uses_from_the_text()
     }
     assert_eq!(
         graph.uses().iter().filter(|one| report(&one.from)).count(),
-        8,
-        "report.py's eight uses read from the text"
+        9,
+        "report.py's eight uses read from the text, and its function's of its parameter"
     );
     assert_eq!(graph.counts().compiled, 4);
     assert_eq!(graph.counts().best_effort, 1);

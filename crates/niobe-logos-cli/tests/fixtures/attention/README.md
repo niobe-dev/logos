@@ -98,8 +98,10 @@ under a file holds are that part's; the rest are the file's own.
 | `src/report.py` | unknown +8 | unknown +6: lines 1–6 | — |
 | `src/more.py` | feature +8 | feature +6: lines 1–6 | — |
 
-`src/shapes.py`'s links are `src/more.py`'s and `src/report.py`'s uses of it, three each: the
-module `shapes`, the name `area` imported from it and the call to `area`. No compiler read
+`src/shapes.py`'s two functions each hold their parameters, `width` and `height`, two parts
+under each. Its links are `src/more.py`'s and `src/report.py`'s uses of it, three each: the
+module `shapes`, the name `area` imported from it and the call to `area`, the two values each call
+passes counted with the call. No compiler read
 them, so none is read by a compiler. Its tokens are the figures under "The places": 61 / 64 /
 524 / 2,284 and 6 / 6 / 8 / 8 with the part under it, its own quarter 31 / 32 / 262 / 1,142 and
 3 / 3 / 4 / 4, and the measured and untied rows beside them. No turn worked on `src/more.py`,

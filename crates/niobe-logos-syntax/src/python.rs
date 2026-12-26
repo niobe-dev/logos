@@ -46,6 +46,7 @@ use tree_sitter::{Node, Parser};
 
 use crate::grammar::{Grammar, PYTHON, Shape};
 use crate::language::{Arguments, Directory, Indexer, Language, Reading};
+use crate::parameter::{self, NamePlace, Parameter};
 use crate::tokens::{comments_above, feed, last_row};
 use crate::{
     FileItems, Item, LARGEST, Place, ReadFile, Resolution, Span, Surroundings, SyntaxError,
@@ -54,7 +55,7 @@ use crate::{
 /// The version of what [`Python`] reads a file into, in the stored form
 /// [`crate::PARSER`] versions for Rust: an index keys every Python store by
 /// it, so raising it has every Python file read again.
-pub const PYTHON_PARSER: &str = "python/5";
+pub const PYTHON_PARSER: &str = "python/6";
 
 /// The package manager a Python symbol names.
 const MANAGER: &str = "python";
@@ -198,6 +199,7 @@ fn read(source: &str, place: &Place, reading: Reading) -> Result<FileItems, Synt
         seen: BTreeSet::new(),
         duplicates: Vec::new(),
         unnamed: 0,
+        parameters: Vec::new(),
     };
     let root = tree.root_node();
     reader.walk(root, prefix);
@@ -206,9 +208,11 @@ fn read(source: &str, place: &Place, reading: Reading) -> Result<FileItems, Synt
         mut items,
         duplicates,
         unnamed,
+        mut parameters,
         ..
     } = reader;
     items.sort_by_key(|item| item.span.bytes.start);
+    parameters.sort_by_key(|parameter| parameter.span.bytes.start);
     let mut file = FileItems {
         package: place.package().to_owned(),
         module: place.module().to_vec(),
@@ -222,7 +226,14 @@ fn read(source: &str, place: &Place, reading: Reading) -> Result<FileItems, Synt
         calls: Vec::new(),
     };
     if reading == Reading::Whole {
-        let mut references = uses::read(root, source.as_bytes(), &place.module().join("."));
+        let read = uses::read(root, source.as_bytes(), &place.module().join("."));
+        for (at, line) in read.parameter_uses {
+            if let Some(parameter) = parameter_at(&mut parameters, at) {
+                parameter.uses.push(line);
+            }
+        }
+        file.calls = read.calls;
+        let mut references = read.references;
         for reference in &mut references {
             reference.from = file
                 .narrowest(reference.line, reference.line)
@@ -231,7 +242,16 @@ fn read(source: &str, place: &Place, reading: Reading) -> Result<FileItems, Synt
         file.references = references;
         file.endpoints = crate::routes::python(root, source.as_bytes(), &file);
     }
+    file.parameters = Some(parameters);
     Ok(file)
+}
+
+/// The parameter whose span holds the byte `at`, of `parameters` sorted by
+/// where each starts.
+fn parameter_at(parameters: &mut [Parameter], at: usize) -> Option<&mut Parameter> {
+    let after = parameters.partition_point(|parameter| parameter.span.bytes.start <= at);
+    let parameter = parameters.get_mut(after.checked_sub(1)?)?;
+    parameter.span.bytes.contains(&at).then_some(parameter)
 }
 
 /// Where the definitions of one container are named, and what holds them.
@@ -249,6 +269,7 @@ struct Reader<'a> {
     seen: BTreeSet<Symbol>,
     duplicates: Vec<Symbol>,
     unnamed: usize,
+    parameters: Vec<Parameter>,
 }
 
 /// A node to read, the first of the comments directly above it where it is
@@ -387,6 +408,13 @@ impl Reader<'_> {
             scope.parent.clone(),
         );
         self.items.push(item);
+        if kind == NodeKind::Function {
+            let method =
+                scope.parent.as_ref().is_some_and(|parent| {
+                    matches!(parent.descriptors().last(), Descriptor::Type(_))
+                }) && !self.is_static(definition);
+            self.read_parameters(definition.node, &symbol, method);
+        }
         let inner = Scope {
             prefix: descriptors,
             parent: Some(symbol),
@@ -441,6 +469,75 @@ impl Reader<'_> {
             signature_hash: hasher.finish(),
             body_hash,
             surface_hash: None,
+        }
+    }
+
+    /// Whether `definition` is decorated `@staticmethod`, which takes no
+    /// instance.
+    fn is_static(&self, definition: Definition<'_>) -> bool {
+        definition.decorators().iter().any(|decorator| {
+            self.source
+                .get(decorator.byte_range())
+                .is_some_and(|text| text.trim_ascii() == b"@staticmethod")
+        })
+    }
+
+    /// Each parameter of the function `node` that is one name, `function`
+    /// its symbol, the first the receiver where it is a `method`; `*args`
+    /// takes every argument from its place on, and a bare `*` or `/` is no
+    /// parameter.
+    fn read_parameters(&mut self, node: Node<'_>, function: &Symbol, method: bool) {
+        let Some(list) = node.child_by_field_name("parameters") else {
+            return;
+        };
+        let mut cursor = list.walk();
+        let declared = list.named_children(&mut cursor).filter(|child| {
+            matches!(
+                child.kind(),
+                "identifier"
+                    | "typed_parameter"
+                    | "default_parameter"
+                    | "typed_default_parameter"
+                    | "list_splat_pattern"
+                    | "dictionary_splat_pattern"
+            )
+        });
+        for (position, declared) in declared.enumerate() {
+            let name = match declared.kind() {
+                "identifier" => Some(declared),
+                "default_parameter" | "typed_default_parameter" => {
+                    declared.child_by_field_name("name")
+                }
+                _ => declared.named_child(0),
+            };
+            let Some(name) = name.filter(|name| name.kind() == "identifier") else {
+                continue;
+            };
+            let text =
+                String::from_utf8_lossy(self.source.get(name.byte_range()).unwrap_or_default());
+            let Some(symbol) = Name::new(&text)
+                .ok()
+                .and_then(|name| function.child(Descriptor::Parameter(name)).ok())
+            else {
+                continue;
+            };
+            let written =
+                String::from_utf8_lossy(self.source.get(declared.byte_range()).unwrap_or_default());
+            self.parameters.push(Parameter {
+                symbol,
+                function: function.clone(),
+                position,
+                receiver: method && position == 0,
+                rest: declared.kind() == "list_splat_pattern",
+                span: Span {
+                    first_line: declared.start_position().row.saturating_add(1),
+                    last_line: last_row(declared).saturating_add(1),
+                    bytes: declared.byte_range(),
+                },
+                written: parameter::bounded(written.trim()),
+                name: NamePlace::of(name, self.source),
+                uses: Vec::new(),
+            });
         }
     }
 

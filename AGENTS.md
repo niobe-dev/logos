@@ -222,7 +222,12 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   .x import y` worked out from the module's dotted name, read both as a package's `__init__` and
   as a plain module since the place does not say which, a dotted name on a module tried as
   submodules longest first, at most six names of a chain and sixteen paths a use, a long chain
-  over a call walked once. `python/resolve.rs` joins them by Python's rules: one namespace, a
+  over a call walked once — and each name a parameter binds by those same rules, the value an
+  attribute is assigned on among them, and each call by its name or the attribute it calls on a
+  value, with its arguments, a keyword by its name and `*` a spread. `python.rs` reads each
+  parameter that is one name as a part under its function, the first the receiver in a method that
+  is not a `@staticmethod`, `*args` taking every argument from its place on, and a bare `*` or `/`
+  no parameter. `python/resolve.rs` joins them by Python's rules: one namespace, a
   one-name path a module reaching its file, a module found by its dotted name or, where unique,
   by the name it is imported by, the folders above its outermost package left off (`src.pkg.x`
   as `pkg.x`), a name a module imports under its own name followed to what the import names, four

@@ -150,8 +150,8 @@ fn each_line_range_maps_to_the_node_written_by_hand() {
 /// The SHA-256 of the fixture's files stored one after another, in the
 /// order the README lists them, under the parser version that stores them so.
 const STORED: (&str, &str) = (
-    "python/5",
-    "sha256:ae21792380978bfe3d7d0dc7d9bd844fb275bab611037dc6380aa029efb73bd9",
+    "python/6",
+    "sha256:387aad0afa2fd9ccbc18daeda5dec2a62c6a99fe7fdfe6080f0291d28ead4a84",
 );
 
 #[test]

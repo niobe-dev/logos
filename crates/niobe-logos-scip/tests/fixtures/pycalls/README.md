@@ -149,6 +149,32 @@ whose class only a type says — and the other two are found.
 | ``python pycalls . `geometry.square`/Square#area().`` | `python pycalls . report/describe().` |
 | `python pycalls . report/build().` | `python pycalls . report/named().` |
 
+## Parameters
+
+Each parameter, a part under its function, with the lines its function names it on, which the
+compiler names it on too (the references above naming a parameter), and each call passing a value
+to it, a value written before a method's name binding `self`. The text reads every use of a
+parameter the compiler names, `self` in `self.side = side` among them, and a value passed only by
+a call it found (`total(...)`); a call to a class passes nothing here, since the class's
+`__init__` is no part the call names.
+
+| Parameter | Written | Line | Named on | Passed a value by, from the compiler |
+| --- | --- | --- | --- | --- |
+| `geometry/total().(shapes)` | `shapes: list[Shape]` | 10 | 11 | `stats/of_squares().` line 9 |
+| ``Shape#area().(self)`` in `geometry/shape.py` | `self` | 6 | none | `geometry/total().` line 11 |
+| ``Shape#sides().(self)`` in `geometry/shape.py` | `self` | 9 | none | none |
+| ``Square#__init__().(self)`` in `geometry/square.py` | `self` | 8 | 9 | none |
+| ``Square#__init__().(side)`` in `geometry/square.py` | `side: int` | 8 | 9 | none |
+| ``Square#area().(self)`` in `geometry/square.py` | `self` | 11 | 12 twice | `report/describe().` line 13 |
+| ``Square#sides().(self)`` in `geometry/square.py` | `self` | 14 | none | none |
+| `report/describe().(square)` | `square: Square` | 12 | 13 | none |
+| `stats/of_squares().(count)` | `count: int` | 8 | 9 | none |
+
+The compiler's 30 uses hold the seven uses of parameters; the three values passed are uses beside
+them, 33 in all. Read from the text, the 22 uses above, the seven uses of parameters and the one
+value passed `total` are 30. A value passed rides on the call passing it, so none is a link of its
+own below.
+
 ## Links at the root
 
 The 30 uses rolled up to the root's children: `report.py`, `stats.py` and the folder `geometry`.
@@ -176,9 +202,10 @@ The uses the syntax tier reads, worked out by Python's rules (the syntax crate's
 says them): 22, of which 19 are the compiler's and three the relative imports' modules, which the
 compiler names by the words after the dot and leaves unjoined. `Square` in `report.py` is imported
 from `geometry`, which defines no `Square` but imports it under that name from `.square`, so the use
-is followed there. The eleven the compiler finds and the text does not are the seven parameters
-(`shapes`, `self` three times, `side`, `square`, `count`), `self.side` twice, and `one.area()` and
-`square.area()`, each a method called on a value.
+is followed there. Beside them the text reads the seven uses of parameters the compiler names
+and one value passed, which the table under "Parameters" lists. The six the compiler finds and the
+text does not are `self.side` twice, `one.area()` and `square.area()`, each a method called on a
+value, and the value each of those two calls passes to `self`.
 
 | File | Line | To | Rule |
 | --- | --- | --- | --- |

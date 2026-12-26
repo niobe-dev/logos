@@ -29,6 +29,7 @@ use std::collections::{HashMap, HashSet};
 use niobe_logos_core::link::LinkKind;
 use tree_sitter::Node;
 
+use crate::parameter::{Argument, Call};
 use crate::reference::{Candidate, Path, Reference, Root, Rule};
 
 /// The most paths a use is given.
@@ -77,15 +78,27 @@ enum Binding {
     /// A name imported from a module, by each dotted name the module may
     /// have and the name there.
     From(Vec<String>, String),
-    /// A method's first parameter: the instance of the class at this path.
-    Receiver(Vec<String>),
+    /// A method's first parameter: the instance of the class at this path,
+    /// and the byte its name is written at.
+    Receiver(Vec<String>, usize),
+    /// Any other parameter, by the byte its name is written at.
+    Parameter(usize),
     /// A variable.
     Local,
 }
 
 impl Binding {
     const fn is_local(&self) -> bool {
-        matches!(self, Self::Local)
+        matches!(self, Self::Local | Self::Parameter(_))
+    }
+
+    /// The byte the name of the parameter it is, where it is one, is
+    /// written at.
+    const fn parameter(&self) -> Option<usize> {
+        match self {
+            Self::Receiver(_, at) | Self::Parameter(at) => Some(*at),
+            Self::Part(_) | Self::Module(_) | Self::From(_, _) | Self::Local => None,
+        }
     }
 }
 
@@ -141,6 +154,10 @@ struct Pending {
     kind: LinkKind,
     chain: Vec<String>,
     line: usize,
+    /// Whether it is the value an attribute is assigned on, `self` in
+    /// `self.side = side`, which uses a parameter it names and names no
+    /// part.
+    assigned_on: bool,
 }
 
 /// One node to read, the scope it is read in, and whether a function it is
@@ -151,20 +168,38 @@ struct Visit<'t> {
     static_method: bool,
 }
 
-/// The uses of the module named `module` whose syntax tree is `root`: each
-/// with the line it is written on, the paths it may name and no part it is
-/// written in yet, which the caller knows from the parts' spans.
-pub(super) fn read(root: Node<'_>, source: &[u8], module: &str) -> Vec<Reference> {
+/// What [`read`] reads of a module.
+pub(super) struct Read {
+    /// Each use with the line it is written on, the paths it may name and
+    /// no part it is written in yet, which the caller knows from the parts'
+    /// spans.
+    pub(super) references: Vec<Reference>,
+    /// Each name a parameter binds where it is written, as the byte the
+    /// parameter's own name is written at and the line of the use.
+    pub(super) parameter_uses: Vec<(usize, usize)>,
+    /// Each call by a name, with its arguments.
+    pub(super) calls: Vec<Call>,
+}
+
+/// The uses, the parameters' uses and the calls of the module named
+/// `module` whose syntax tree is `root`.
+pub(super) fn read(root: Node<'_>, source: &[u8], module: &str) -> Read {
     let mut reader = Reader {
         source,
         module,
         scopes: vec![Scope::new(Kind::Module, None, vec![module.to_owned()])],
         pending: Vec::new(),
         references: Vec::new(),
+        parameter_uses: Vec::new(),
+        calls: Vec::new(),
     };
     reader.walk(root);
     reader.resolve();
-    reader.references
+    Read {
+        references: reader.references,
+        parameter_uses: reader.parameter_uses,
+        calls: reader.calls,
+    }
 }
 
 struct Reader<'a> {
@@ -173,6 +208,8 @@ struct Reader<'a> {
     scopes: Vec<Scope>,
     pending: Vec<Pending>,
     references: Vec<Reference>,
+    parameter_uses: Vec<(usize, usize)>,
+    calls: Vec<Call>,
 }
 
 impl Reader<'_> {
@@ -256,6 +293,7 @@ impl Reader<'_> {
             }
             "keyword_argument" => Self::push(stack, node.child_by_field_name("value"), scope),
             "call" => {
+                self.call(node);
                 if let Some(function) = node.child_by_field_name("function") {
                     self.expression(function, scope, LinkKind::Calls, stack);
                 }
@@ -294,6 +332,7 @@ impl Reader<'_> {
                 kind,
                 chain,
                 line,
+                assigned_on: false,
             }),
             Err(base) => Self::push(stack, base, scope),
         }
@@ -346,7 +385,20 @@ impl Reader<'_> {
                     let name = self.text(target);
                     self.bind(scope, &name, Binding::Local);
                 }
-                "attribute" => {}
+                "attribute" => {
+                    let on = target
+                        .child_by_field_name("object")
+                        .filter(|on| on.kind() == "identifier");
+                    if let Some(on) = on {
+                        self.pending.push(Pending {
+                            scope,
+                            kind: LinkKind::References,
+                            chain: vec![self.text(on)],
+                            line: on.start_position().row.saturating_add(1),
+                            assigned_on: true,
+                        });
+                    }
+                }
                 "subscript" => Self::push_children(stack, target, scope),
                 kind if PATTERNS.contains(&kind) || kind == "as_pattern_target" => {
                     let mut cursor = target.walk();
@@ -479,13 +531,51 @@ impl Reader<'_> {
             if let Some(name) = name.filter(|name| name.kind() == "identifier") {
                 let text = self.text(name);
                 let binding = match (&class, first) {
-                    (Some(class), true) => Binding::Receiver(class.clone()),
-                    (Some(_) | None, _) => Binding::Local,
+                    (Some(class), true) => Binding::Receiver(class.clone(), name.start_byte()),
+                    (Some(_) | None, _) => Binding::Parameter(name.start_byte()),
                 };
                 self.bind(inner, &text, binding);
             }
             first = false;
         }
+    }
+
+    /// Keeps the call `node` with the arguments it passes, where it calls a
+    /// name: a function by its name, or an attribute of a value.
+    fn call(&mut self, node: Node<'_>) {
+        let Some(function) = node.child_by_field_name("function") else {
+            return;
+        };
+        let (name, receiver) = match function.kind() {
+            "identifier" => (Some(function), false),
+            "attribute" => (function.child_by_field_name("attribute"), true),
+            _ => (None, false),
+        };
+        let Some(name) = name else {
+            return;
+        };
+        let arguments = node
+            .child_by_field_name("arguments")
+            .filter(|list| list.kind() == "argument_list")
+            .map_or_else(Vec::new, |list| {
+                let mut cursor = list.walk();
+                list.named_children(&mut cursor)
+                    .filter_map(|argument| match argument.kind() {
+                        "comment" | "dictionary_splat" => None,
+                        "list_splat" => Some(Argument::Spread),
+                        "keyword_argument" => argument
+                            .child_by_field_name("name")
+                            .map(|name| Argument::Keyword(self.text(name))),
+                        _ => Some(Argument::Positional),
+                    })
+                    .collect()
+            });
+        self.calls.push(Call {
+            line: name.start_position().row.saturating_add(1),
+            name: self.text(name),
+            receiver,
+            arguments,
+        });
     }
 
     fn class<'t>(&mut self, node: Node<'t>, scope: usize, stack: &mut Vec<Visit<'t>>) {
@@ -647,6 +737,17 @@ impl Reader<'_> {
     /// Each name written, now that every scope's names are known.
     fn resolve(&mut self) {
         for pending in std::mem::take(&mut self.pending) {
+            let parameter = pending
+                .chain
+                .first()
+                .and_then(|first| self.lookup(pending.scope, first))
+                .and_then(|(binding, _)| binding.parameter());
+            if let Some(at) = parameter {
+                self.parameter_uses.push((at, pending.line));
+            }
+            if pending.assigned_on {
+                continue;
+            }
             let candidates = self.paths(&pending);
             if candidates.is_empty() {
                 continue;
@@ -698,12 +799,12 @@ impl Reader<'_> {
             Rule::EnclosingScope
         };
         match binding {
-            Binding::Local => Vec::new(),
+            Binding::Local | Binding::Parameter(_) => Vec::new(),
             Binding::Part(path) => candidates(vec![joined(path, rest), path.clone()], own),
-            Binding::Receiver(class) if !rest.is_empty() => {
+            Binding::Receiver(class, _) if !rest.is_empty() => {
                 candidates(vec![joined(class, rest)], Rule::SelfAttribute)
             }
-            Binding::Receiver(_) => Vec::new(),
+            Binding::Receiver(_, _) => Vec::new(),
             Binding::Module(modules) => candidates(in_modules(modules, rest), Rule::ImportedName),
             Binding::From(modules, name) => {
                 let mut paths: Vec<Vec<String>> = modules

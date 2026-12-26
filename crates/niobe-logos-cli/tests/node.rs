@@ -107,8 +107,8 @@ fn logos_node_prints_each_facet_of_a_file_as_the_readme_works_it_out() {
         &[
             "file src/shapes.py, in src",
             "code: 2 parts under it",
-            "  function area, 0 under it",
-            "  function perimeter, 0 under it",
+            "  function area, 2 under it",
+            "  function perimeter, 2 under it",
             "links with the parts beside it: 2",
             "  src/more.py uses src/shapes.py: 3 uses, 0 read by a compiler",
             "  src/report.py uses src/shapes.py: 3 uses, 0 read by a compiler",

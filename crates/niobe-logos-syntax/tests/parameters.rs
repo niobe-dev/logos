@@ -9,7 +9,10 @@
     reason = "test helpers: a failed expectation is the test failing"
 )]
 
-use niobe_logos_syntax::{Argument, FileItems, Parameter, bound, read_rust};
+use niobe_logos_core::RepoPath;
+use niobe_logos_syntax::{
+    Argument, FileItems, Language, Parameter, Python, Reading, Surroundings, bound, read_rust,
+};
 
 const SOURCE: &str = "\
 pub struct Shape;
@@ -136,4 +139,81 @@ fn a_parameter_is_placed_by_its_names_line_and_column_in_each_unit_an_indexer_co
     assert!(x.name().starts_at(14) || x.name().starts_at(12) || x.name().starts_at(11));
     assert!(!x.name().starts_at(13));
     assert_eq!(x.uses(), [1]);
+}
+
+const PYTHON: &str = "\
+class Shape:
+    def scale(self, by, *rest, into=None, **more):
+        into.append(by)
+        return self.size
+
+    @staticmethod
+    def make(side: int = 1):
+        return Shape(side)
+
+
+def area(shape, width):
+    def inner(width):
+        return width
+    return shape.scale(width, 2, into=[])
+";
+
+fn python(source: &str) -> FileItems {
+    let path = RepoPath::new("probe.py").expect("a path inside the repository");
+    let place = Python.place(&path, &Surroundings::new("probe"));
+    Python
+        .read(source, &place, Reading::Whole)
+        .expect("a small source reads")
+}
+
+#[test]
+fn a_python_functions_parameters_are_its_names_the_first_a_methods_receiver() {
+    assert_eq!(
+        listed(&python(PYTHON)),
+        [
+            "probe/Shape#scale().self @0 receiver `self` [4]",
+            "probe/Shape#scale().by @1 `by` [3]",
+            "probe/Shape#scale().rest @2 rest `*rest` []",
+            "probe/Shape#scale().into @3 `into=None` [3]",
+            "probe/Shape#scale().more @4 `**more` []",
+            "probe/Shape#make().side @0 `side: int = 1` [8]",
+            "probe/area().shape @0 `shape` [14]",
+            "probe/area().width @1 `width` [14]",
+            "probe/area().inner().width @0 `width` [13]",
+        ],
+        "a static method takes no instance, and a name an inner function binds \
+         again is that function's parameter"
+    );
+}
+
+#[test]
+fn a_python_calls_keyword_binds_the_parameter_of_its_name() {
+    let items = python(PYTHON);
+    let parameters = items
+        .parameters()
+        .expect("the Python reader reads parameters");
+    let scale: Vec<&Parameter> = parameters
+        .iter()
+        .filter(|one| one.function().to_string().ends_with("scale()."))
+        .collect();
+    let call = items
+        .calls()
+        .iter()
+        .find(|call| call.name() == "scale")
+        .expect("the call to scale is read");
+
+    let names: Vec<String> = bound(call, &scale)
+        .iter()
+        .map(|one| one.symbol().name().as_str().to_owned())
+        .collect();
+
+    assert_eq!(
+        call.arguments(),
+        [
+            Argument::Positional,
+            Argument::Positional,
+            Argument::Keyword("into".to_owned())
+        ]
+    );
+    assert_eq!(names, ["self", "by", "rest", "into"]);
 }
