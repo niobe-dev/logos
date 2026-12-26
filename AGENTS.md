@@ -385,7 +385,11 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   locals no parts; two declarations of one name and labels a duplicate; declarations the grammar
   wraps in an error, as it does after a broken line, read all the same. Its surface is what is
   not `private` or `fileprivate` (`private(set)` hides a setter alone), bodies and values left
-  out. It reads no uses. The grammar reads an operator with no space on either side into the
+  out. Each parameter of a function is a part under it, named by the name its body knows it by
+  rather than its label, written from its label to its default value, which the grammar writes
+  beside it, a variadic one taking the rest; read whole, each name in the body it binds — not a
+  name a pattern or a closure binds, an argument's label or a member reached on a value — is a
+  best-effort use of it. It reads no other use and no call. The grammar reads an operator with no space on either side into the
   name around it (`a*b` as one name), so that respacing changes a body's hash. `objc.rs` is
   `ObjectiveC`, `.m` files read with the `tree-sitter-objc` grammar on the syntax tier alone, for
   the same want of an indexer: a `.m` file with no line opening with a preprocessor directive or an
@@ -400,7 +404,11 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   (`cpp::function_name` finds it); properties, instance variables, C types and locals no parts.
   A type's body is its members, from the first to its `@end`. Its surface is each function that
   is not `static` and each interface, implementation and protocol, bodies left out. A header is
-  read by `cpp.rs`, which does not read an `@interface`; a `.mm` file by none. `php.rs` is `Php`,
+  read by `cpp.rs`, which does not read an `@interface`; a `.mm` file by none. Each parameter of
+  a method is a part under it, written from the keyword before it (`moveBy:(int)by`), and a C
+  function's as `cpp.rs` reads C's; read whole, each name in the body it binds — not a message's
+  keyword or a member reached on a value — is a best-effort use of it. It reads no other use and
+  no call. `php.rs` is `Php`,
   `.php` files but Blade templates (`.blade.php`, counted unread as `Blade`) read with the
   `tree-sitter-php` grammar on the syntax tier alone, since `scip-php`
   needs Composer's `vendor/` and loads the repository's classes through its autoloader, which
@@ -412,7 +420,13 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   `if` and its block being two, so nesting without end cannot use up the stack; one in a
   function's body, a closure and an anonymous class no part; two of one name a duplicate;
   properties, constants and cases no parts. Its surface is the namespaces and each type and
-  function with its members that are not `private`, bodies and property defaults left out. The
+  function with its members that are not `private`, bodies and property defaults left out. Each
+  parameter of a function or method is a part under it, named as written, `$` and all, from its
+  modifiers to its default value, a constructor's promoted ones among them and a variadic one
+  taking the rest; read whole, each of its variables in the body is a best-effort use of it, but
+  not inside a closure, which sees only what its `use` clause names, nor in the members of a class
+  declared there, an anonymous class's arguments being the body's. It reads no other use and no
+  call. The
   text around `?>` … `<?php` is the file's own and no declaration. `proto.rs` is `Protobuf`,
   `.proto` schemas read with the `tree-sitter-proto` grammar on the syntax tier alone, no SCIP
   indexer reading a schema: the manager `protobuf`, the package `.`, the namespaces of the file's
@@ -467,8 +481,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   spans its heading to the last line holding text before the next heading of its level or above.
   The `import` and `export` blocks — a line opening with either word outside a paragraph, to the
   next blank line — are read by the script reader as JavaScript, handed the page with every byte
-  outside them a space, so their parts and imports lie where they are written, an import by path
-  joining the file it names; a JSX element outside code whose name, capitalised or dotted, an
+  outside them a space, so their parts, parameters, calls and imports lie where they are written,
+  an import by path joining the file it names; a JSX element outside code whose name, capitalised or dotted, an
   import brought in from such a path is a use of that file from the narrowest section holding it.
   Frontmatter, fenced code, inline code and `{…}` expressions on lines of their own hold no heading
   and no component. Hashes take each word, a heading among them as its level and its name; a

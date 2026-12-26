@@ -37,10 +37,13 @@
 //! Swift statement as a `;` does, and the grammar keeps neither, so every
 //! statement and member is marked where it starts and ends.
 //!
-//! Swift's uses are not read: its links are left to a language built in
-//! beside it.
+//! Each parameter of a function is a part under it, named by the name its
+//! body knows it by rather than its label, and written from its label to
+//! its default value; read whole, the names in the body it binds are its
+//! uses, best effort. Swift's other uses are not read, nor its calls: its
+//! links are left to a language built in beside it.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use niobe_logos_core::sha256::Hasher;
 use niobe_logos_core::symbol::{DEEPEST, Descriptor, Name};
@@ -49,12 +52,13 @@ use tree_sitter::{Node, Parser};
 
 use crate::grammar::SWIFT;
 use crate::language::{Language, Reading};
+use crate::parameter::{self, NamePlace, Parameter};
 use crate::tokens::{comments_above, feed, last_row};
 use crate::{FileItems, Item, LARGEST, Manifest, Place, Span, Surroundings, SyntaxError};
 
 /// The version of what [`Swift`] reads a file into: an index keys every
 /// Swift store by it, so raising it has every Swift file read again.
-pub const SWIFT_PARSER: &str = "swift/2";
+pub const SWIFT_PARSER: &str = "swift/3";
 
 /// The manager every Swift symbol is named under.
 const MANAGER: &str = "swift";
@@ -117,8 +121,7 @@ impl Language for Swift {
         place: &Place,
         reading: Reading,
     ) -> Result<FileItems, SyntaxError> {
-        let _ = reading;
-        read(source, place)
+        read(source, place, reading)
     }
 }
 
@@ -138,7 +141,7 @@ fn target(path: &RepoPath) -> Option<&str> {
     }
 }
 
-fn read(source: &str, place: &Place) -> Result<FileItems, SyntaxError> {
+fn read(source: &str, place: &Place, reading: Reading) -> Result<FileItems, SyntaxError> {
     if source.len() > LARGEST {
         return Err(SyntaxError::TooLarge);
     }
@@ -160,6 +163,8 @@ fn read(source: &str, place: &Place) -> Result<FileItems, SyntaxError> {
         seen: BTreeSet::new(),
         duplicates: Vec::new(),
         unnamed: 0,
+        parameters: Vec::new(),
+        whole: reading == Reading::Whole,
     };
     let declarations = members_of(root);
     reader.members(
@@ -174,9 +179,11 @@ fn read(source: &str, place: &Place) -> Result<FileItems, SyntaxError> {
         mut items,
         duplicates,
         unnamed,
+        mut parameters,
         ..
     } = reader;
     items.sort_by_key(|item| item.span.bytes.start);
+    parameters.sort_by_key(|parameter| parameter.span.bytes.start);
     Ok(FileItems {
         package: PACKAGE.to_owned(),
         module,
@@ -186,7 +193,7 @@ fn read(source: &str, place: &Place) -> Result<FileItems, SyntaxError> {
         duplicates,
         unnamed,
         endpoints: Vec::new(),
-        parameters: None,
+        parameters: Some(parameters),
         calls: Vec::new(),
     })
 }
@@ -229,6 +236,57 @@ fn body_of(node: Node<'_>) -> Option<Node<'_>> {
         .or_else(|| child_of(node, "computed_property"))
 }
 
+/// The parameters a function declares, in the order written, each with
+/// the default value the grammar writes beside it rather than in it.
+fn declared_parameters(node: Node<'_>) -> Vec<(Node<'_>, Option<Node<'_>>)> {
+    let mut found: Vec<(Node<'_>, Option<Node<'_>>)> = Vec::new();
+    let mut cursor = node.walk();
+    if !cursor.goto_first_child() {
+        return found;
+    }
+    loop {
+        let child = cursor.node();
+        if child.kind() == "parameter" {
+            found.push((child, None));
+        } else if cursor.field_name() == Some("default_value")
+            && let Some((_, default)) = found.last_mut()
+        {
+            *default = Some(child);
+        }
+        if !cursor.goto_next_sibling() {
+            return found;
+        }
+    }
+}
+
+/// The name a parameter is known by in its function's body: the name the
+/// grammar writes after its label, its type being written under the same
+/// field.
+fn parameter_name(declared: Node<'_>) -> Option<Node<'_>> {
+    let mut cursor = declared.walk();
+    declared
+        .children_by_field_name("name", &mut cursor)
+        .find(|child| child.kind() == "simple_identifier")
+}
+
+/// Whether the name `node` binds or labels rather than uses a value: a
+/// name a pattern binds, a closure's or an inner function's parameter or
+/// name, an argument's label, or a member reached on a value.
+fn binds((node, parent, _): parameter::Placed<'_>) -> bool {
+    let Some(parent) = parent else {
+        return false;
+    };
+    match parent.kind() {
+        "pattern" => parent.child_by_field_name("bound_identifier") == Some(node),
+        "lambda_parameter"
+        | "parameter"
+        | "value_argument_label"
+        | "navigation_suffix"
+        | "function_declaration" => true,
+        _ => false,
+    }
+}
+
 /// Whether a type declaration is an extension of a type declared
 /// elsewhere.
 fn extension(node: Node<'_>) -> bool {
@@ -242,6 +300,9 @@ struct Reader<'a> {
     seen: BTreeSet<Symbol>,
     duplicates: Vec<Symbol>,
     unnamed: usize,
+    parameters: Vec<Parameter>,
+    /// Whether the uses of each parameter in its function are read.
+    whole: bool,
 }
 
 /// Where a declaration is written: the descriptors of what holds it, and
@@ -381,7 +442,7 @@ impl Reader<'_> {
         });
         let body = body_of(node);
         let first = comments_above(&SWIFT, siblings, at).unwrap_or(node);
-        self.add(
+        let added = self.add(
             &descriptors,
             node,
             first,
@@ -389,6 +450,88 @@ impl Reader<'_> {
             NodeKind::Function,
             owner.symbol,
         );
+        if let Some(symbol) = added {
+            self.read_parameters(node, &symbol);
+        }
+    }
+
+    /// Each parameter of the function `node`, named by the name its body
+    /// knows it by rather than its label, written from its label to its
+    /// default value, a variadic one every argument from its place on.
+    /// Where the file is read whole, each name in the function's body one
+    /// of them binds is a use of it.
+    fn read_parameters(&mut self, node: Node<'_>, function: &Symbol) {
+        let first = self.parameters.len();
+        for (position, (declared, default)) in declared_parameters(node).into_iter().enumerate() {
+            self.read_parameter(declared, default, function, position);
+        }
+        if !self.whole {
+            return;
+        }
+        let named: HashMap<&str, usize> = self
+            .parameters
+            .iter()
+            .enumerate()
+            .skip(first)
+            .map(|(at, one)| (one.symbol.name().as_str(), at))
+            .collect();
+        let Some(body) = body_of(node).filter(|_| !named.is_empty()) else {
+            return;
+        };
+        let found = parameter::uses_in(
+            body,
+            self.source,
+            &named,
+            (&["simple_identifier"], &[]),
+            binds,
+        );
+        for (at, line) in found {
+            if let Some(one) = self.parameters.get_mut(at) {
+                one.uses.push(line);
+            }
+        }
+    }
+
+    /// The parameter `declared` declares, its default value `default`.
+    fn read_parameter(
+        &mut self,
+        declared: Node<'_>,
+        default: Option<Node<'_>>,
+        function: &Symbol,
+        position: usize,
+    ) {
+        let Some(name) = parameter_name(declared) else {
+            return;
+        };
+        let Some(symbol) = self
+            .text(Some(name))
+            .and_then(|text| identifier(&text))
+            .and_then(|name| function.child(Descriptor::Parameter(name)).ok())
+        else {
+            return;
+        };
+        let last = default.unwrap_or(declared);
+        let written = self
+            .source
+            .get(declared.start_byte()..last.end_byte())
+            .map(String::from_utf8_lossy)
+            .unwrap_or_default();
+        let rest = child_of(declared, "...").is_some();
+        self.parameters.push(Parameter {
+            symbol,
+            function: function.clone(),
+            position,
+            receiver: false,
+            rest,
+            span: Span {
+                first_line: declared.start_position().row.saturating_add(1),
+                last_line: last_row(last).saturating_add(1),
+                bytes: declared.start_byte()..last.end_byte(),
+            },
+            written: parameter::bounded(&written.split_whitespace().collect::<Vec<_>>().join(" ")),
+            name: NamePlace::of(name, self.source),
+            uses: Vec::new(),
+        });
     }
 
     /// A function's argument labels joined by `-`, `to-by` for Swift's

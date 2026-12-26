@@ -215,8 +215,8 @@ fn a_dot_m_file_of_matlab_is_refused_as_matlab_and_one_of_objective_c_is_read() 
 /// The SHA-256 of the fixture's files stored one after another, in the
 /// order the README lists them, under the parser version that stores them so.
 const STORED: (&str, &str) = (
-    "objc/2",
-    "sha256:e45869575b9be8bf474444a11a893e576fd6a6b54d53826bcb994340e939b62b",
+    "objc/3",
+    "sha256:b9b6252e83040d15377d66818b70229e0604dacec4f95f86a2d88ccb5a6d5e44",
 );
 
 #[test]
@@ -752,7 +752,7 @@ fn hundreds_of_random_respacings_hash_as_the_source_did() {
 }
 
 #[test]
-fn a_reading_for_parts_alone_reads_the_same_parts() {
+fn a_reading_for_parts_alone_reads_the_same_parts_and_no_uses() {
     let file = "Shapes/Square.m";
     let source =
         fs::read_to_string(Path::new(FIXTURE).join(file)).expect("the source is checked in");
@@ -760,7 +760,29 @@ fn a_reading_for_parts_alone_reads_the_same_parts() {
     let parts = ObjectiveC
         .read(&source, &place, Reading::Parts)
         .expect("a small source within the limit reads");
-    assert_eq!(parts, read_fixture(file));
+    let whole = read_fixture(file);
+    assert_eq!(parts.items(), whole.items());
+    let uses = |items: &FileItems| -> Vec<(String, usize)> {
+        items
+            .parameters()
+            .unwrap_or_default()
+            .iter()
+            .map(|one| (one.symbol().to_string(), one.uses().len()))
+            .collect()
+    };
+    assert!(
+        uses(&parts).iter().all(|(_, count)| *count == 0),
+        "a reading for parts reads no use"
+    );
+    assert_eq!(
+        uses(&parts).len(),
+        uses(&whole).len(),
+        "and the same parameters"
+    );
+    assert!(
+        uses(&whole).iter().any(|(_, count)| *count > 0),
+        "where a reading of the whole does"
+    );
 }
 
 #[test]

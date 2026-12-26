@@ -37,26 +37,30 @@
 //! that is not `static`, each interface, implementation and protocol, all
 //! without their bodies.
 //!
-//! Objective-C's uses are not read: its links are left to a language built
-//! in beside it.
+//! Each parameter of a method is a part under it, written from the keyword
+//! before it, and a C function's as C's are read; read whole, the names in
+//! the body it binds are its uses, best effort. Objective-C's other uses
+//! are not read, nor its calls: its links are left to a language built in
+//! beside it.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use niobe_logos_core::sha256::Hasher;
 use niobe_logos_core::symbol::{DEEPEST, Descriptor, Name};
 use niobe_logos_core::{NodeKind, NonEmpty, RepoPath, Sha256, Symbol};
 use tree_sitter::{Node, Parser};
 
-use crate::cpp::function_name;
+use crate::cpp::{self, function_name};
 use crate::grammar::OBJC;
 use crate::language::{Language, Reading};
+use crate::parameter::{self, NamePlace, Parameter};
 use crate::tokens::{comments_above, feed, last_row};
 use crate::{FileItems, Item, LARGEST, Manifest, Place, Span, Surroundings, SyntaxError};
 
 /// The version of what [`ObjectiveC`] reads a file into: an index keys
 /// every Objective-C store by it, so raising it has every such file read
 /// again.
-pub const OBJC_PARSER: &str = "objc/2";
+pub const OBJC_PARSER: &str = "objc/3";
 
 /// The kind of code a `.m` file holds where it is not Objective-C.
 pub const MATLAB: &str = "MATLAB";
@@ -129,9 +133,8 @@ impl Language for ObjectiveC {
         place: &Place,
         reading: Reading,
     ) -> Result<FileItems, SyntaxError> {
-        let _ = reading;
         let path = place.module().first().map_or("", String::as_str);
-        read(source, path)
+        read(source, path, reading)
     }
 }
 
@@ -149,7 +152,7 @@ pub fn objective_c(source: &str) -> bool {
     })
 }
 
-fn read(source: &str, path: &str) -> Result<FileItems, SyntaxError> {
+fn read(source: &str, path: &str, reading: Reading) -> Result<FileItems, SyntaxError> {
     if source.len() > LARGEST {
         return Err(SyntaxError::TooLarge);
     }
@@ -169,6 +172,8 @@ fn read(source: &str, path: &str) -> Result<FileItems, SyntaxError> {
         seen: BTreeSet::new(),
         duplicates: Vec::new(),
         unnamed: 0,
+        parameters: Vec::new(),
+        whole: reading == Reading::Whole,
     };
     let declarations = members_of(root);
     reader.top(&declarations);
@@ -177,9 +182,11 @@ fn read(source: &str, path: &str) -> Result<FileItems, SyntaxError> {
         mut items,
         duplicates,
         unnamed,
+        mut parameters,
         ..
     } = reader;
     items.sort_by_key(|item| item.span.bytes.start);
+    parameters.sort_by_key(|parameter| parameter.span.bytes.start);
     Ok(FileItems {
         package: PACKAGE.to_owned(),
         module: vec![path.to_owned()],
@@ -189,7 +196,7 @@ fn read(source: &str, path: &str) -> Result<FileItems, SyntaxError> {
         duplicates,
         unnamed,
         endpoints: Vec::new(),
-        parameters: None,
+        parameters: Some(parameters),
         calls: Vec::new(),
     })
 }
@@ -244,6 +251,9 @@ struct Reader<'a> {
     seen: BTreeSet<Symbol>,
     duplicates: Vec<Symbol>,
     unnamed: usize,
+    parameters: Vec<Parameter>,
+    /// Whether the uses of each parameter in its function are read.
+    whole: bool,
 }
 
 impl Reader<'_> {
@@ -290,7 +300,21 @@ impl Reader<'_> {
             names: named.into_iter().collect(),
             body: Body::of(node.child_by_field_name("body")),
         };
-        self.add(&descriptors, &written, NodeKind::Function, None);
+        if let Some(symbol) = self.add(&descriptors, &written, NodeKind::Function, None) {
+            let declared = cpp::parameter_list(node).map_or_else(Vec::new, |list| {
+                let mut cursor = list.walk();
+                list.named_children(&mut cursor)
+                    .filter(|child| cpp::PARAMETERS.contains(&child.kind()))
+                    .map(|child| {
+                        let name = child
+                            .child_by_field_name("declarator")
+                            .and_then(cpp::declared_name);
+                        (child, child, name)
+                    })
+                    .collect()
+            });
+            self.read_parameters(&symbol, &declared, node.child_by_field_name("body"));
+        }
     }
 
     /// Whether a C function is `static`, which gives it the file's linkage
@@ -389,8 +413,84 @@ impl Reader<'_> {
                 names: selector_names(method),
                 body: Body::of(child_of(method, "compound_statement")),
             };
-            self.add(&descriptors, &written, NodeKind::Function, parent);
+            if let Some(symbol) = self.add(&descriptors, &written, NodeKind::Function, parent) {
+                let declared = method_parameters(method);
+                self.read_parameters(&symbol, &declared, child_of(method, "compound_statement"));
+            }
         }
+    }
+
+    /// Each of `declared`, a parameter's first and last node and its name,
+    /// as a parameter of `function`, an unnamed one keeping its place. Where
+    /// the file is read whole, each name in `body` one of them binds is a
+    /// use of it.
+    fn read_parameters(
+        &mut self,
+        function: &Symbol,
+        declared: &[(Node<'_>, Node<'_>, Option<Node<'_>>)],
+        body: Option<Node<'_>>,
+    ) {
+        let first = self.parameters.len();
+        for (position, &(from, to, name)) in declared.iter().enumerate() {
+            let Some(name) = name else {
+                continue;
+            };
+            self.read_parameter(function, (from, to, name), position);
+        }
+        if !self.whole {
+            return;
+        }
+        let named: HashMap<&str, usize> = self
+            .parameters
+            .iter()
+            .enumerate()
+            .skip(first)
+            .map(|(at, one)| (one.symbol.name().as_str(), at))
+            .collect();
+        let Some(body) = body.filter(|_| !named.is_empty()) else {
+            return;
+        };
+        let found = parameter::uses_in(body, self.source, &named, (&["identifier"], &[]), binds);
+        for (at, line) in found {
+            if let Some(one) = self.parameters.get_mut(at) {
+                one.uses.push(line);
+            }
+        }
+    }
+
+    /// The parameter written from `from` to `to`, named `name`.
+    fn read_parameter(
+        &mut self,
+        function: &Symbol,
+        (from, to, name): (Node<'_>, Node<'_>, Node<'_>),
+        position: usize,
+    ) {
+        let Some(symbol) = self
+            .name(name)
+            .and_then(|name| function.child(Descriptor::Parameter(name)).ok())
+        else {
+            return;
+        };
+        let written = self
+            .source
+            .get(from.start_byte()..to.end_byte())
+            .map(String::from_utf8_lossy)
+            .unwrap_or_default();
+        self.parameters.push(Parameter {
+            symbol,
+            function: function.clone(),
+            position,
+            receiver: false,
+            rest: to.kind() == "variadic_parameter_declaration",
+            span: Span {
+                first_line: from.start_position().row.saturating_add(1),
+                last_line: last_row(to).saturating_add(1),
+                bytes: from.start_byte()..to.end_byte(),
+            },
+            written: parameter::bounded(&written.split_whitespace().collect::<Vec<_>>().join(" ")),
+            name: NamePlace::of(name, self.source),
+            uses: Vec::new(),
+        });
     }
 
     /// A method's selector, as Objective-C writes it: each keyword followed
@@ -544,6 +644,47 @@ impl<'t> Body<'t> {
             Self::Members(members) => members.clone(),
         }
     }
+}
+
+/// A method's parameters, each written from the keyword before it, where
+/// it has one, to its name: `moveBy:(int)by`.
+fn method_parameters(method: Node<'_>) -> Vec<(Node<'_>, Node<'_>, Option<Node<'_>>)> {
+    let mut found = Vec::new();
+    let mut keyword = None;
+    let mut cursor = method.walk();
+    for child in method.children(&mut cursor) {
+        match child.kind() {
+            "identifier" => keyword = Some(child),
+            "method_parameter" => {
+                let mut inner = child.walk();
+                let name = child
+                    .named_children(&mut inner)
+                    .filter(|one| one.kind() == "identifier")
+                    .last();
+                found.push((keyword.take().unwrap_or(child), child, name));
+            }
+            _ => {}
+        }
+    }
+    found
+}
+
+/// Whether the name `node` binds or names something other than a value in
+/// scope, as C's [`cpp::binds`] says, or as a message's keyword or a
+/// method's parameter.
+fn binds(placed: parameter::Placed<'_>) -> bool {
+    let (node, parent, _) = placed;
+    cpp::binds(placed)
+        || parent.is_some_and(|parent| match parent.kind() {
+            "message_expression" => {
+                let mut cursor = parent.walk();
+                parent
+                    .children_by_field_name("method", &mut cursor)
+                    .any(|one| one == node)
+            }
+            "method_parameter" => true,
+            _ => false,
+        })
 }
 
 /// The keywords of a method's selector, which its signature's hash leaves

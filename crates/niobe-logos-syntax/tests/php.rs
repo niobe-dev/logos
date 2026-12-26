@@ -232,8 +232,8 @@ fn a_composer_json_names_a_package_only_where_its_name_is_a_string_a_symbol_hold
 /// The SHA-256 of the fixture's files stored one after another, in the
 /// order the README lists them, under the parser version that stores them so.
 const STORED: (&str, &str) = (
-    "php/2",
-    "sha256:052ffdd59d4be1c4a0649c4d51bad533bfd161b4b70cbd1b40ba57ad935a2c13",
+    "php/3",
+    "sha256:ea7dea382d12d0b909d9f3c34f5de1052c3df51b719891e0f4174ca768f6ffb6",
 );
 
 #[test]
@@ -845,7 +845,7 @@ fn hundreds_of_random_respacings_hash_as_the_source_did() {
 }
 
 #[test]
-fn a_reading_for_parts_alone_reads_the_same_parts() {
+fn a_reading_for_parts_alone_reads_the_same_parts_and_no_uses() {
     let file = "src/Shapes/Square.php";
     let source =
         fs::read_to_string(Path::new(FIXTURE).join(file)).expect("the source is checked in");
@@ -853,7 +853,29 @@ fn a_reading_for_parts_alone_reads_the_same_parts() {
     let parts = Php
         .read(&source, &place, Reading::Parts)
         .expect("a small source within the limit reads");
-    assert_eq!(parts, read_fixture(file));
+    let whole = read_fixture(file);
+    assert_eq!(parts.items(), whole.items());
+    let uses = |items: &FileItems| -> Vec<(String, usize)> {
+        items
+            .parameters()
+            .unwrap_or_default()
+            .iter()
+            .map(|one| (one.symbol().to_string(), one.uses().len()))
+            .collect()
+    };
+    assert!(
+        uses(&parts).iter().all(|(_, count)| *count == 0),
+        "a reading for parts reads no use"
+    );
+    assert_eq!(
+        uses(&parts).len(),
+        uses(&whole).len(),
+        "and the same parameters"
+    );
+    assert!(
+        uses(&whole).iter().any(|(_, count)| *count > 0),
+        "where a reading of the whole does"
+    );
 }
 
 #[test]

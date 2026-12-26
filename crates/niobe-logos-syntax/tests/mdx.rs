@@ -217,8 +217,8 @@ fn a_dot_mdx_file_is_claimed_by_mdx() {
 /// The SHA-256 of the fixture's files stored one after another, in the
 /// order the README lists them, under the parser version that stores them so.
 const STORED: (&str, &str) = (
-    "mdx/5",
-    "sha256:a599075fbd324fc8643408e6ee2f33068287d5c59c46249709703d69d05b51fc",
+    "mdx/6",
+    "sha256:e6c1e1115306213a99ce0b2a2bcfbe76c3e22e10a37f980e0bdc8725149d6f6c",
 );
 
 #[test]
@@ -749,4 +749,41 @@ fn a_reading_for_parts_alone_reads_the_same_parts_and_no_use() {
 #[test]
 fn mdx_has_no_compiler_grade_indexer() {
     assert!(Mdx.indexer().is_none());
+}
+
+#[test]
+fn an_exported_functions_parameters_and_calls_are_read_from_the_esm_as_javascripts() {
+    let items = read(
+        "export function scale(by, ...rest) {\n  return by * area(rest);\n}\n\n# Shapes\n\n<Box size={scale(2)} />\n",
+    );
+    let parameters: Vec<(String, usize, Vec<usize>)> = items
+        .parameters()
+        .expect("the ESM's parameters are read")
+        .iter()
+        .map(|one| {
+            (
+                one.symbol().to_string(),
+                one.position(),
+                one.uses().to_vec(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        parameters,
+        [
+            ("npm . . `page.mdx`/scale().(by)".to_owned(), 0, vec![2]),
+            ("npm . . `page.mdx`/scale().(rest)".to_owned(), 1, vec![2]),
+        ],
+        "on the lines the page writes them on"
+    );
+    let calls: Vec<(usize, &str)> = items
+        .calls()
+        .iter()
+        .map(|call| (call.line(), call.name()))
+        .collect();
+    assert_eq!(
+        calls,
+        [(2, "area")],
+        "the ESM's calls alone, the markup's being no JavaScript the reader reads"
+    );
 }

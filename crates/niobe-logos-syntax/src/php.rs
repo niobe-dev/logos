@@ -29,10 +29,13 @@
 //! functions by their signatures, properties without their default values,
 //! constants, cases and the traits a type uses as written.
 //!
-//! PHP's uses are not read: its links are left to a language built in
-//! beside it.
+//! Each parameter of a function or method is a part under it, named as it
+//! is written, `$` and all; read whole, its variables in the body are its
+//! uses, best effort, but not in a closure, which sees only what its `use`
+//! clause names. PHP's other uses are not read, nor its calls: its links
+//! are left to a language built in beside it.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use niobe_logos_core::sha256::Hasher;
 use niobe_logos_core::symbol::{DEEPEST, Descriptor, Name};
@@ -41,13 +44,14 @@ use tree_sitter::{Node, Parser};
 
 use crate::grammar::PHP;
 use crate::language::{Language, Reading};
+use crate::parameter::{self, NamePlace, Parameter};
 use crate::surroundings::is_field;
 use crate::tokens::{comments_above, feed, last_row};
 use crate::{FileItems, Item, LARGEST, Manifest, Place, Span, Surroundings, SyntaxError};
 
 /// The version of what [`Php`] reads a file into: an index keys every PHP
 /// store by it, so raising it has every PHP file read again.
-pub const PHP_PARSER: &str = "php/2";
+pub const PHP_PARSER: &str = "php/3";
 
 /// The manager every PHP symbol is named under, as scip-php names it.
 const MANAGER: &str = "composer";
@@ -126,8 +130,7 @@ impl Language for Php {
         place: &Place,
         reading: Reading,
     ) -> Result<FileItems, SyntaxError> {
-        let _ = reading;
-        read(source, place.package())
+        read(source, place.package(), reading)
     }
 }
 
@@ -139,7 +142,7 @@ fn package_name(text: &str) -> Option<String> {
     is_field(name).then(|| name.to_owned())
 }
 
-fn read(source: &str, package: &str) -> Result<FileItems, SyntaxError> {
+fn read(source: &str, package: &str, reading: Reading) -> Result<FileItems, SyntaxError> {
     if source.len() > LARGEST {
         return Err(SyntaxError::TooLarge);
     }
@@ -156,6 +159,8 @@ fn read(source: &str, package: &str) -> Result<FileItems, SyntaxError> {
         seen: BTreeSet::new(),
         duplicates: Vec::new(),
         unnamed: 0,
+        parameters: Vec::new(),
+        whole: reading == Reading::Whole,
     };
     let statements = members_of(root);
     reader.top(&statements);
@@ -164,9 +169,11 @@ fn read(source: &str, package: &str) -> Result<FileItems, SyntaxError> {
         mut items,
         duplicates,
         unnamed,
+        mut parameters,
         ..
     } = reader;
     items.sort_by_key(|item| item.span.bytes.start);
+    parameters.sort_by_key(|parameter| parameter.span.bytes.start);
     Ok(FileItems {
         package: package.to_owned(),
         module: Vec::new(),
@@ -176,9 +183,54 @@ fn read(source: &str, package: &str) -> Result<FileItems, SyntaxError> {
         duplicates,
         unnamed,
         endpoints: Vec::new(),
-        parameters: None,
+        parameters: Some(parameters),
         calls: Vec::new(),
     })
+}
+
+/// What a function's parameter list holds a parameter as: a plain one, a
+/// constructor's promoted to a property, and a variadic one.
+const PARAMETERS: &[&str] = &[
+    "simple_parameter",
+    "property_promotion_parameter",
+    "variadic_parameter",
+];
+
+/// What a function's body holds that sees none of its variables: a
+/// closure, but for what its `use` clause names, a function declared in it,
+/// and the members of a class declared in it, an anonymous one's among
+/// them, whose arguments are the body's.
+const OPAQUE: &[&str] = &[
+    "anonymous_function",
+    "function_definition",
+    "declaration_list",
+];
+
+/// The `use` clauses of the closures in `body`, whose names are the
+/// variables of the body around each.
+fn closures_use(body: Node<'_>) -> Vec<Node<'_>> {
+    let mut found = Vec::new();
+    let mut stack = vec![body];
+    while let Some(node) = stack.pop() {
+        match node.kind() {
+            "anonymous_function" => {
+                found.extend(child_of(node, "anonymous_function_use_clause"));
+                continue;
+            }
+            "function_definition" | "declaration_list" => continue,
+            _ => {}
+        }
+        let mut cursor = node.walk();
+        stack.extend(node.named_children(&mut cursor));
+    }
+    found
+}
+
+/// Whether the name `node` binds rather than uses a value: an arrow
+/// function's parameter.
+fn binds((_, parent, grandparent): parameter::Placed<'_>) -> bool {
+    parent.is_some_and(|parent| PARAMETERS.contains(&parent.kind()))
+        && grandparent.is_some_and(|above| above.kind() == "formal_parameters")
 }
 
 /// The children of `node`, with those the grammar wrapped in an error
@@ -227,6 +279,9 @@ struct Reader<'a> {
     seen: BTreeSet<Symbol>,
     duplicates: Vec<Symbol>,
     unnamed: usize,
+    parameters: Vec<Parameter>,
+    /// Whether the uses of each parameter in its function are read.
+    whole: bool,
 }
 
 impl Reader<'_> {
@@ -356,7 +411,97 @@ impl Reader<'_> {
         });
         let first = comments_above(&PHP, siblings, at).unwrap_or(node);
         let body = node.child_by_field_name("body");
-        self.add(&descriptors, node, first, body, NodeKind::Function, parent);
+        let added = self.add(&descriptors, node, first, body, NodeKind::Function, parent);
+        if let Some(symbol) = added {
+            self.read_parameters(node, &symbol);
+        }
+    }
+
+    /// Each parameter of the function `node`, named as it is written, its
+    /// `$` and all, and written from its modifiers to its default value, a
+    /// variadic one every argument from its place on. Where the file is read
+    /// whole, each name in the function's body one of them binds is a use of
+    /// it: not inside a closure, which sees only what its `use` clause
+    /// names, nor inside a function or class declared in the body.
+    fn read_parameters(&mut self, node: Node<'_>, function: &Symbol) {
+        let Some(list) = node.child_by_field_name("parameters") else {
+            return;
+        };
+        let first = self.parameters.len();
+        let mut cursor = list.walk();
+        let declared: Vec<Node<'_>> = list
+            .named_children(&mut cursor)
+            .filter(|child| PARAMETERS.contains(&child.kind()))
+            .collect();
+        for (position, declared) in declared.into_iter().enumerate() {
+            self.read_parameter(declared, function, position);
+        }
+        if !self.whole {
+            return;
+        }
+        let named: HashMap<&str, usize> = self
+            .parameters
+            .iter()
+            .enumerate()
+            .skip(first)
+            .map(|(at, one)| (one.symbol.name().as_str(), at))
+            .collect();
+        let Some(body) = node
+            .child_by_field_name("body")
+            .filter(|_| !named.is_empty())
+        else {
+            return;
+        };
+        let read = std::iter::once(body).chain(closures_use(body));
+        let found: Vec<(usize, usize)> = read
+            .flat_map(|part| {
+                parameter::uses_in(
+                    part,
+                    self.source,
+                    &named,
+                    (&["variable_name"], OPAQUE),
+                    binds,
+                )
+            })
+            .collect();
+        for (at, line) in found {
+            if let Some(one) = self.parameters.get_mut(at) {
+                one.uses.push(line);
+            }
+        }
+    }
+
+    /// The parameter `declared` declares, in `position`.
+    fn read_parameter(&mut self, declared: Node<'_>, function: &Symbol, position: usize) {
+        let Some(name) = declared.child_by_field_name("name") else {
+            return;
+        };
+        let Some(symbol) = self
+            .name(name)
+            .and_then(|name| function.child(Descriptor::Parameter(name)).ok())
+        else {
+            return;
+        };
+        let written = self
+            .source
+            .get(declared.byte_range())
+            .map(String::from_utf8_lossy)
+            .unwrap_or_default();
+        self.parameters.push(Parameter {
+            symbol,
+            function: function.clone(),
+            position,
+            receiver: false,
+            rest: declared.kind() == "variadic_parameter",
+            span: Span {
+                first_line: declared.start_position().row.saturating_add(1),
+                last_line: last_row(declared).saturating_add(1),
+                bytes: declared.byte_range(),
+            },
+            written: parameter::bounded(&written.split_whitespace().collect::<Vec<_>>().join(" ")),
+            name: NamePlace::of(name, self.source),
+            uses: Vec::new(),
+        });
     }
 
     /// Keeps the part `descriptors` name, written as `node` from `first`,

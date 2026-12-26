@@ -135,7 +135,7 @@ const NAMES: &[&str] = &[
 /// What a function's parameter list holds a parameter as: one named or
 /// not, one with a default value, a parameter pack, and C's `...`, which
 /// names none but takes a place.
-const PARAMETERS: &[&str] = &[
+pub(crate) const PARAMETERS: &[&str] = &[
     "parameter_declaration",
     "optional_parameter_declaration",
     "variadic_parameter_declaration",
@@ -1051,7 +1051,7 @@ pub(crate) fn function_name(node: Node<'_>) -> Option<Node<'_>> {
 
 /// The parameter list of the innermost function declarator whose
 /// declarator is a name, as [`function_name`] finds the name.
-fn parameter_list(node: Node<'_>) -> Option<Node<'_>> {
+pub(crate) fn parameter_list(node: Node<'_>) -> Option<Node<'_>> {
     let mut at = node.child_by_field_name("declarator")?;
     let mut found = None;
     loop {
@@ -1079,7 +1079,7 @@ fn parameter_list(node: Node<'_>) -> Option<Node<'_>> {
 /// The name a parameter's declarator declares, under any pointer,
 /// reference, array, function or pack declarator; none where it is
 /// abstract, as in `int (*)(int)`.
-fn declared_name(node: Node<'_>) -> Option<Node<'_>> {
+pub(crate) fn declared_name(node: Node<'_>) -> Option<Node<'_>> {
     let mut at = node;
     loop {
         match at.kind() {
@@ -1100,7 +1100,7 @@ fn declared_name(node: Node<'_>) -> Option<Node<'_>> {
 /// Whether the name `node` binds a value rather than uses one: a variable,
 /// a lambda's parameter or a structured binding declared, the name a
 /// range-`for` declares, or a name another qualifies, as `std::size` is.
-fn binds((node, parent, _): parameter::Placed<'_>) -> bool {
+pub(crate) fn binds((node, parent, _): parameter::Placed<'_>) -> bool {
     let Some(parent) = parent else {
         return false;
     };

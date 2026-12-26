@@ -12,7 +12,8 @@
 //! blank lines at its end left out. The `import` and `export` blocks, each
 //! running from a line opening with either word to the next blank line, as
 //! MDX reads them, are read as the JavaScript they are, so an exported
-//! function or constant is a part named as a script file's is and an import
+//! function or constant is a part named as a script file's is, its
+//! parameters and calls read as a script file's are, and an import
 //! written as a path from the file's folder joins the file it names. A
 //! component a section writes as a JSX element (`<Chart …>`, `<Icons.Square>`)
 //! whose name an import brought in from such a path is a use of that file
@@ -43,7 +44,7 @@ use crate::script::{self, Dialect};
 use crate::{FileItems, Item, LARGEST, Manifest, Place, Span, Surroundings, SyntaxError};
 
 /// The version of what [`Mdx`] reads a file into.
-pub const MDX_PARSER: &str = "mdx/5";
+pub const MDX_PARSER: &str = "mdx/6";
 
 /// The manager a part is named under: a script file's, since an MDX page
 /// is a module a bundler compiles beside them.
@@ -110,6 +111,8 @@ fn read(source: &str, place: &Place, reading: Reading) -> Result<FileItems, Synt
         duplicates: mut doubled,
         unnamed: script_unnamed,
         endpoints,
+        parameters,
+        calls,
         ..
     } = script;
     let mut sections = Sections {
@@ -155,8 +158,8 @@ fn read(source: &str, place: &Place, reading: Reading) -> Result<FileItems, Synt
         duplicates: doubled,
         unnamed: script_unnamed.saturating_add(unnamed),
         endpoints,
-        parameters: None,
-        calls: Vec::new(),
+        parameters,
+        calls,
     })
 }
 

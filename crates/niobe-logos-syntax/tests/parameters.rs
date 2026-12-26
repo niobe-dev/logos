@@ -2,8 +2,8 @@
 // Copyright (c) Viacheslav Shynkarenko
 
 //! A function's parameters, the calls a file makes and the arguments they
-//! bind, as the Rust, Python, TypeScript, Go, Java, Kotlin, C and C++ and
-//! C# readers read them.
+//! bind, as the Rust, Python, TypeScript, Go, Java, Kotlin, C and C++, C#,
+//! Swift, Objective-C and PHP readers read them.
 
 #![allow(
     clippy::expect_used,
@@ -12,8 +12,8 @@
 
 use niobe_logos_core::RepoPath;
 use niobe_logos_syntax::{
-    Argument, CSharp, Cpp, FileItems, Go, Java, JavaScript, Kotlin, Language, Parameter, Python,
-    Reading, Surroundings, TypeScript, bound, read_rust,
+    Argument, CSharp, Cpp, FileItems, Go, Java, JavaScript, Kotlin, Language, ObjectiveC,
+    Parameter, Php, Python, Reading, Surroundings, Swift, TypeScript, bound, read_rust,
 };
 
 const SOURCE: &str = "\
@@ -789,5 +789,121 @@ fn a_csharp_calls_named_arguments_bind_by_name_and_its_value_the_receiver() {
         bind(2),
         ["shape"],
         "called by its class, its receiver is its first argument"
+    );
+}
+
+/// The parameters `language` reads in `source` at `path`, as [`listed`]
+/// lists them.
+fn read_as(language: &dyn Language, path: &str, source: &str) -> Vec<String> {
+    let path = RepoPath::new(path).expect("a path inside the repository");
+    let place = language.place(&path, &Surroundings::new("probe"));
+    let items = language
+        .read(source, &place, Reading::Whole)
+        .expect("a small source reads");
+    assert!(
+        items.calls().is_empty(),
+        "no call is read on the syntax tier alone"
+    );
+    listed(&items)
+}
+
+const SWIFT: &str = "\
+struct Shape {
+    var by = 0
+
+    func move(to point: Int, by: Int = 2, _ rest: Int...) -> Int {
+        let total = point + by
+        for one in rest { print(one, separator: \"\") }
+        self.by = by
+        return total
+    }
+
+    init(side: Int) { self.side = side }
+
+    subscript(at: Int) -> Int { at }
+}
+";
+
+#[test]
+fn a_swift_functions_parameters_are_the_names_its_body_knows_them_by() {
+    assert_eq!(
+        read_as(&Swift, "Shape.swift", SWIFT),
+        [
+            "Shape#move(to-by-_).point @0 `to point: Int` [5]",
+            "Shape#move(to-by-_).by @1 `by: Int = 2` [5, 7]",
+            "Shape#move(to-by-_).rest @2 rest `_ rest: Int...` [6]",
+            "Shape#init(side).side @0 `side: Int` [11]",
+            "Shape#subscript(_).at @0 `at: Int` [13]",
+        ],
+        "a parameter is named by its name and not its label, its default value is written \
+         with it, and a member reached on `self` and an argument's label are no uses"
+    );
+}
+
+const OBJC: &str = "\
+@implementation Shape
+- (int)moveBy:(int)by into:(NSArray *)into {
+    int total = by;
+    [self scale:by];
+    return self.by + total + into.count;
+}
+@end
+
+static int area(int side, ...) {
+    return side;
+}
+";
+
+#[test]
+fn an_objective_c_methods_parameters_are_written_from_their_keywords() {
+    assert_eq!(
+        read_as(&ObjectiveC, "Probe/Shape.m", OBJC),
+        [
+            "Shape#`moveBy:into:`().by @0 `moveBy:(int)by` [3, 4]",
+            "Shape#`moveBy:into:`().into @1 `into:(NSArray *)into` [5]",
+            "`$anonymous_namespace_Probe/Shape.m`/area().side @0 `int side` [10]",
+        ],
+        "a message's keyword and a property reached on `self` are no uses, and a C \
+         function's are read as C's"
+    );
+}
+
+const PHP: &str = "\
+<?php
+namespace Probe;
+
+class Shape {
+    public function __construct(private int $side, $scale = 2) {
+        $this->side = $side * $scale;
+    }
+
+    public function move(int $by, ?array &$into = null, string ...$rest): int {
+        $total = $by;
+        foreach ($rest as $one) { $total += $this->by; }
+        $later = function ($by) use ($into) { return $by; };
+        $o = new class($by) {
+            public function g() { return $by; }
+        };
+        return $total;
+    }
+}
+
+function area(Shape $shape) { return $shape->move(by: 1); }
+";
+
+#[test]
+fn a_php_functions_parameters_are_its_variables_and_a_closure_sees_only_what_it_uses() {
+    assert_eq!(
+        read_as(&Php, "Probe/Shape.php", PHP),
+        [
+            "Probe/Shape#__construct().$side @0 `private int $side` [6]",
+            "Probe/Shape#__construct().$scale @1 `$scale = 2` [6]",
+            "Probe/Shape#move().$by @0 `int $by` [10, 13]",
+            "Probe/Shape#move().$into @1 `?array &$into = null` [12]",
+            "Probe/Shape#move().$rest @2 rest `string ...$rest` [11]",
+            "Probe/area().$shape @0 `Shape $shape` [20]",
+        ],
+        "a closure's body and a class's members declared in the body see none of its \
+         variables, but a closure's `use` clause and an anonymous class's arguments do"
     );
 }
