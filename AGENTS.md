@@ -565,11 +565,20 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   and a statement at the top of a file no part. A `partial` type is a part of each file it is
   written in, the tree keeping the first, and one written twice in a file a duplicate there. Its surface is what another file of the assembly can
   use, a `private` or `file` declaration and a class member with no modifier left out, and its
-  `global using`s; its `///` comments are comments. Its uses are not read from the text. A symbol
+  `global using`s; its `///` comments are comments. Each parameter of a method, constructor,
+  operator or indexer is a part under it, written from its modifiers to its default value, an
+  extension method's `this` its receiver and a `params` array, which the grammar writes as the
+  list's own tokens, every argument from its place on; a primary constructor's are none. Read
+  whole, each name a parameter binds in the body or a constructor's initializer is a best-effort
+  use of it — not a member reached on a value, a named argument's name, a member an initializer
+  sets, a type or a name declared — and each call by a name, generic or not, or on a value is kept
+  with its arguments, a named one binding by its name; a constructor called is not, as scip-dotnet
+  names such a call by its type alone. Its other uses are not read from the text. A symbol
   scip-dotnet writes joins the part where it defines it (`joins_by_place`): a type, method or
   property the part of its name there, a generic the narrowest part holding it, which is the
-  generic, since scip-dotnet names it without its type parameters, a parameter or field what
-  holds it; a member it names and never defines, a record's positional property or a default
+  generic, since scip-dotnet names it without its type parameters, a parameter the one of its
+  name written there where its function is a part (`parameter_at` in the graph), and otherwise,
+  as a field does, what holds it; a member it names and never defines, a record's positional property or a default
   constructor, joins what its owner joins, and a name in `.` no file defines, nor its owner, is
   a guess (`guessed`). `csharp/compile.rs` is its indexer, scip-dotnet, handed a `logos.csproj`
   Logos writes in the work directory and run there (`Directory::Work`), never on the
@@ -1375,7 +1384,9 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   callers and links the README's, a `partial` class's uses joining the part kept and its second
   file's members held by that file, a record's positional property joining the record, a file
   edited since the compiler read it left with no use and the uses of what it defines unjoined, and
-  a method of a `partial` class's part edited since unjoined rather than joined to its other part.
+  a method of a `partial` class's part edited since unjoined rather than joined to its other part,
+  and each parameter's uses joined to it, the indexer's named under a method defined nowhere
+  joining nothing, and each value passed, an extension method's receiver among them.
   `tests/script_graph.rs` builds the graph for the `tscalls` fixture and holds its callers and
   links to that README, and the values its resolved calls pass, a file edited since the compiler
   read it left with no use but its parameters' read from its text, since no other use of

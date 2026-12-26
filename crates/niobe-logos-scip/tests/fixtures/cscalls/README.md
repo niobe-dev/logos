@@ -55,8 +55,8 @@ alone, `Box#` for `Box<T>`.
 
 ## Definitions
 
-Each type, method and property on the line of its name, and each parameter, which joins to its
-function as a Python parameter does. `Square` is defined in both files it is written in. A primary
+Each type, method and property on the line of its name, and each parameter, which joins the part
+the syntax tier reads of it where its function is a part. `Square` is defined in both files it is written in. A primary
 constructor defines only its parameters, under `` `.ctor`() ``; an indexer only its parameter,
 under `` `this[]` ``; a record's positional parameters are defined as its constructor's, and the
 properties they make are never defined. A field is a term, `Report#lines.`.
@@ -156,8 +156,9 @@ which scip-dotnet does not; so a type, method or property of the compiler's join
 name whose lines hold where the compiler defines it, in a file whose content is what the compiler
 read, and any other name the narrowest part holding where it is defined, or else that file: `Box#`
 the part `` `Box<T>` ``, which holds it. scip-dotnet names no generic type where it is used,
-`Box<Square>` on line 15 of `Program.cs` among them, only its members. A parameter joins its
-function, a field its type. `Square`, defined in both its files, joins the part the tree keeps, the
+`Box<Square>` on line 15 of `Program.cs` among them, only its members. A parameter joins the
+parameter of its name written where scip-dotnet defines it, where its function is a part, and what
+holds it otherwise, as a primary constructor's does; a field joins its type. `Square`, defined in both its files, joins the part the tree keeps, the
 one in `Square.Scale.cs`, the first by path; in `Square.cs` it is no part, so what is written on its
 line there is its file's: the base `IShape`, and the primary constructor's parameter, which the
 property `Side` uses. A name the compiler never defines joins the part its owner joins:
@@ -178,30 +179,66 @@ a node: 38 uses, none unjoined.
 | `nuget . . App/Program#Main().` | `nuget . . Geo/Shapes/Total#Of().` | calls | 1 |
 | ``nuget . . App/`Box<T>`#Value.`` | ``nuget . . App/`Box<T>`#`` | references | 1 |
 | `nuget . . Geo/Shapes/Square#Scale().` | `nuget . . Geo/Shapes/Square#` | references | 2 |
-| `nuget . . Geo/Shapes/Square#Scale().` | `nuget . . Geo/Shapes/Square#Scale().` | references | 1 |
+| `nuget . . Geo/Shapes/Square#Scale().` | `nuget . . Geo/Shapes/Square#Scale().(by)` | references | 1 |
 | `nuget . . Geo/Shapes/Square#Scale().` | `nuget . . Geo/Shapes/Square#Side.` | calls | 1 |
 | `nuget . . Geo/Shapes/Square#Scale(+1).` | `nuget . . Geo/Shapes/Square#` | references | 1 |
 | `nuget . . Geo/Shapes/Square#Scale(+1).` | `nuget . . Geo/Shapes/Square#Scale().` | calls | 1 |
-| `nuget . . Geo/Shapes/Square#Scale(+1).` | `nuget . . Geo/Shapes/Square#Scale(+1).` | references | 1 |
+| `nuget . . Geo/Shapes/Square#Scale(+1).` | `nuget . . Geo/Shapes/Square#Scale(+1).(by)` | references | 1 |
 | `src/Geo/Square.cs` | `nuget . . Geo/Shapes/IShape#` | references | 1 |
 | `nuget . . Geo/Shapes/Square#Side.` | `src/Geo/Square.cs` | references | 1 |
 | `nuget . . Geo/Shapes/Square#Area().` | `nuget . . Geo/Shapes/Square#Side.` | calls | 2 |
 | `nuget . . Geo/Shapes/Total#Of().` | `nuget . . Geo/Shapes/IShape#` | references | 1 |
-| `nuget . . Geo/Shapes/Total#Of().` | `nuget . . Geo/Shapes/Total#Of().` | references | 1 |
+| `nuget . . Geo/Shapes/Total#Of().` | `nuget . . Geo/Shapes/Total#Of().(all)` | references | 1 |
 | `nuget . . Geo/Shapes/Total#Of().` | `nuget . . Geo/Shapes/IShape#Area().` | calls | 1 |
 | `nuget . . Geo/Shapes/Total#Doubled().` | `nuget . . Geo/Shapes/IShape#` | references | 1 |
 | `nuget . . Geo/Shapes/Total#Doubled().` | `nuget . . Geo/Shapes/IShape#Area().` | calls | 1 |
-| `nuget . . Geo/Shapes/Total#Doubled().` | `nuget . . Geo/Shapes/Total#Doubled().` | references | 1 |
+| `nuget . . Geo/Shapes/Total#Doubled().` | `nuget . . Geo/Shapes/Total#Doubled().(shape)` | references | 1 |
 | `nuget . . Report#` | `nuget . . Rows/Kinds/Line#` | references | 1 |
 | ``nuget . . Report#`this[]`().`` | `nuget . . Rows/Kinds/Line#` | references | 1 |
 | ``nuget . . Report#`this[]`().`` | `nuget . . Report#` | references | 1 |
 | `nuget . . Report#Add().` | `nuget . . Rows/Kinds/Line#` | references | 1 |
-| `nuget . . Report#Add().` | `nuget . . Report#Add().` | references | 2 |
+| `nuget . . Report#Add().` | `nuget . . Report#Add().(shape)` | references | 2 |
 | `nuget . . Report#Add().` | `nuget . . Report#` | references | 1 |
 | `nuget . . Report#Add().` | `nuget . . Geo/Shapes/IShape#` | references | 1 |
 | `nuget . . Report#Add().` | `nuget . . Geo/Shapes/IShape#Name.` | calls | 1 |
 | `nuget . . Report#Add().` | `nuget . . Geo/Shapes/Total#Doubled().` | calls | 1 |
 | `nuget . . Report#First().` | `nuget . . Rows/Kinds/Line#` | references | 1 |
+
+## Parameters
+
+Each parameter of a method, constructor, operator or indexer is a part under it, written from its
+modifiers to its default value; a primary constructor's, and a record's positional ones, are none,
+as the constructor is no part. Their uses are among the 38 above. The indexer's parameter `at` is
+read from the text, used on line 17, but scip-dotnet names that use under `get_Item()`, defined
+nowhere, so the compiler's index joins it to nothing.
+
+| Function | Parameter | Written | Used |
+| --- | --- | --- | --- |
+| `nuget . . Geo/Shapes/Square#Scale().` | `by` | `double by` | line 8 |
+| `nuget . . Geo/Shapes/Square#Scale(+1).` | `by` | `int by` | line 10 |
+| `nuget . . Geo/Shapes/Total#Of().` | `all` | `IEnumerable<IShape> all` | line 13 |
+| `nuget . . Geo/Shapes/Total#Doubled().` | `shape` | `this IShape shape` | line 20 |
+| ``nuget . . Report#`this[]`().`` | `at` | `int at` | line 17, from the text alone |
+| `nuget . . Report#Add().` | `shape` | `IShape shape` | line 19 twice |
+
+## Values passed
+
+Each argument of a call the compiler resolved, joined to the parameter of the callee it binds to.
+`shape.Doubled()` passes `shape` to the extension method's `this` parameter. A constructor called
+is named by its type alone, so `new Square(2)`, `new Box<Square>(square)` and `new Line(…)` pass
+nothing; `lines.Add` is the standard library's.
+
+| From | Line | Call | To |
+| --- | --- | --- | --- |
+| `nuget . . App/Program#Main().` | 12 | `.Scale(3)` | `Scale(int)`'s `by` |
+| `nuget . . App/Program#Main().` | 14 | `report.Add(square)` | `shape` |
+| `nuget . . App/Program#Main().` | 16 | `Total.Of([box.Value])` | `all` |
+| `nuget . . Geo/Shapes/Square#Scale(+1).` | 10 | `Scale((double)by)` | `Scale(double)`'s `by` |
+| `nuget . . Report#Add().` | 19 | `shape.Doubled()` | `Doubled`'s `shape` |
+
+With `Total.cs` changed since the compiler read it, its parameters' uses are read from its text,
+best effort, and the values `Main` passes to `Of` and `Add` passes to `Doubled` are no longer
+passed, those calls being unjoined.
 
 ## Callers
 

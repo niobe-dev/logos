@@ -2,8 +2,8 @@
 // Copyright (c) Viacheslav Shynkarenko
 
 //! A function's parameters, the calls a file makes and the arguments they
-//! bind, as the Rust, Python, TypeScript, Go, Java, Kotlin and C and C++
-//! readers read them.
+//! bind, as the Rust, Python, TypeScript, Go, Java, Kotlin, C and C++ and
+//! C# readers read them.
 
 #![allow(
     clippy::expect_used,
@@ -12,8 +12,8 @@
 
 use niobe_logos_core::RepoPath;
 use niobe_logos_syntax::{
-    Argument, Cpp, FileItems, Go, Java, JavaScript, Kotlin, Language, Parameter, Python, Reading,
-    Surroundings, TypeScript, bound, read_rust,
+    Argument, CSharp, Cpp, FileItems, Go, Java, JavaScript, Kotlin, Language, Parameter, Python,
+    Reading, Surroundings, TypeScript, bound, read_rust,
 };
 
 const SOURCE: &str = "\
@@ -689,4 +689,105 @@ fn a_c_functions_variadic_tail_takes_a_place_and_binds_nothing() {
         .map(|one| one.symbol().name().as_str())
         .collect();
     assert_eq!(names, ["value"]);
+}
+
+const CSHARP: &str = "\
+namespace Probe;
+
+public static class Shapes
+{
+    public static double Scale(this IShape shape, double by = 2, params int[] more)
+    {
+        double total = by;
+        foreach (var one in more)
+        {
+            total += shape.Area() * one;
+        }
+        var made = new Square { Side = by };
+        return total;
+    }
+
+    public static double Twice(IShape shape) => shape.Scale(more: 1, by: 2.0) + Scale(shape);
+
+    public static int Sum(int[] all) => all.Length;
+}
+
+public class Row(string name)
+{
+    public Row(int count) : this(count.ToString()) { }
+
+    public string this[int at] => name[at];
+}
+";
+
+fn csharp(source: &str) -> FileItems {
+    let path = RepoPath::new("Probe/Shapes.cs").expect("a path inside the repository");
+    let place = CSharp.place(&path, &Surroundings::new("probe"));
+    CSharp
+        .read(source, &place, Reading::Whole)
+        .expect("a small source reads")
+}
+
+#[test]
+fn a_csharp_methods_parameters_are_its_names_an_extensions_receiver_first() {
+    assert_eq!(
+        listed(&csharp(CSHARP)),
+        [
+            "Probe/Shapes#Scale().shape @0 receiver `this IShape shape` [10]",
+            "Probe/Shapes#Scale().by @1 `double by = 2` [7, 12]",
+            "Probe/Shapes#Scale().more @2 rest `params int[] more` [8]",
+            "Probe/Shapes#Twice().shape @0 `IShape shape` [16, 16]",
+            "Probe/Shapes#Sum().all @0 `int[] all` [18]",
+            "Probe/Row#`.ctor`().count @0 `int count` [23]",
+            "Probe/Row#`this[]`().at @0 `int at` [25]",
+        ],
+        "a member an initializer sets is no use, a constructor's initializer uses its \
+         parameter, and a primary constructor is no part, so its parameters are none"
+    );
+}
+
+#[test]
+fn a_csharp_calls_named_arguments_bind_by_name_and_its_value_the_receiver() {
+    let items = csharp(CSHARP);
+    let calls: Vec<(usize, &str, bool, usize)> = items
+        .calls()
+        .iter()
+        .map(|call| {
+            (
+                call.line(),
+                call.name(),
+                call.receiver(),
+                call.arguments().len(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        calls,
+        [
+            (10, "Area", true, 0),
+            (16, "Scale", true, 2),
+            (16, "Scale", false, 1),
+            (23, "ToString", true, 0),
+        ],
+        "a constructor is called by `new` and `this(…)`, which scip-dotnet names by the \
+         type alone, so neither is kept"
+    );
+    let parameters = items.parameters().expect("the C# reader reads parameters");
+    let scale: Vec<&Parameter> = parameters
+        .iter()
+        .filter(|one| one.function().to_string().ends_with("Scale()."))
+        .collect();
+    let bind = |at: usize| -> Vec<String> {
+        let call = items.calls().get(at).expect("the call is read");
+        bound(call, &scale)
+            .iter()
+            .map(|one| one.symbol().name().as_str().to_owned())
+            .collect()
+    };
+    assert_eq!(bind(1), ["shape", "more", "by"]);
+    assert_eq!(
+        bind(2),
+        ["shape"],
+        "called by its class, its receiver is its first argument"
+    );
 }

@@ -40,7 +40,8 @@ use niobe_logos_index::{
 };
 use niobe_logos_scip::{Document, Occurrence, Role};
 use niobe_logos_syntax::{
-    Candidate, Endpoint, FileItems, Item, Language, Languages, ReadFile, Reference, Root, Rule,
+    Candidate, Endpoint, FileItems, Item, Language, Languages, Parameter, ReadFile, Reference,
+    Root, Rule,
 };
 
 mod aliased;
@@ -900,12 +901,19 @@ impl Aliases {
                 .iter()
                 .filter(|item| placed(tree, file.path, item.symbol()).is_some())
                 .collect();
-            let definitions: Vec<(usize, &Symbol)> = read
+            let parameters: Vec<&Parameter> = file
+                .items
+                .parameters()
+                .unwrap_or_default()
+                .iter()
+                .filter(|parameter| placed(tree, file.path, parameter.symbol()).is_some())
+                .collect();
+            let definitions: Vec<(&Occurrence, &Symbol)> = read
                 .document
                 .occurrences()
                 .iter()
                 .filter(|occurrence| occurrence.role() == Role::Definition)
-                .map(|occurrence| (occurrence.line(), read.document.symbol(occurrence)))
+                .map(|occurrence| (occurrence, read.document.symbol(occurrence)))
                 .filter(|(_, symbol)| {
                     !matches!(
                         symbol.descriptors().last(),
@@ -913,18 +921,25 @@ impl Aliases {
                     )
                 })
                 .collect();
-            let lines: Vec<usize> = definitions.iter().map(|(line, _)| *line).collect();
+            let lines: Vec<usize> = definitions
+                .iter()
+                .map(|(occurrence, _)| occurrence.line())
+                .collect();
             let mut at = vec![None; definitions.len()];
             holding_each(&here, &lines, |which, holding| {
-                if let (Some(slot), Some((line, symbol))) =
+                if let (Some(slot), Some((occurrence, symbol))) =
                     (at.get_mut(which), definitions.get(which))
                 {
-                    *slot = Some(defined_at(
-                        file.path,
-                        holding,
-                        *line,
-                        language.defined_as(symbol),
-                    ));
+                    let alias = parameter_at(file.path, &parameters, occurrence, symbol)
+                        .unwrap_or_else(|| {
+                            defined_at(
+                                file.path,
+                                holding,
+                                occurrence.line(),
+                                language.defined_as(symbol),
+                            )
+                        });
+                    *slot = Some(alias);
                 }
             });
             for ((_, symbol), alias) in definitions.iter().zip(at) {
@@ -1014,6 +1029,32 @@ fn holding_each<'a>(here: &[&'a Item], lines: &[usize], mut each: impl FnMut(usi
         }
         each(at, &open);
     }
+}
+
+/// The parameter a compiler defines `symbol` as, where it names one by its
+/// own descriptor, as scip-dotnet does, rather than as a local: the one of
+/// its name whose name is written where the compiler defines it, of a
+/// function that is a part. A parameter of a function that is none, as a
+/// primary constructor is, is none, and joins what holds it.
+fn parameter_at(
+    path: &RepoPath,
+    parameters: &[&Parameter],
+    occurrence: &Occurrence,
+    symbol: &Symbol,
+) -> Option<Alias> {
+    let Descriptor::Parameter(name) = symbol.descriptors().last() else {
+        return None;
+    };
+    let found = parameters.iter().find(|parameter| {
+        parameter.symbol().name() == name
+            && parameter.name().line() == occurrence.line()
+            && parameter.name().starts_at(occurrence.column())
+    })?;
+    Some(Alias {
+        path: path.clone(),
+        node: NodeId::Symbol(Box::new(found.symbol().clone())),
+        itself: true,
+    })
 }
 
 /// What a definition on `line` of the file at `path` is, among the parts

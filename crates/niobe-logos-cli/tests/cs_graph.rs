@@ -19,7 +19,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use niobe_logos_cli::graph::{self, Compiled, File, Graph};
-use niobe_logos_core::{Known, LinkKind, NodeId, RepoPath, Sha256, Symbol};
+use niobe_logos_core::{Known, Label, LinkKind, NodeId, RepoPath, Sha256, Symbol};
 use niobe_logos_scip::Scip;
 use niobe_logos_syntax::{FileItems, Languages, Reading, Surroundings};
 
@@ -187,13 +187,86 @@ fn links_written(name: &str, heading: &str) -> Vec<(NodeId, NodeId, u64)> {
 /// Every use, by its ends and kind, with how many there are.
 fn uses(graph: &Graph) -> BTreeMap<(NodeId, NodeId, LinkKind), u64> {
     let mut counted = BTreeMap::new();
-    for one in graph.uses() {
+    for one in graph
+        .uses()
+        .iter()
+        .filter(|one| one.kind != LinkKind::Passes)
+    {
         *counted
             .entry((one.from.clone(), one.to.clone(), one.kind))
             .or_insert(0) += 1;
     }
     counted
 }
+
+/// Whether `id` names a parameter, whose symbol alone ends in `)`.
+fn parameter(id: &NodeId) -> bool {
+    matches!(id, NodeId::Symbol(symbol) if symbol.to_string().ends_with(')'))
+}
+
+/// The uses the README's references join: each the compiler's, but the
+/// values passed, which it tables apart.
+fn compiled_uses(graph: &Graph) -> usize {
+    graph
+        .uses()
+        .iter()
+        .filter(|one| one.known == Known::Exact && one.kind != LinkKind::Passes)
+        .count()
+}
+
+/// Each use of `kind` that is `known` so and reaches a parameter, as
+/// `from -> to @line`, the manager left off, sorted.
+fn reaching(graph: &Graph, kind: LinkKind, known: &Known) -> Vec<String> {
+    let mut found: Vec<String> = graph
+        .uses()
+        .iter()
+        .filter(|one| one.kind == kind && parameter(&one.to) && &one.known == known)
+        .map(|one| {
+            format!(
+                "{} -> {} @{}",
+                one.from.to_string().replace("nuget . . ", ""),
+                one.to.to_string().replace("nuget . . ", ""),
+                one.line.unwrap_or(0)
+            )
+        })
+        .collect();
+    found.sort();
+    found
+}
+
+fn best_effort() -> Known {
+    Known::BestEffort(Label::new("parameter-name").expect("a label"))
+}
+
+fn written(lines: &[&str]) -> Vec<String> {
+    let mut found: Vec<String> = lines.iter().map(|one| (*one).to_owned()).collect();
+    found.sort();
+    found
+}
+
+/// The parameters' uses the README lists, by the compiler and by the text
+/// alike.
+const NAMED: [&str; 6] = [
+    "Geo/Shapes/Square#Scale(). -> Geo/Shapes/Square#Scale().(by) @8",
+    "Geo/Shapes/Square#Scale(+1). -> Geo/Shapes/Square#Scale(+1).(by) @10",
+    "Geo/Shapes/Total#Of(). -> Geo/Shapes/Total#Of().(all) @13",
+    "Geo/Shapes/Total#Doubled(). -> Geo/Shapes/Total#Doubled().(shape) @20",
+    "Report#Add(). -> Report#Add().(shape) @19",
+    "Report#Add(). -> Report#Add().(shape) @19",
+];
+
+/// The indexer's parameter's use, which the text reads and the compiler
+/// names under a method defined nowhere.
+const INDEXED: &str = "Report#`this[]`(). -> Report#`this[]`().(at) @17";
+
+/// The values passed the README lists.
+const PASSED: [&str; 5] = [
+    "App/Program#Main(). -> Geo/Shapes/Square#Scale(+1).(by) @12",
+    "App/Program#Main(). -> Report#Add().(shape) @14",
+    "App/Program#Main(). -> Geo/Shapes/Total#Of().(all) @16",
+    "Geo/Shapes/Square#Scale(+1). -> Geo/Shapes/Square#Scale().(by) @10",
+    "Report#Add(). -> Geo/Shapes/Total#Doubled().(shape) @19",
+];
 
 fn kind(written: &str) -> LinkKind {
     match written {
@@ -220,7 +293,7 @@ fn every_use_scip_dotnet_names_joins_the_part_or_file_the_readme_says() {
         })
         .collect();
     assert_eq!(uses(&graph), expected);
-    assert_eq!(graph.uses().len(), 38);
+    assert_eq!(compiled_uses(&graph), 38);
     assert!(graph.uses().iter().all(|one| one.known == Known::Exact));
     assert_eq!(graph.counts().compiled, 6);
     assert_eq!(
@@ -228,6 +301,25 @@ fn every_use_scip_dotnet_names_joins_the_part_or_file_the_readme_says() {
         0,
         "the standard library's names are none of the project's own"
     );
+}
+
+#[test]
+fn each_parameter_scip_dotnet_defines_joins_its_part_and_is_passed_each_value_bound() {
+    let read = read(CALLS);
+    let scip = index(CALLS);
+    let graph = graph_of(&read, &scip, &[]);
+
+    assert_eq!(
+        reaching(&graph, LinkKind::References, &Known::Exact),
+        written(&NAMED),
+        "the indexer's parameter, named under a method defined nowhere, joins nothing"
+    );
+    assert_eq!(
+        reaching(&graph, LinkKind::Passes, &Known::Exact),
+        written(&PASSED),
+        "an extension method called on a value is passed that value as its receiver"
+    );
+    assert_eq!(graph.uses().len(), 38 + PASSED.len(), "nothing else");
 }
 
 #[test]
@@ -273,10 +365,33 @@ fn a_file_changed_since_the_compiler_read_it_has_no_uses_and_what_it_defines_joi
 
     let total = node(TOTAL);
     let in_total = |id: &NodeId| *id == total || graph.tree().child_holding(&total, id).is_some();
-    assert!(!graph.uses().iter().any(|one| in_total(&one.from)));
-    assert!(!graph.uses().iter().any(|one| in_total(&one.to)));
+    let exact = |one: &&niobe_logos_core::link::Use| one.known == Known::Exact;
+    assert!(
+        !graph
+            .uses()
+            .iter()
+            .filter(exact)
+            .any(|one| in_total(&one.from))
+    );
+    assert!(
+        !graph
+            .uses()
+            .iter()
+            .filter(exact)
+            .any(|one| in_total(&one.to))
+    );
     assert_eq!(
-        graph.uses().len(),
+        reaching(&graph, LinkKind::References, &best_effort()),
+        written(&NAMED[2..4]),
+        "its parameters' uses are read from its text"
+    );
+    assert_eq!(
+        reaching(&graph, LinkKind::Passes, &Known::Exact),
+        written(&[PASSED[0], PASSED[1], PASSED[3]]),
+        "and nothing passes into it"
+    );
+    assert_eq!(
+        compiled_uses(&graph),
         38 - 6 - 3,
         "Total.cs's six uses, and the uses of `Total`, `Of` and `Doubled`"
     );
@@ -285,9 +400,17 @@ fn a_file_changed_since_the_compiler_read_it_has_no_uses_and_what_it_defines_joi
     assert_eq!(graph.counts().best_effort, 1);
     let text =
         graph::build(&files(&read), &HashMap::new(), &Languages::built_in()).expect("a graph");
-    assert!(
-        text.uses().is_empty(),
-        "no use of a C# file is read from the text"
+    let mut from_text = NAMED.to_vec();
+    from_text.push(INDEXED);
+    assert_eq!(
+        reaching(&text, LinkKind::References, &best_effort()),
+        written(&from_text),
+        "the parameters' uses are read from the text, the indexer's among them"
+    );
+    assert_eq!(
+        text.uses().len(),
+        from_text.len(),
+        "and no other use of a C# file"
     );
 }
 

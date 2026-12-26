@@ -38,6 +38,16 @@
 //! not — fields by their types and names and not their values, methods by
 //! their signatures and not their bodies; and its `global using`s.
 //!
+//! Each parameter of a method, constructor, operator or indexer is a part
+//! under it, written from its modifiers to its default value, an extension
+//! method's `this` its receiver and a `params` array every argument from
+//! its place on; a primary constructor is no part, so its parameters are
+//! none. Read whole, the names in its body and a constructor's initializer
+//! it binds are its uses, and each call by a name or on a value is kept
+//! with its arguments, so a call the compiler resolves passes its values to
+//! the parameters they bind. A constructor called is not kept: scip-dotnet
+//! names such a call by its type alone.
+//!
 //! scip-dotnet names a type by its innermost namespace alone and a generic
 //! by its name alone, so the compiler tier joins its symbols to the parts of
 //! their names defined where it defines them rather than by symbol, as it
@@ -52,6 +62,7 @@ use tree_sitter::{Node, Parser};
 
 use crate::grammar::{CSHARP, Grammar};
 use crate::language::{Indexer, Language, Reading, undefined};
+use crate::parameter::{self, Argument, Call, NamePlace, Parameter};
 use crate::tokens::{comments_above, feed, last_row};
 use crate::{FileItems, Item, LARGEST, Manifest, Place, Span, Surroundings, SyntaxError};
 
@@ -59,7 +70,7 @@ mod compile;
 
 /// The version of what [`CSharp`] reads a file into: an index keys every
 /// C# store by it, so raising it has every C# file read again.
-pub const CSHARP_PARSER: &str = "csharp/2";
+pub const CSHARP_PARSER: &str = "csharp/3";
 
 /// The package manager a C# symbol names.
 const MANAGER: &str = "nuget";
@@ -159,8 +170,8 @@ impl Language for CSharp {
         place: &Place,
         reading: Reading,
     ) -> Result<FileItems, SyntaxError> {
-        let _ = (place, reading);
-        read(source)
+        let _ = place;
+        read(source, reading)
     }
 
     fn indexer(&self) -> Option<Indexer> {
@@ -197,7 +208,7 @@ impl Language for CSharp {
     }
 }
 
-fn read(source: &str) -> Result<FileItems, SyntaxError> {
+fn read(source: &str, reading: Reading) -> Result<FileItems, SyntaxError> {
     if source.len() > LARGEST {
         return Err(SyntaxError::TooLarge);
     }
@@ -214,6 +225,8 @@ fn read(source: &str) -> Result<FileItems, SyntaxError> {
         seen: BTreeSet::new(),
         duplicates: Vec::new(),
         unnamed: 0,
+        parameters: Vec::new(),
+        whole: reading == Reading::Whole,
     };
     reader.scope(root, &[]);
     let surface = reader.surface(root);
@@ -221,9 +234,16 @@ fn read(source: &str) -> Result<FileItems, SyntaxError> {
         mut items,
         duplicates,
         unnamed,
+        mut parameters,
         ..
     } = reader;
     items.sort_by_key(|item| item.span.bytes.start);
+    parameters.sort_by_key(|parameter| parameter.span.bytes.start);
+    let calls = if reading == Reading::Whole {
+        parameter::calls_in(root, source.as_bytes(), call)
+    } else {
+        Vec::new()
+    };
     Ok(FileItems {
         package: PACKAGE.to_owned(),
         module: Vec::new(),
@@ -233,8 +253,8 @@ fn read(source: &str) -> Result<FileItems, SyntaxError> {
         duplicates,
         unnamed,
         endpoints: Vec::new(),
-        parameters: None,
-        calls: Vec::new(),
+        parameters: Some(parameters),
+        calls,
     })
 }
 
@@ -279,6 +299,9 @@ struct Reader<'a> {
     seen: BTreeSet<Symbol>,
     duplicates: Vec<Symbol>,
     unnamed: usize,
+    parameters: Vec<Parameter>,
+    /// Whether the uses of each parameter in its function are read.
+    whole: bool,
 }
 
 /// Where a member is written: the descriptors of its type, and the type's
@@ -432,14 +455,101 @@ impl Reader<'_> {
             let mut descriptors = owner.descriptors.to_vec();
             descriptors.push(descriptor);
             let first = comments_above(self.grammar, &members, at).unwrap_or(member);
-            self.add(
+            let added = self.add(
                 &descriptors,
                 (member, first),
                 body_of(member),
                 NodeKind::Function,
                 owner.symbol,
             );
+            if let Some(symbol) = added {
+                self.read_parameters(member, &symbol);
+            }
         }
+    }
+
+    /// Each parameter of the member `member`, written from its modifiers to
+    /// its default value: an extension method's `this` its receiver, a
+    /// `params` array every argument from its place on. Where the file is
+    /// read whole, each name in the member's body, and in a constructor's
+    /// initializer, one of them binds is a use of it.
+    fn read_parameters(&mut self, member: Node<'_>, function: &Symbol) {
+        let Some(list) = member.child_by_field_name("parameters") else {
+            return;
+        };
+        let first = self.parameters.len();
+        for (position, declared) in declared_parameters(list).into_iter().enumerate() {
+            self.read_parameter(declared, function, position);
+        }
+        if !self.whole {
+            return;
+        }
+        let named: HashMap<&str, usize> = self
+            .parameters
+            .iter()
+            .enumerate()
+            .skip(first)
+            .map(|(at, one)| (one.symbol.name().as_str(), at))
+            .collect();
+        if named.is_empty() {
+            return;
+        }
+        let read: Vec<Node<'_>> = body_of(member)
+            .into_iter()
+            .chain(
+                children(member)
+                    .into_iter()
+                    .filter(|child| child.kind() == "constructor_initializer"),
+            )
+            .collect();
+        let found: Vec<(usize, usize)> = read
+            .into_iter()
+            .flat_map(|part| {
+                parameter::uses_in(part, self.source, &named, (&["identifier"], &[]), binds)
+            })
+            .collect();
+        for (at, line) in found {
+            if let Some(one) = self.parameters.get_mut(at) {
+                one.uses.push(line);
+            }
+        }
+    }
+
+    /// The parameter `declared` declares, in `position`.
+    fn read_parameter(&mut self, declared: Declared<'_>, function: &Symbol, position: usize) {
+        let Some(written_name) = self.text(Some(declared.name)) else {
+            return;
+        };
+        let Some(symbol) = Name::new(&written_name)
+            .ok()
+            .and_then(|name| function.child(Descriptor::Parameter(name)).ok())
+        else {
+            return;
+        };
+        let receiver = declared.from.kind() == "parameter"
+            && children(declared.from).into_iter().any(|child| {
+                child.kind() == "modifier" && self.text(Some(child)).as_deref() == Some("this")
+            });
+        let written = self
+            .source
+            .get(declared.from.start_byte()..declared.to.end_byte())
+            .map(String::from_utf8_lossy)
+            .unwrap_or_default();
+        self.parameters.push(Parameter {
+            symbol,
+            function: function.clone(),
+            position,
+            receiver,
+            rest: declared.rest,
+            span: Span {
+                first_line: declared.from.start_position().row.saturating_add(1),
+                last_line: last_row(declared.to).saturating_add(1),
+                bytes: declared.from.start_byte()..declared.to.end_byte(),
+            },
+            written: parameter::bounded(&written.split_whitespace().collect::<Vec<_>>().join(" ")),
+            name: NamePlace::of(declared.name, self.source),
+            uses: Vec::new(),
+        });
     }
 
     /// The name a member's part has, and whether it is numbered among its
@@ -776,6 +886,149 @@ impl Reader<'_> {
             .any(|modifier| matches!(*modifier, b"public" | b"protected" | b"internal"));
         said || top || open
     }
+}
+
+/// One parameter as a parameter list writes it: from the node it starts
+/// at to the node it ends at, its name, and whether it is a `params`
+/// array, which the grammar writes as the list's own tokens rather than a
+/// parameter.
+#[derive(Clone, Copy)]
+struct Declared<'t> {
+    from: Node<'t>,
+    to: Node<'t>,
+    name: Node<'t>,
+    rest: bool,
+}
+
+/// The parameters `list` declares, in the order written.
+fn declared_parameters(list: Node<'_>) -> Vec<Declared<'_>> {
+    let mut found = Vec::new();
+    let mut params = None;
+    let mut cursor = list.walk();
+    if !cursor.goto_first_child() {
+        return found;
+    }
+    loop {
+        let node = cursor.node();
+        match (node.kind(), cursor.field_name()) {
+            ("parameter", _) => {
+                if let Some(name) = node.child_by_field_name("name") {
+                    found.push(Declared {
+                        from: node,
+                        to: node,
+                        name,
+                        rest: false,
+                    });
+                }
+            }
+            ("params", _) => params = Some(node),
+            (_, Some("name")) => {
+                if let Some(from) = params.take() {
+                    found.push(Declared {
+                        from,
+                        to: node,
+                        name: node,
+                        rest: true,
+                    });
+                }
+            }
+            _ => {}
+        }
+        if !cursor.goto_next_sibling() {
+            return found;
+        }
+    }
+}
+
+/// Whether the name `node` binds or names something other than a value in
+/// scope: a variable, a lambda's or local function's parameter, a
+/// `foreach` variable or one a pattern declares, a member reached on a
+/// value, a named argument's name, a member an initializer sets, a type, or
+/// a generic method's name.
+fn binds((node, parent, grandparent): parameter::Placed<'_>) -> bool {
+    let Some(parent) = parent else {
+        return false;
+    };
+    let field = |name: &str| parent.child_by_field_name(name) == Some(node);
+    if field("type") {
+        return true;
+    }
+    match parent.kind() {
+        "variable_declarator"
+        | "parameter"
+        | "parameter_list"
+        | "argument"
+        | "member_access_expression"
+        | "member_binding_expression"
+        | "declaration_expression"
+        | "catch_declaration"
+        | "local_function_statement" => field("name"),
+        "foreach_statement" => field("left"),
+        "lambda_expression" => field("parameters"),
+        "single_variable_designation" | "generic_name" | "qualified_name" => true,
+        "assignment_expression" => {
+            field("left")
+                && grandparent.is_some_and(|above| above.kind() == "initializer_expression")
+        }
+        _ => false,
+    }
+}
+
+/// The call `node` is, beside where the name it calls starts: a method by
+/// its name, generic or not, or on a value. A constructor called by `new`
+/// or `this(…)` is not kept: scip-dotnet names such a call by its type
+/// alone, so nothing joins its arguments to the constructor.
+fn call(node: Node<'_>, source: &[u8]) -> Option<(usize, Call)> {
+    if node.kind() != "invocation_expression" {
+        return None;
+    }
+    let function = node.child_by_field_name("function")?;
+    let (name, receiver) = match function.kind() {
+        "identifier" => (function, false),
+        "generic_name" => (generic(function)?, false),
+        "member_access_expression" | "member_binding_expression" => {
+            let name = function.child_by_field_name("name")?;
+            let name = match name.kind() {
+                "generic_name" => generic(name)?,
+                _ => name,
+            };
+            (name, true)
+        }
+        _ => return None,
+    };
+    let arguments = node
+        .child_by_field_name("arguments")
+        .map_or_else(Vec::new, |list| {
+            parameter::arguments_in(
+                list,
+                |kind| CSHARP.is_comment(kind),
+                |argument| {
+                    argument
+                        .child_by_field_name("name")
+                        .and_then(|name| std::str::from_utf8(source.get(name.byte_range())?).ok())
+                        .map_or(Argument::Positional, |name| {
+                            Argument::Keyword(name.to_owned())
+                        })
+                },
+            )
+        });
+    let text = std::str::from_utf8(source.get(name.byte_range())?).ok()?;
+    Some((
+        name.start_byte(),
+        Call {
+            line: name.start_position().row.saturating_add(1),
+            name: text.to_owned(),
+            receiver,
+            arguments,
+        },
+    ))
+}
+
+/// The name a generic name is written with, before its type arguments.
+fn generic(node: Node<'_>) -> Option<Node<'_>> {
+    children(node)
+        .into_iter()
+        .find(|child| child.kind() == "identifier")
 }
 
 /// What a member's body is: a method's block or arrow, a property's,

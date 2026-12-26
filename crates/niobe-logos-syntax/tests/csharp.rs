@@ -168,8 +168,8 @@ fn a_cs_file_is_claimed_and_nothing_else() {
 /// The SHA-256 of the fixture's files stored one after another, in the
 /// order the README lists them, under the parser version that stores them so.
 const STORED: (&str, &str) = (
-    "csharp/2",
-    "sha256:c633018c58e0f497d46391c0d34c121287d4029e0849f74e4aca4f1d22602fee",
+    "csharp/3",
+    "sha256:46328f0c907a9e7db718d27d7bb30acbe174ed076c8583c313009fb3810fa5d4",
 );
 
 #[test]
@@ -191,11 +191,35 @@ fn the_fixture_is_stored_as_the_parser_version_says() {
 }
 
 #[test]
-fn a_reading_for_parts_alone_reads_the_same_parts() {
+fn a_reading_for_parts_alone_reads_the_same_parts_and_no_uses() {
     let file = "src/Geo/Shape.cs";
     let source =
         fs::read_to_string(Path::new(FIXTURE).join(file)).expect("the source is checked in");
-    assert_eq!(read_at(file, &source, Reading::Parts), read_fixture(file));
+    let parts = read_at(file, &source, Reading::Parts);
+    let whole = read_fixture(file);
+    assert_eq!(parts.items(), whole.items());
+    let uses = |items: &FileItems| -> Vec<(String, usize)> {
+        items
+            .parameters()
+            .unwrap_or_default()
+            .iter()
+            .map(|one| (one.symbol().to_string(), one.uses().len()))
+            .collect()
+    };
+    assert!(
+        uses(&parts).iter().all(|(_, count)| *count == 0),
+        "a reading for parts reads no use"
+    );
+    assert_eq!(
+        uses(&parts).len(),
+        uses(&whole).len(),
+        "and the same parameters"
+    );
+    assert!(
+        uses(&whole).iter().any(|(_, count)| *count > 0),
+        "where a reading of the whole does"
+    );
+    assert!(parts.calls().is_empty());
 }
 
 const ORIGINAL: &str = "\
