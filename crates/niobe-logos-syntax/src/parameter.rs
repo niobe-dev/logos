@@ -246,16 +246,17 @@ pub(crate) type Placed<'t> = (Node<'t>, Option<Node<'t>>, Option<Node<'t>>);
 
 /// Each name under `body` of a kind in `identifiers` that one of `named`
 /// is and that `binds` does not say binds a value itself, as the index
-/// into `named`'s parameters and the line it is on, in the order written.
-/// The syntax keeps no scope, so a name an inner function or block binds
-/// again is still read as the parameter's. The walk keeps a stack of its
-/// own and hands each node its parent, which tree-sitter finds only by a
-/// walk down from the root.
+/// into `named`'s parameters and the line it is on, in the order written,
+/// nothing under a node of a kind in `opaque` — a declaration whose parts
+/// read their own bodies — read. The syntax keeps no scope, so a name an
+/// inner function or block binds again is still read as the parameter's.
+/// The walk keeps a stack of its own and hands each node its parent, which
+/// tree-sitter finds only by a walk down from the root.
 pub(crate) fn uses_in(
     body: Node<'_>,
     source: &[u8],
     named: &HashMap<&str, usize>,
-    identifiers: &[&str],
+    (identifiers, opaque): (&[&str], &[&str]),
     binds: fn(Placed<'_>) -> bool,
 ) -> Vec<(usize, usize)> {
     let mut found = Vec::new();
@@ -273,6 +274,9 @@ pub(crate) fn uses_in(
                 .and_then(|text| named.get(text))
         {
             found.push((*at, node.start_position().row.saturating_add(1)));
+        }
+        if opaque.contains(&node.kind()) {
+            continue;
         }
         let mut cursor = node.walk();
         let children: Vec<Node<'_>> = node.children(&mut cursor).collect();

@@ -18,7 +18,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use niobe_logos_cli::graph::{self, Compiled, File, Graph};
-use niobe_logos_core::{Known, Label, LinkKind, NodeId, RepoPath, Sha256, Symbol};
+use niobe_logos_core::{Known, Label, LinkKind, NodeId, RepoPath, Sha256, Symbol, Use};
 use niobe_logos_scip::Scip;
 use niobe_logos_syntax::{FileItems, Languages, Reading, Surroundings};
 
@@ -190,6 +190,97 @@ const SHAPES: &str = "src/main/java/com/example/shapes";
 const EXAMPLE: &str = "src/main/java/com/example";
 const REPORT: &str = "src/main/java/com/example/report/Report.java";
 
+fn parameter(id: &NodeId) -> bool {
+    matches!(id, NodeId::Symbol(symbol) if symbol.to_string().ends_with(')'))
+}
+
+/// A use the README's tables of references list: neither one of a
+/// parameter nor a value passed, which it tables apart.
+fn referencing(one: &Use) -> bool {
+    one.kind != LinkKind::Passes && !parameter(&one.to)
+}
+
+fn referenced(graph: &Graph) -> usize {
+    graph.uses().iter().filter(|one| referencing(one)).count()
+}
+
+/// `id` with the package's prefix left off.
+fn short(id: &NodeId) -> String {
+    id.to_string().replace("maven . . com/example/", "")
+}
+
+/// Each use of a parameter that is `known` so, as `from -> to @line`,
+/// sorted.
+fn parameter_uses(graph: &Graph, known: &Known) -> Vec<String> {
+    let mut found: Vec<String> = graph
+        .uses()
+        .iter()
+        .filter(|one| one.kind == LinkKind::References && parameter(&one.to) && &one.known == known)
+        .map(|one| {
+            format!(
+                "{} -> {} @{}",
+                short(&one.from),
+                short(&one.to),
+                one.line.unwrap_or(0)
+            )
+        })
+        .collect();
+    found.sort();
+    found
+}
+
+/// Each value passed, as `from -> to @line`, sorted.
+fn passed(graph: &Graph) -> Vec<String> {
+    let mut found: Vec<String> = graph
+        .uses()
+        .iter()
+        .filter(|one| one.kind == LinkKind::Passes)
+        .map(|one| {
+            format!(
+                "{} -> {} @{}",
+                short(&one.from),
+                short(&one.to),
+                one.line.unwrap_or(0)
+            )
+        })
+        .collect();
+    found.sort();
+    found
+}
+
+fn best_effort() -> Known {
+    Known::BestEffort(Label::new("parameter-name").expect("a label"))
+}
+
+fn written(lines: &[&str]) -> Vec<String> {
+    let mut found: Vec<String> = lines.iter().map(|one| (*one).to_owned()).collect();
+    found.sort();
+    found
+}
+
+/// The values passed the `javacalls` README lists.
+const PASSED: [&str; 7] = [
+    "App#main(). -> report/Report#named().(side) @10",
+    "shapes/Square#of(). -> shapes/Square#`<init>`().(side) @19",
+    "shapes/SquareTest#area(). -> shapes/Square#of().(side) @13",
+    "report/Report#named(). -> shapes/Square#of().(side) @16",
+    "report/Report#named(). -> report/Report#describe().(square) @17",
+    "report/Report#named(). -> shapes/Shapes#total().(shapes) @17",
+    "report/Report#named(). -> shapes/Square#`<init>`().(side) @17",
+];
+
+/// The parameters' uses the `javacalls` README lists, by the compiler and
+/// by the text alike.
+const NAMED: [&str; 7] = [
+    "report/Report#describe(). -> report/Report#describe().(square) @12",
+    "report/Report#describe(). -> report/Report#describe().(square) @12",
+    "report/Report#named(). -> report/Report#named().(side) @16",
+    "report/Report#named(). -> report/Report#named().(side) @17",
+    "shapes/Shapes#total(). -> shapes/Shapes#total().(shapes) @11",
+    "shapes/Square#`<init>`(). -> shapes/Square#`<init>`().(side) @10",
+    "shapes/Square#of(). -> shapes/Square#of().(side) @19",
+];
+
 #[test]
 fn every_reference_joins_a_java_part_and_each_caller_is_the_readmes() {
     let read = read(CALLS);
@@ -208,9 +299,19 @@ fn every_reference_joins_a_java_part_and_each_caller_is_the_readmes() {
         .collect();
     assert_eq!(callers(&graph), expected);
     assert_eq!(
-        graph.uses().len(),
+        referenced(&graph),
         31,
         "one use for each of the README's 37 references but the six guesses"
+    );
+    assert_eq!(
+        parameter_uses(&graph, &Known::Exact),
+        written(&NAMED),
+        "each parameter's uses, by the local scip-java defines where its name is written"
+    );
+    assert_eq!(
+        passed(&graph),
+        written(&PASSED),
+        "the README's values passed"
     );
     assert_eq!(
         graph
@@ -240,7 +341,7 @@ fn every_reference_joins_a_java_part_and_each_caller_is_the_readmes() {
     let from_files = graph
         .uses()
         .iter()
-        .filter(|one| matches!(one.from, NodeId::Path(_)))
+        .filter(|one| referencing(one) && matches!(one.from, NodeId::Path(_)))
         .count();
     assert_eq!(from_files, 3, "the three types named on import lines");
     assert!(!graph.uses().iter().any(|one| one.kind == LinkKind::Imports));
@@ -285,19 +386,43 @@ fn a_java_file_changed_since_the_compiler_read_it_has_no_uses_until_it_is_read_a
             .to_string()
             .starts_with("maven . . com/example/report/"),
     };
-    assert!(!graph.uses().iter().any(|one| report(&one.from)));
+    assert!(
+        !graph
+            .uses()
+            .iter()
+            .any(|one| report(&one.from) && one.known != best_effort()),
+        "the changed file has no use the compiler read"
+    );
     assert_eq!(
-        graph.uses().len(),
+        referenced(&graph),
         31 - 12,
         "Report.java's twelve references"
+    );
+    assert_eq!(
+        parameter_uses(&graph, &best_effort()),
+        written(&NAMED[..4]),
+        "its parameters' uses read from its text"
+    );
+    assert_eq!(parameter_uses(&graph, &Known::Exact), written(&NAMED[4..]));
+    assert_eq!(
+        passed(&graph),
+        written(&PASSED[..3]),
+        "only the calls the compiler still resolves pass a value, to a parameter the changed \
+         file's text still holds among them"
     );
     assert_eq!(graph.counts().compiled, 6);
     assert_eq!(graph.counts().best_effort, 1);
     let text =
         graph::build(&files(&read), &HashMap::new(), &Languages::built_in()).expect("a graph");
-    assert!(
-        text.uses().is_empty(),
-        "no use of a Java file is read from the text"
+    assert_eq!(
+        parameter_uses(&text, &best_effort()),
+        written(&NAMED),
+        "from the text, each parameter's uses in its method's body"
+    );
+    assert_eq!(
+        text.uses().len(),
+        NAMED.len(),
+        "and no other use of a Java file, nor a value passed"
     );
 }
 
@@ -311,6 +436,7 @@ fn java_beside_kotlin_joins_both_ways_and_a_guessed_kotlin_name_as_a_best_effort
     let mut uses: Vec<(NodeId, NodeId, LinkKind, Known)> = graph
         .uses()
         .iter()
+        .filter(|one| referencing(one))
         .map(|one| {
             (
                 one.from.clone(),
@@ -338,6 +464,15 @@ fn java_beside_kotlin_joins_both_ways_and_a_guessed_kotlin_name_as_a_best_effort
         .collect();
     expected.sort();
     assert_eq!(uses, expected);
+    assert_eq!(
+        parameter_uses(&graph, &Known::Exact),
+        written(&["app/Units#label(). -> app/Units#label().(value) @10"])
+    );
+    assert_eq!(
+        passed(&graph),
+        written(&["app/App#main(). -> app/Units#label().(value) @15"]),
+        "a Kotlin file's calls are not read, so only the Java call passes a value"
+    );
     assert_eq!(graph.counts().compiled, 3);
     assert_eq!(
         graph.counts().unjoined,

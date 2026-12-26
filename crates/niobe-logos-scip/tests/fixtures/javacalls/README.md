@@ -151,12 +151,48 @@ unwritten joins to the type: `Unit.values()`, to `Unit#`. The syntax tier reads 
 Java file, so a type named on an import line is a naming from the file, not an import: three of
 them.
 
+## Parameters
+
+Each parameter of a method or constructor is a part under it, written with its type. scip-java
+writes each as a local defined where its name is, which is how the compiler's uses of it are found;
+the text reads the same uses from the method's body. `this.side = side` in the constructor uses its
+parameter once: `this.side` names the field.
+
+| Method | Parameter | Written | Used |
+| --- | --- | --- | --- |
+| `maven . . com/example/App#main().` | `args` | `String[] args` | nowhere |
+| `maven . . com/example/report/Report#describe().` | `square` | `Square square` | line 12 twice |
+| `maven . . com/example/report/Report#named().` | `side` | `double side` | lines 16 and 17 |
+| `maven . . com/example/shapes/Shapes#total().` | `shapes` | `List<Shape> shapes` | line 11 |
+| ``maven . . com/example/shapes/Square#`<init>`().`` | `side` | `double side` | line 10 |
+| `maven . . com/example/shapes/Square#of().` | `side` | `double side` | line 19 |
+
+## Values passed
+
+Each argument of a call the compiler resolved, joined to the parameter of the callee it binds to;
+`new Square(…)` calls the constructor, `<init>`. `List.of`, `println` and JUnit's `assertEquals`
+are outside the project.
+
+| From | Line | Call | To |
+| --- | --- | --- | --- |
+| `maven . . com/example/App#main().` | 10 | `Report.named(2)` | `named`'s `side` |
+| `maven . . com/example/report/Report#named().` | 16 | `Square.of(side)` | `of`'s `side` |
+| `maven . . com/example/report/Report#named().` | 17 | `describe(square)` | `square` |
+| `maven . . com/example/report/Report#named().` | 17 | `Shapes.total(…)` | `shapes` |
+| `maven . . com/example/report/Report#named().` | 17 | `new Square(side)` | the constructor's `side` |
+| `maven . . com/example/shapes/Square#of().` | 19 | `new Square(side)` | the constructor's `side` |
+| `maven . . com/example/shapes/SquareTest#area().` | 13 | `Square.of(2)` | `of`'s `side` |
+
+With `Report.java` changed since the compiler read it, its four no longer pass a value, the other
+three still do, `named`'s `side` read from the changed file's text, and its parameters' uses are read
+from that text.
+
 ## Callers
 
 Each function the project defines and every part that calls it, and the type a method it has
 unwritten is a call to: `Unit#`, called by the test's `Unit.values()` and by its own constants'
-implicit constructor. Read from the text, none is found: the syntax tier reads no use of a Java
-file.
+implicit constructor. Read from the text, none is found: the syntax tier reads no call of a Java
+file to a part.
 
 | Function | Called by, from the compiler |
 | --- | --- |

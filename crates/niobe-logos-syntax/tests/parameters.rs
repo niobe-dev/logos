@@ -2,7 +2,7 @@
 // Copyright (c) Viacheslav Shynkarenko
 
 //! A function's parameters, the calls a file makes and the arguments they
-//! bind, as the Rust, Python, TypeScript and Go readers read them.
+//! bind, as the Rust, Python, TypeScript, Go and Java readers read them.
 
 #![allow(
     clippy::expect_used,
@@ -11,7 +11,7 @@
 
 use niobe_logos_core::RepoPath;
 use niobe_logos_syntax::{
-    Argument, FileItems, Go, JavaScript, Language, Parameter, Python, Reading, Surroundings,
+    Argument, FileItems, Go, Java, JavaScript, Language, Parameter, Python, Reading, Surroundings,
     TypeScript, bound, read_rust,
 };
 
@@ -396,5 +396,84 @@ fn a_go_calls_value_binds_the_receiver_and_a_spread_slice_the_rest() {
         names,
         ["s", "by", "more", "rest"],
         "the argument in `_`'s place binds to no part"
+    );
+}
+
+const JAVA: &str = "\
+package probe;
+
+public class Square {
+    public final double side;
+
+    public Square(double side) {
+        this.side = side;
+    }
+
+    public double scale(Square this, double by, final int[] into, String... rest) {
+        double total = by;
+        for (String one : rest) {
+            total += into.length;
+        }
+        Runnable later = new Runnable() {
+            public void run() { System.out.println(by); }
+        };
+        return total;
+    }
+
+    static Square of(double side) {
+        return new Square(side).scale(1, null, \"a\", \"b\");
+    }
+}
+";
+
+fn java(source: &str) -> FileItems {
+    let path = RepoPath::new("probe/Square.java").expect("a path inside the repository");
+    let place = Java.place(&path, &Surroundings::new("probe"));
+    Java.read(source, &place, Reading::Whole)
+        .expect("a small source reads")
+}
+
+#[test]
+fn a_java_methods_parameters_are_its_names_with_their_types_as_written() {
+    assert_eq!(
+        listed(&java(JAVA)),
+        [
+            "probe/Square#`<init>`().side @0 `double side` [7]",
+            "probe/Square#scale().by @0 `double by` [11, 16]",
+            "probe/Square#scale().into @1 `final int[] into` [13]",
+            "probe/Square#scale().rest @2 rest `String... rest` [12]",
+            "probe/Square#of().side @0 `double side` [22]",
+        ],
+        "the receiver parameter `this` takes no place, a field named as the \
+         parameter is no use of it, and an anonymous class's body is read as \
+         its method's"
+    );
+}
+
+#[test]
+fn a_java_call_and_a_new_keep_the_name_they_call_and_their_arguments() {
+    let items = java(JAVA);
+    let calls: Vec<(usize, &str, bool, usize)> = items
+        .calls()
+        .iter()
+        .map(|call| {
+            (
+                call.line(),
+                call.name(),
+                call.receiver(),
+                call.arguments().len(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        calls,
+        [
+            (15, "<init>", false, 0),
+            (16, "println", true, 1),
+            (22, "<init>", false, 1),
+            (22, "scale", true, 4),
+        ],
+        "a `new` calls the class's constructor, an anonymous class's among them, as scip-java \
+         names it"
     );
 }

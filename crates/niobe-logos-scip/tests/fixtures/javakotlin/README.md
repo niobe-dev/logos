@@ -128,6 +128,11 @@ an import is the file's. A property, its getter, a parameter and the primary con
 parts, so a use of one joins to the class or function holding it. A use read through a guess is a
 best effort, labelled `jvm-name`; every other is exact. One row for each use.
 
+A Java method's parameter is a part, and the table leaves its uses out: `Units#label()`'s `value`,
+used on line 10 of `Units.java`, and the value `Units.label(1.0)` on line 15 of `App.java` passes
+to it. Kotlin's calls are not read from its text, so `Units.label(area())` in `Shape.kt` passes
+nothing.
+
 | From | To | Kind | Known |
 | --- | --- | --- | --- |
 | `src/main/java/com/example/app/App.java` | `maven . . com/example/shapes/Shape#` | references | exact |

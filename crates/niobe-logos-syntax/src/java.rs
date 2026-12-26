@@ -30,8 +30,11 @@
 //! values, enum constants by their names, methods and constructors by their
 //! signatures.
 //!
-//! Its uses are not read from the text, so its links come from the compiler
-//! tier alone: scip-java, run at the repository's root as [`Java::indexer`]
+//! Each parameter of a method or constructor is a part under it, read whole
+//! with the names in its body it binds, and each call by a name is kept
+//! with its arguments, so a call the compiler resolves passes its values to
+//! the parameters they bind. Its other uses are not read from the text, so
+//! its links come from the compiler tier alone: scip-java, run at the repository's root as [`Java::indexer`]
 //! runs it, with the build tool that reads a configuration file and a file
 //! of Logos's own handed to it, naming as its sources the Java files
 //! indexed and no classpath, annotation processor or option. It compiles
@@ -63,12 +66,13 @@ use tree_sitter::{Node, Parser};
 
 use crate::grammar::{Grammar, JAVA};
 use crate::language::{Arguments, Directory, Indexer, Invocation, Language, Reading, undefined};
+use crate::parameter::{self, Argument, Call, NamePlace, Parameter};
 use crate::tokens::{comments_above, feed, last_row};
 use crate::{FileItems, Item, LARGEST, Manifest, Place, Rule, Span, Surroundings, SyntaxError};
 
 /// The version of what [`Java`] reads a file into: an index keys every Java
 /// store by it, so raising it has every Java file read again.
-pub const JAVA_PARSER: &str = "java/3";
+pub const JAVA_PARSER: &str = "java/4";
 
 /// The package manager a Java symbol names.
 const MANAGER: &str = "maven";
@@ -294,6 +298,8 @@ fn read(source: &str, reading: Reading) -> Result<FileItems, SyntaxError> {
         seen: BTreeSet::new(),
         duplicates: Vec::new(),
         unnamed: 0,
+        parameters: Vec::new(),
+        whole: reading == Reading::Whole,
     };
     let mut cursor = root.walk();
     let declarations: Vec<Node<'_>> = root.children(&mut cursor).collect();
@@ -314,9 +320,11 @@ fn read(source: &str, reading: Reading) -> Result<FileItems, SyntaxError> {
         mut items,
         duplicates,
         unnamed,
+        mut parameters,
         ..
     } = reader;
     items.sort_by_key(|item| item.span.bytes.start);
+    parameters.sort_by_key(|parameter| parameter.span.bytes.start);
     let mut file = FileItems {
         package: PACKAGE.to_owned(),
         module,
@@ -326,11 +334,12 @@ fn read(source: &str, reading: Reading) -> Result<FileItems, SyntaxError> {
         duplicates,
         unnamed,
         endpoints: Vec::new(),
-        parameters: None,
+        parameters: Some(parameters),
         calls: Vec::new(),
     };
     if reading == Reading::Whole {
         file.endpoints = crate::routes::java(root, source.as_bytes(), &file);
+        file.calls = parameter::calls_in(root, source.as_bytes(), call);
     }
     Ok(file)
 }
@@ -380,6 +389,9 @@ struct Reader<'a> {
     seen: BTreeSet<Symbol>,
     duplicates: Vec<Symbol>,
     unnamed: usize,
+    parameters: Vec<Parameter>,
+    /// Whether the uses of each parameter in its method are read.
+    whole: bool,
 }
 
 /// Where a declaration is written: the descriptors of what holds it, and
@@ -487,6 +499,7 @@ impl Reader<'_> {
             ) else {
                 continue;
             };
+            self.read_parameters(member, body, &symbol);
             if let Some(body) = body {
                 self.locals(
                     body,
@@ -495,6 +508,79 @@ impl Reader<'_> {
                         symbol: Some(&symbol),
                     },
                 );
+            }
+        }
+    }
+
+    /// Each parameter of the method `node`, with its modifiers and type as
+    /// written: a varargs parameter takes every argument from its place on,
+    /// and the receiver parameter `this`, which no argument binds, takes no
+    /// place. Where the file is read whole, each name in the method's `body`
+    /// one of them binds is a use of it, the body of a type declared in it,
+    /// whose methods read their own, left out.
+    fn read_parameters(&mut self, node: Node<'_>, body: Option<Node<'_>>, method: &Symbol) {
+        let Some(list) = node.child_by_field_name("parameters") else {
+            return;
+        };
+        let first = self.parameters.len();
+        let mut cursor = list.walk();
+        let declared: Vec<Node<'_>> = list
+            .named_children(&mut cursor)
+            .filter(|child| matches!(child.kind(), "formal_parameter" | "spread_parameter"))
+            .collect();
+        for (position, declared) in declared.into_iter().enumerate() {
+            let rest = declared.kind() == "spread_parameter";
+            let name = match rest {
+                false => declared.child_by_field_name("name"),
+                true => {
+                    let mut cursor = declared.walk();
+                    let declarator = declared
+                        .named_children(&mut cursor)
+                        .find(|child| child.kind() == "variable_declarator");
+                    declarator.and_then(|declarator| declarator.child_by_field_name("name"))
+                }
+            };
+            let Some(name) = name.filter(|name| name.kind() == "identifier") else {
+                continue;
+            };
+            let Some(symbol) = self
+                .text(Some(name))
+                .and_then(|text| Name::new(&text).ok())
+                .and_then(|name| method.child(Descriptor::Parameter(name)).ok())
+            else {
+                continue;
+            };
+            let written = self.text(Some(declared)).unwrap_or_default();
+            self.parameters.push(Parameter {
+                symbol,
+                function: method.clone(),
+                position,
+                receiver: false,
+                rest,
+                span: Span {
+                    first_line: declared.start_position().row.saturating_add(1),
+                    last_line: last_row(declared).saturating_add(1),
+                    bytes: declared.byte_range(),
+                },
+                written: parameter::bounded(written.trim()),
+                name: NamePlace::of(name, self.source),
+                uses: Vec::new(),
+            });
+        }
+        let Some(body) = body.filter(|_| self.whole) else {
+            return;
+        };
+        let named: HashMap<&str, usize> = self
+            .parameters
+            .iter()
+            .enumerate()
+            .skip(first)
+            .map(|(at, one)| (one.symbol.name().as_str(), at))
+            .collect();
+        let found = parameter::uses_in(body, self.source, &named, (&["identifier"], TYPES), binds);
+        for (at, line) in found {
+            if let Some(one) = self.parameters.get_mut(at) {
+                one.uses.push(line);
             }
         }
     }
@@ -689,6 +775,74 @@ impl Reader<'_> {
 }
 
 /// The values a field's declarators give it, which its surface leaves out.
+/// Whether the name `node` binds a value, or names something other than a
+/// variable, rather than uses one: a parameter of a lambda, a `catch` or an
+/// inner declaration, a local variable declared, a `for` loop's variable, a
+/// field reached on a value or a method called by name.
+fn binds((node, parent, _): parameter::Placed<'_>) -> bool {
+    let Some(parent) = parent else {
+        return false;
+    };
+    let is = |field: &str| parent.child_by_field_name(field) == Some(node);
+    match parent.kind() {
+        "formal_parameter"
+        | "catch_formal_parameter"
+        | "spread_parameter"
+        | "inferred_parameters" => true,
+        "variable_declarator" | "enhanced_for_statement" | "resource" => is("name"),
+        "lambda_expression" => is("parameters"),
+        "field_access" => is("field"),
+        "method_invocation" => is("name"),
+        _ => false,
+    }
+}
+
+/// The call `node` is, beside where the name it calls starts: a method by
+/// its name, on a value or a type or neither, and a constructor by `new`,
+/// `this(…)` or `super(…)`, named `<init>` as scip-java names it.
+fn call(node: Node<'_>, source: &[u8]) -> Option<(usize, Call)> {
+    let (name, written, receiver) = match node.kind() {
+        "method_invocation" => (
+            node.child_by_field_name("name")?,
+            None,
+            node.child_by_field_name("object").is_some(),
+        ),
+        "object_creation_expression" => {
+            (node.child_by_field_name("type")?, Some(CONSTRUCTOR), false)
+        }
+        "explicit_constructor_invocation" => (
+            node.child_by_field_name("constructor")?,
+            Some(CONSTRUCTOR),
+            false,
+        ),
+        _ => return None,
+    };
+    let arguments = node
+        .child_by_field_name("arguments")
+        .map_or_else(Vec::new, |list| {
+            parameter::arguments_in(
+                list,
+                |kind| JAVA.comments.contains(&kind),
+                |_| Argument::Positional,
+            )
+        });
+    let text = match written {
+        Some(written) => written.to_owned(),
+        None => std::str::from_utf8(source.get(name.byte_range())?)
+            .ok()?
+            .to_owned(),
+    };
+    Some((
+        name.start_byte(),
+        Call {
+            line: name.start_position().row.saturating_add(1),
+            name: text,
+            receiver,
+            arguments,
+        },
+    ))
+}
+
 fn values(field: Node<'_>) -> Vec<Node<'_>> {
     let mut cursor = field.walk();
     field

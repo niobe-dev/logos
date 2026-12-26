@@ -328,7 +328,14 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   starts at the comments directly above it, its annotations inside it; its surface is what code
   outside the package sees — public types and their public and protected members, an interface's
   that are not private, fields without their values and enum constants by name — and a package
-  of more names than a symbol holds names no part. Its uses are not read from the text. Its
+  of more names than a symbol holds names no part. Each parameter of a method or constructor is a
+  part under it, with its modifiers and type as written, a varargs parameter taking every argument
+  from its place on and the receiver parameter `this` taking none; read whole, each name in its
+  body it binds — not a field reached on a value, a method called by name, nor what a local
+  variable, a lambda, a `catch` or a `for` binds, and nothing in a type declared there — is a
+  best-effort use of it, and each call by a name — a method, on a value or not, and a constructor
+  by `new`, `this(…)` or `super(…)`, named `<init>` — is kept with its arguments. Its other uses
+  are not read from the text. Its
   indexer is scip-java, run at the root as `index --build-tool=scip --scip-config <work>/scip-java.json
   --output <file> --targetroot <work>/target`, the configuration naming the Java files indexed as
   its `sourceFiles` written into the work directory (`Indexer::files`, from `Invocation::sources`),
@@ -1340,7 +1347,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   method's value to its receiver, and a file edited since the compiler read it left with no use
   but its parameters' read from its text, since no other use of Go is read from the text;
   `tests/java_graph.rs` does the same for the `javacalls` fixture, a constructor called by `new`
-  a call and a type named on an import line a naming from the file, and for the `javakotlin`
+  a call and a type named on an import line a naming from the file, each parameter's uses by the
+  local scip-java defines and the values its resolved calls pass, and for the `javakotlin`
   fixture, Java beside Kotlin that each call the other, with both indexes the uses both ways, each
   a guess of the Java's read as the Kotlin's function best effort, and with the Java's alone the
   guesses joined to the Kotlin's parts; that README also says what scip-java writes of such a tree

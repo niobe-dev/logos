@@ -939,7 +939,7 @@ impl<'s> Reader<'s> {
                 body,
                 self.source,
                 &named,
-                &["identifier", "shorthand_property_identifier"],
+                (&["identifier", "shorthand_property_identifier"], &[]),
                 binds,
             );
             for (at, line) in found {

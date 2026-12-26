@@ -489,7 +489,8 @@ impl Reader<'_> {
                 .skip(first)
                 .map(|(at, one)| (one.symbol.name().as_str(), at))
                 .collect();
-            let found = parameter::uses_in(body, self.source, &named, &["identifier"], binds);
+            let found =
+                parameter::uses_in(body, self.source, &named, (&["identifier"], &[]), binds);
             for (at, line) in found {
                 if let Some(one) = self.parameters.get_mut(at) {
                     one.uses.push(line);

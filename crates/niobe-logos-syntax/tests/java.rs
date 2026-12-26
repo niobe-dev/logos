@@ -155,8 +155,8 @@ fn a_java_file_is_placed_alike_wherever_it_lies() {
 /// The SHA-256 of the fixture's files stored one after another, in the
 /// order the README lists them, under the parser version that stores them so.
 const STORED: (&str, &str) = (
-    "java/3",
-    "sha256:2cf512cd941a731955760438059fd3022e0c177611ffee806bfed3a729d3d5e1",
+    "java/4",
+    "sha256:797339d1a6032c09f15d34cce5237b0be7b544c979310445afe65e01acaf4ed4",
 );
 
 #[test]
@@ -698,7 +698,7 @@ fn hundreds_of_random_respacings_hash_as_the_source_did() {
 }
 
 #[test]
-fn a_reading_for_parts_alone_reads_the_same_parts() {
+fn a_reading_for_parts_alone_reads_the_same_parts_and_no_uses() {
     let file = "src/main/java/com/example/shapes/Square.java";
     let source =
         fs::read_to_string(Path::new(FIXTURE).join(file)).expect("the source is checked in");
@@ -706,7 +706,26 @@ fn a_reading_for_parts_alone_reads_the_same_parts() {
     let parts = Java
         .read(&source, &place, Reading::Parts)
         .expect("a small source within the limit reads");
-    assert_eq!(parts, read_fixture(file));
+    let whole = read_fixture(file);
+    assert_eq!(parts.items(), whole.items());
+    let uses = |items: &FileItems| -> Vec<(String, usize)> {
+        items
+            .parameters()
+            .unwrap_or_default()
+            .iter()
+            .map(|one| (one.symbol().to_string(), one.uses().len()))
+            .collect()
+    };
+    assert!(
+        uses(&parts).iter().all(|(_, count)| *count == 0),
+        "a reading for parts reads no use"
+    );
+    assert_eq!(
+        uses(&parts).len(),
+        uses(&whole).len(),
+        "and the same parameters"
+    );
+    assert!(parts.calls().is_empty());
 }
 
 #[test]
