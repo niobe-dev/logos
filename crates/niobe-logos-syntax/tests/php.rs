@@ -232,8 +232,8 @@ fn a_composer_json_names_a_package_only_where_its_name_is_a_string_a_symbol_hold
 /// The SHA-256 of the fixture's files stored one after another, in the
 /// order the README lists them, under the parser version that stores them so.
 const STORED: (&str, &str) = (
-    "php/1",
-    "sha256:cc9a0d8a3890b9f01a40bc3549214ab62230c95c4dbb8932d1eb53eaf9d50be9",
+    "php/2",
+    "sha256:052ffdd59d4be1c4a0649c4d51bad533bfd161b4b70cbd1b40ba57ad935a2c13",
 );
 
 #[test]

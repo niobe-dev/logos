@@ -43,7 +43,7 @@ use crate::{FileItems, Item, LARGEST, Manifest, Place, Span, Surroundings, Synta
 
 /// The version of what [`GraphQl`] reads a file into: an index keys every
 /// GraphQL store by it, so raising it has every schema read again.
-pub const GRAPHQL_PARSER: &str = "graphql/1";
+pub const GRAPHQL_PARSER: &str = "graphql/2";
 
 /// The manager every GraphQL symbol is named under.
 const MANAGER: &str = "graphql";
@@ -147,6 +147,8 @@ fn read(source: &str) -> Result<FileItems, SyntaxError> {
         duplicates,
         unnamed,
         endpoints: Vec::new(),
+        parameters: None,
+        calls: Vec::new(),
     })
 }
 

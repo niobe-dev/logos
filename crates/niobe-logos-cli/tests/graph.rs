@@ -16,7 +16,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use niobe_logos_cli::graph::{self, Compiled, File, Graph};
-use niobe_logos_core::{Known, LinkKind, NodeId, RepoPath, Sha256, Symbol};
+use niobe_logos_core::{Known, LinkKind, NodeId, NodeKind, RepoPath, Sha256, Symbol};
 use niobe_logos_scip::Scip;
 use niobe_logos_syntax::{FileItems, Languages, place, read_rust};
 
@@ -153,13 +153,116 @@ fn the_compiler_finds_the_callers_through_a_trait_a_generic_and_a_re_export() {
         ])
     );
     assert_eq!(
-        graph.uses().len(),
+        graph
+            .uses()
+            .iter()
+            .filter(|one| !parameter(&one.to))
+            .count(),
         30,
         "one use for each reference the README lists"
     );
     assert!(graph.uses().iter().all(|one| one.known == Known::Exact));
     assert_eq!(graph.counts().compiled, 6);
     assert_eq!(graph.counts().unjoined, 0);
+}
+
+/// Whether `id` names a parameter, as `total().(all)` does.
+fn parameter(id: &NodeId) -> bool {
+    matches!(id, NodeId::Symbol(symbol) if symbol.to_string().ends_with(')'))
+}
+
+/// Each use reaching a parameter as `kind from -> to line`, the package's
+/// prefix left off, sorted.
+fn reaching_parameters(graph: &Graph) -> Vec<String> {
+    let short = |id: &NodeId| id.to_string().replace("cargo calls . ", "");
+    let mut listed: Vec<String> = graph
+        .uses()
+        .iter()
+        .filter(|one| parameter(&one.to))
+        .map(|one| {
+            let kind = match one.kind {
+                LinkKind::Passes => "passes",
+                LinkKind::References => "names",
+                LinkKind::Calls | LinkKind::Imports | LinkKind::Implements => "other",
+            };
+            let line = one
+                .line
+                .map_or_else(|| "-".to_owned(), |line| line.to_string());
+            format!("{kind} {} -> {} {line}", short(&one.from), short(&one.to))
+        })
+        .collect();
+    listed.sort();
+    listed
+}
+
+#[test]
+fn each_parameter_is_named_by_its_function_and_passed_a_value_by_each_call_as_the_readme_lists() {
+    let read = read();
+    let scip = index();
+    let graph = graph::build(
+        &files(&read),
+        &compiled(&read, &scip, &[]),
+        &Languages::built_in(),
+    )
+    .expect("a graph");
+
+    let parameters = graph
+        .tree()
+        .children(&symbol("geometry/total()."))
+        .map(|node| (node.kind(), node.name().to_owned()))
+        .collect::<Vec<_>>();
+    assert_eq!(parameters, [(NodeKind::Parameter, "all".to_owned())]);
+    assert_eq!(
+        reaching_parameters(&graph),
+        [
+            "names geometry/square/impl#[Square][Shape]area(). -> \
+             geometry/square/impl#[Square][Shape]area().(self) 23",
+            "names geometry/square/impl#[Square][Shape]area(). -> \
+             geometry/square/impl#[Square][Shape]area().(self) 23",
+            "names geometry/square/impl#[Square]new(). -> \
+             geometry/square/impl#[Square]new().(side) 17",
+            "names geometry/total(). -> geometry/total().(all) 21",
+            "names report/describe(). -> report/describe().(square) 15",
+            "names stats/largest(). -> stats/largest().(all) 16",
+            "names stats/of_squares(). -> stats/of_squares().(all) 11",
+            "passes geometry/total(). -> geometry/Shape#area().(self) 21",
+            "passes report/build(). -> geometry/square/impl#[Square]new().(side) 10",
+            "passes report/describe(). -> geometry/square/impl#[Square][Shape]area().(self) 15",
+            "passes stats/largest(). -> geometry/Shape#area().(self) 16",
+            "passes stats/of_squares(). -> geometry/total().(all) 11",
+        ]
+    );
+    assert!(
+        graph
+            .uses()
+            .iter()
+            .filter(|one| parameter(&one.to))
+            .all(|one| one.known == Known::Exact)
+    );
+}
+
+#[test]
+fn without_the_compiler_a_parameter_is_named_and_passed_a_value_best_effort() {
+    let read = read();
+    let graph =
+        graph::build(&files(&read), &HashMap::new(), &Languages::built_in()).expect("a graph");
+
+    assert_eq!(
+        reaching_parameters(&graph),
+        [
+            "names geometry/square/impl#[Square][Shape]area(). -> \
+             geometry/square/impl#[Square][Shape]area().(self) 23",
+            "names geometry/square/impl#[Square][Shape]area(). -> \
+             geometry/square/impl#[Square][Shape]area().(self) 23",
+            "names geometry/square/impl#[Square]new(). -> \
+             geometry/square/impl#[Square]new().(side) 17",
+            "names geometry/total(). -> geometry/total().(all) 21",
+            "names report/describe(). -> report/describe().(square) 15",
+            "names stats/largest(). -> stats/largest().(all) 16",
+            "names stats/of_squares(). -> stats/of_squares().(all) 11",
+            "passes stats/of_squares(). -> geometry/total().(all) 11",
+        ]
+    );
 }
 
 #[test]

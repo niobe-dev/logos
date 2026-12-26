@@ -229,8 +229,8 @@ fn a_file_with_no_go_mod_above_it_is_in_the_root_package_by_its_folder() {
 /// The SHA-256 of the fixture's files stored one after another, in the
 /// order the README lists them, under the parser version that stores them so.
 const STORED: (&str, &str) = (
-    "go/2",
-    "sha256:51e8e1d02ecfcd9e90dcdb08d17acaabdc9315b6d8a57ed5e56823efd4da7abf",
+    "go/3",
+    "sha256:3ccd1196bdc56358cb975ce409e7ed454011d9d6d8565e946203926db1d2fb45",
 );
 
 #[test]

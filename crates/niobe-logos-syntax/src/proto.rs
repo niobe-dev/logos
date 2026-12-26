@@ -40,7 +40,7 @@ use crate::{FileItems, Item, LARGEST, Manifest, Place, Span, Surroundings, Synta
 
 /// The version of what [`Protobuf`] reads a file into: an index keys every
 /// Protobuf store by it, so raising it has every schema read again.
-pub const PROTO_PARSER: &str = "proto/1";
+pub const PROTO_PARSER: &str = "proto/2";
 
 /// The manager every Protobuf symbol is named under.
 const MANAGER: &str = "protobuf";
@@ -121,6 +121,8 @@ fn read(source: &str) -> Result<FileItems, SyntaxError> {
         duplicates,
         unnamed,
         endpoints: Vec::new(),
+        parameters: None,
+        calls: Vec::new(),
     })
 }
 

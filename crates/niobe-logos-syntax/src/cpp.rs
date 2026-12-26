@@ -55,7 +55,7 @@ use crate::{FileItems, Item, LARGEST, Manifest, Place, Span, Surroundings, Synta
 
 /// The version of what [`Cpp`] reads a file into: an index keys every C and
 /// C++ store by it, so raising it has every such file read again.
-pub const CPP_PARSER: &str = "cpp/1";
+pub const CPP_PARSER: &str = "cpp/2";
 
 mod compile;
 
@@ -283,6 +283,8 @@ fn read(source: &str, path: &str) -> Result<FileItems, SyntaxError> {
         duplicates,
         unnamed,
         endpoints: Vec::new(),
+        parameters: None,
+        calls: Vec::new(),
     })
 }
 

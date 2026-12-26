@@ -187,8 +187,8 @@ fn c_and_cpp_sources_headers_and_template_files_are_claimed_in_any_case_and_noth
 /// The SHA-256 of the fixture's files stored one after another, in the
 /// order the README lists them, under the parser version that stores them so.
 const STORED: (&str, &str) = (
-    "cpp/1",
-    "sha256:7a3f60df0fed8c5091fa510037c512577aa73c81b8e9b8ffe762b2148bfe78c7",
+    "cpp/2",
+    "sha256:07087c306809c4999f54a11770a8f696cf5245f75d1c3fcd6f336bb33f843b26",
 );
 
 #[test]

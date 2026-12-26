@@ -26,6 +26,8 @@ pub enum LinkKind {
     Imports,
     /// Implements it, as a type implements a trait or an interface.
     Implements,
+    /// Passes a value to it, as a call's argument binds to a parameter.
+    Passes,
 }
 
 /// How a use is known.
@@ -168,7 +170,9 @@ impl std::error::Error for LinkError {}
 impl Tree {
     /// The links between the children of `level`, each every use from inside
     /// one to inside another, ordered by the two parts. A use inside one
-    /// child, or from or to a part outside `level`, is no link at this level.
+    /// child, or from or to a part outside `level`, is no link at this level,
+    /// and nor is a value passed to a parameter, which the call passing it
+    /// already counts between the same two parts.
     ///
     /// A use naming a part the tree does not hold is refused rather than
     /// dropped, since the counts would no longer be every use handed in.
@@ -177,6 +181,9 @@ impl Tree {
         let mut links: BTreeMap<(NodeId, NodeId), Link> = BTreeMap::new();
         for one in uses {
             self.check(one)?;
+            if one.kind == LinkKind::Passes {
+                continue;
+            }
             let ends = (
                 self.child_holding(level, &one.from),
                 self.child_holding(level, &one.to),
@@ -520,6 +527,20 @@ mod tests {
         assert_eq!(repo.tree.links_at(&path("mir"), &uses), Ok(Vec::new()));
         let inside = [exact(&repo.emit, &repo.emit, LinkKind::Calls, None)];
         assert_eq!(repo.tree.links_at(&path(""), &inside), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn a_value_passed_with_a_call_is_counted_once_as_the_call() {
+        let repo = repo();
+        let uses = [
+            exact(&repo.emit, &repo.check, LinkKind::Calls, None),
+            exact(&repo.emit, &repo.check, LinkKind::Passes, None),
+        ];
+
+        let links = repo.tree.links_at(&path(""), &uses).expect("in the tree");
+
+        assert_eq!(links.len(), 1);
+        assert_eq!(links[0].uses(), 1);
     }
 
     #[test]

@@ -167,8 +167,8 @@ fn a_dot_proto_file_is_claimed_by_protobuf() {
 /// The SHA-256 of the fixture's files stored one after another, in the
 /// order the README lists them, under the parser version that stores them so.
 const STORED: (&str, &str) = (
-    "proto/1",
-    "sha256:a03bcfeb2a11ae67f3213ac13082de6e96d05c37f75f64f9a93e4c4964a08b75",
+    "proto/2",
+    "sha256:1ed33e695ccf3ed3f13b24ab998c8dd36719f8242b47c2ff781781ec10c67acf",
 );
 
 #[test]

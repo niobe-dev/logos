@@ -8,10 +8,11 @@
 //! Only what Logos uses is kept: each document's path, its occurrences —
 //! the line and column, the symbol and whether it is defined, imported or
 //! used there, from the packed range or the typed one newer indexers write — and which symbols implement which. A symbol local to a
-//! function is left out, and one that is no symbol in Logos's form, an
-//! occurrence with no proper range and a document whose path is not a path
-//! inside the repository are counted and left out, so the rest still
-//! reads. A file that is not a whole index is refused, saying where.
+//! function, as a parameter or a variable is, is kept apart by the number
+//! the indexer gave it in the document, which names nothing outside it; one
+//! that is no symbol in Logos's form, an occurrence with no proper range
+//! and a document whose path is not a path inside the repository are
+//! counted and left out, so the rest still reads. A file that is not a whole index is refused, saying where.
 //!
 //! [`Document::encode`] writes a document back as a SCIP document of just
 //! those fields, which an index keeps and [`Document::decode`] reads with
@@ -118,7 +119,45 @@ pub struct Document {
     path: RepoPath,
     symbols: Vec<Symbol>,
     occurrences: Vec<Occurrence>,
+    locals: Vec<LocalOccurrence>,
     implementations: Vec<(u32, u32)>,
+}
+
+/// One place a symbol local to a function is named in a file: the indexer's
+/// `local 3`, by the number this document gives it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LocalOccurrence {
+    line: usize,
+    column: usize,
+    local: u32,
+    role: Role,
+}
+
+impl LocalOccurrence {
+    /// The line it starts on, counted from 1.
+    #[must_use]
+    pub const fn line(&self) -> usize {
+        self.line
+    }
+
+    /// The column it starts at, from 0, in the unit the indexer counts in.
+    #[must_use]
+    pub const fn column(&self) -> usize {
+        self.column
+    }
+
+    /// The local symbol it names, by its number in this document; the same
+    /// number in another document is another symbol.
+    #[must_use]
+    pub const fn local(&self) -> u32 {
+        self.local
+    }
+
+    /// What the naming does.
+    #[must_use]
+    pub const fn role(&self) -> Role {
+        self.role
+    }
 }
 
 /// One place a symbol is named in a file.
@@ -174,6 +213,13 @@ impl Document {
         &self.occurrences
     }
 
+    /// The occurrences of symbols local to a function, in the order the
+    /// indexer wrote them.
+    #[must_use]
+    pub fn locals(&self) -> &[LocalOccurrence] {
+        &self.locals
+    }
+
     /// The symbol an occurrence of this document names.
     #[must_use]
     pub fn symbol(&self, occurrence: &Occurrence) -> &Symbol {
@@ -189,7 +235,8 @@ impl Document {
     }
 
     /// This document with only the occurrences and implementations whose
-    /// symbols `keep` holds to, as an index keeps only its repository's own.
+    /// symbols `keep` holds to, as an index keeps only its repository's own,
+    /// and every local, which is always the document's own.
     #[must_use]
     pub fn only(&self, keep: impl Fn(&Symbol) -> bool) -> Self {
         let mut kept = Interned::default();
@@ -211,6 +258,7 @@ impl Document {
             path: self.path.clone(),
             symbols: kept.into_symbols(),
             occurrences,
+            locals: self.locals.clone(),
             implementations,
         }
     }
@@ -234,6 +282,17 @@ impl Document {
             };
             if role != 0 {
                 one.varint(3, role);
+            }
+            out.bytes(2, &one.bytes);
+        }
+        for local in &self.locals {
+            let mut one = Writer::default();
+            let line = u64::try_from(local.line - 1).unwrap_or(u64::MAX);
+            let column = u64::try_from(local.column).unwrap_or(u64::MAX);
+            one.packed(1, &[line, column, column]);
+            one.bytes(2, format!("local {}", local.local).as_bytes());
+            if local.role == Role::Definition {
+                one.varint(3, DEFINITION);
             }
             out.bytes(2, &one.bytes);
         }
@@ -407,14 +466,15 @@ impl Interned {
 struct Reading<'a> {
     interned: Interned,
     written: HashMap<&'a [u8], Option<u32>>,
+    locals: HashMap<&'a [u8], u32>,
 }
 
 /// What a symbol written in an index came to.
 enum Named {
     /// A symbol, by its place in the document's list.
     Symbol(u32),
-    /// A symbol local to a function, which Logos leaves out.
-    Local,
+    /// A symbol local to a function, by its number in the document.
+    Local(u32),
     /// Text that is no symbol in Logos's form.
     Unreadable,
 }
@@ -422,7 +482,8 @@ enum Named {
 impl<'a> Reading<'a> {
     fn symbol(&mut self, written: &'a [u8]) -> Named {
         if written.starts_with(b"local ") {
-            return Named::Local;
+            let next = u32::try_from(self.locals.len()).unwrap_or(u32::MAX);
+            return Named::Local(*self.locals.entry(written).or_insert(next));
         }
         let at = match self.written.get(written) {
             Some(&at) => at,
@@ -451,6 +512,7 @@ fn document(
     let mut path = None;
     let mut reading = Reading::default();
     let mut occurrences = Vec::new();
+    let mut locals = Vec::new();
     let mut implementations = Vec::new();
     let mut skipped = Skipped::default();
     while let Some((field, end, value)) = fields.next()? {
@@ -468,7 +530,10 @@ fn document(
                     occurrences.push(occurrence);
                     *room -= 1;
                 }
-                Read::Local => {}
+                Read::Local(local) => {
+                    locals.push(local);
+                    *room -= 1;
+                }
                 Read::Unreadable => skipped.symbols += 1,
                 Read::BadRange => skipped.ranges += 1,
             },
@@ -488,6 +553,7 @@ fn document(
             path,
             symbols: reading.interned.into_symbols(),
             occurrences,
+            locals,
             implementations,
         }),
         skipped,
@@ -503,7 +569,7 @@ const MULTI_LINE_RANGE: u64 = 9;
 /// What reading one occurrence came to.
 enum Read {
     Kept(Occurrence),
-    Local,
+    Local(LocalOccurrence),
     Unreadable,
     BadRange,
 }
@@ -539,11 +605,10 @@ fn occurrence<'a>(
             _ => {}
         }
     }
-    let at = match reading.symbol(symbol) {
-        Named::Symbol(at) => at,
-        Named::Local => return Ok(Read::Local),
-        Named::Unreadable => return Ok(Read::Unreadable),
-    };
+    let named = reading.symbol(symbol);
+    if let Named::Unreadable = named {
+        return Ok(Read::Unreadable);
+    }
     let start = match typed {
         Some(typed) => typed,
         None => range.as_deref().and_then(start),
@@ -556,12 +621,21 @@ fn occurrence<'a>(
         (0, _) => Role::Import,
         _ => Role::Definition,
     };
-    Ok(Read::Kept(Occurrence {
-        line,
-        column,
-        symbol: at,
-        role,
-    }))
+    Ok(match named {
+        Named::Symbol(at) => Read::Kept(Occurrence {
+            line,
+            column,
+            symbol: at,
+            role,
+        }),
+        Named::Local(local) => Read::Local(LocalOccurrence {
+            line,
+            column,
+            local,
+            role,
+        }),
+        Named::Unreadable => Read::Unreadable,
+    })
 }
 
 /// Where a range starts, its line counted from 1: three numbers on one
@@ -629,14 +703,14 @@ fn implemented<'a>(
         .into_iter()
         .filter_map(|symbol| match reading.symbol(symbol) {
             Named::Symbol(of) => Some((by, of)),
-            Named::Local | Named::Unreadable => None,
+            Named::Local(_) | Named::Unreadable => None,
         })
         .collect())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{MOST_OCCURRENCES, Role, ScipError, Skipped, read, read_within};
+    use super::{Document, LARGEST, MOST_OCCURRENCES, Role, ScipError, Skipped, read, read_within};
     use crate::wire::Writer;
 
     fn occurrence(range: &[u64], symbol: &str, roles: u64) -> Vec<u8> {
@@ -740,6 +814,64 @@ mod tests {
                 (1, 0, Role::Definition)
             ]
         );
+    }
+
+    #[test]
+    fn a_symbol_local_to_a_function_is_kept_apart_by_its_number_and_written_back_alike() {
+        let bytes = index(&[document(
+            "src/a.rs",
+            &[
+                occurrence(&[4, 7, 8], "local 3", 0x1),
+                occurrence(&[5, 4, 5], AREA, 0),
+                occurrence(&[6, 8, 9], "local 3", 0),
+                occurrence(&[6, 12, 13], "local 10", 0),
+            ],
+        )]);
+
+        let scip = read(&bytes).expect("a whole index");
+
+        let [only] = scip.documents() else {
+            panic!("one document kept");
+        };
+        let locals: Vec<(usize, usize, u32, Role)> = only
+            .locals()
+            .iter()
+            .map(|one| (one.line(), one.column(), one.local(), one.role()))
+            .collect();
+        assert_eq!(
+            locals,
+            [
+                (5, 7, 0, Role::Definition),
+                (7, 8, 0, Role::Reference),
+                (7, 12, 1, Role::Reference)
+            ]
+        );
+        assert_eq!(
+            only.occurrences().len(),
+            1,
+            "a local is none of the symbols"
+        );
+        assert_eq!(
+            Document::decode(&only.encode()).as_ref(),
+            Ok(only),
+            "an index keeps it as it was read"
+        );
+    }
+
+    #[test]
+    fn a_local_takes_room_among_the_occurrences_kept() {
+        let bytes = index(&[document(
+            "src/a.rs",
+            &[
+                occurrence(&[4, 7, 8], "local 3", 0x1),
+                occurrence(&[6, 8, 9], "local 3", 0),
+            ],
+        )]);
+
+        let scip = read_within(&bytes, LARGEST, 1).expect("a whole index");
+
+        assert_eq!(scip.skipped().bounded, 1);
+        assert_eq!(scip.documents()[0].locals().len(), 1);
     }
 
     /// An occurrence placed by the typed range newer indexers write in

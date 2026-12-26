@@ -56,7 +56,7 @@ use crate::{FileItems, Item, LARGEST, Manifest, Place, Span, Surroundings, Synta
 
 /// The version of what [`Go`] reads a file into: an index keys every Go
 /// store by it, so raising it has every Go file read again.
-pub const GO_PARSER: &str = "go/2";
+pub const GO_PARSER: &str = "go/3";
 
 /// The package manager a Go symbol names.
 const MANAGER: &str = "gomod";
@@ -242,6 +242,8 @@ fn read(source: &str, place: &Place, reading: Reading) -> Result<FileItems, Synt
         duplicates,
         unnamed,
         endpoints: Vec::new(),
+        parameters: None,
+        calls: Vec::new(),
     };
     if reading == Reading::Whole {
         file.endpoints = crate::routes::go(root, source.as_bytes(), &file);

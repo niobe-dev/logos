@@ -9,6 +9,12 @@
 //! A method called on a value, what a macro's arguments name and a path
 //! that is neither called nor a type are not read: their target needs the
 //! types a compiler works out.
+//!
+//! Every call is also kept with the arguments it passes, a method called on
+//! a value among them, for the call to be joined to the parameters its
+//! arguments bind to once its target is known; and each place a function's
+//! parameter's name is written in the function, outside a macro's
+//! arguments, is kept as a use of the parameter.
 
 use std::collections::{HashMap, HashSet};
 
@@ -17,6 +23,7 @@ use niobe_logos_core::link::LinkKind;
 use tree_sitter::Node;
 
 use crate::grammar::Grammar;
+use crate::parameter::{Argument, Call, Parameter};
 use crate::reference::{Candidate, Path, Reference, Root, Rule};
 
 /// The most paths one use is given, so a file of many glob imports costs
@@ -70,20 +77,34 @@ struct Leaf {
 }
 
 /// Reads the uses under `root`, a file that is `module` of its crate,
-/// each from the part `owners` names for the nearest node around it.
+/// each from the part `owners` names for the nearest node around it, and
+/// the calls it makes; each of `parameters` is given the lines its name is
+/// written on in its function.
 pub(super) fn read(
     grammar: &Grammar,
     source: &[u8],
     root: Node<'_>,
     module: &[&str],
     owners: &HashMap<usize, Symbol>,
-) -> Vec<Reference> {
+    parameters: &mut [Parameter],
+) -> (Vec<Reference>, Vec<Call>) {
+    let mut named: HashMap<Symbol, HashMap<String, usize>> = HashMap::new();
+    for (at, parameter) in parameters.iter().enumerate() {
+        named
+            .entry(parameter.function.clone())
+            .or_default()
+            .entry(parameter.symbol.name().as_str().to_owned())
+            .or_insert(at);
+    }
     let mut reading = Reading {
         grammar,
         source,
         owners,
         scopes: Vec::new(),
         references: Vec::new(),
+        calls: Vec::new(),
+        named,
+        parameter_uses: Vec::new(),
     };
     let file = reading.scope(
         root,
@@ -91,9 +112,14 @@ pub(super) fn read(
         None,
     );
     reading.walk(root, file);
+    for (at, line) in reading.parameter_uses {
+        if let Some(parameter) = parameters.get_mut(at) {
+            parameter.uses.push(line);
+        }
+    }
     let mut references = reading.references;
     references.sort_by_key(|reference| reference.line);
-    references
+    (references, reading.calls)
 }
 
 struct Reading<'a> {
@@ -102,14 +128,24 @@ struct Reading<'a> {
     owners: &'a HashMap<usize, Symbol>,
     scopes: Vec<Scope>,
     references: Vec<Reference>,
+    calls: Vec<Call>,
+    /// Each function's parameters, by name, with their places in the list
+    /// the reader handed in.
+    named: HashMap<Symbol, HashMap<String, usize>>,
+    /// Each parameter's place in that list and a line its name is written on.
+    parameter_uses: Vec<(usize, usize)>,
 }
 
 impl<'a> Reading<'a> {
     /// Visits every node under `root` in the order written, with a stack
     /// of its own, keeping the part and the scope each is in.
     fn walk(&mut self, root: Node<'_>, file: usize) {
-        let mut stack: Vec<(Node<'_>, Option<&'a Symbol>, usize)> = vec![(root, None, file)];
-        while let Some((node, owner, scope)) = stack.pop() {
+        // Each node is handed the node above it: asking tree-sitter for a
+        // node's parent walks down from the root, which a name nested deep
+        // would pay for with every name.
+        type Held<'t, 's> = (Node<'t>, Option<&'s Symbol>, usize, Option<Node<'t>>);
+        let mut stack: Vec<Held<'_, 'a>> = vec![(root, None, file, None)];
+        while let Some((node, owner, scope, parent)) = stack.pop() {
             let owner = self.owners.get(&node.id()).or(owner);
             let mut next: Vec<(Node<'_>, usize)> = Vec::new();
             match node.kind() {
@@ -142,7 +178,9 @@ impl<'a> Reading<'a> {
                         }
                     }
                 }
+                "identifier" | "self" => self.parameter_use(node, parent, owner),
                 "call_expression" => {
+                    self.call(node);
                     if let Some(mut function) = node.child_by_field_name("function") {
                         if function.kind() == "generic_function" {
                             next.extend(
@@ -153,6 +191,7 @@ impl<'a> Reading<'a> {
                             function = function.child_by_field_name("function").unwrap_or(function);
                         }
                         if matches!(function.kind(), "identifier" | "scoped_identifier") {
+                            self.parameter_use(function, Some(node), owner);
                             self.refer(LinkKind::Calls, function, owner, scope);
                         } else {
                             next.push((function, scope));
@@ -179,9 +218,80 @@ impl<'a> Reading<'a> {
             stack.extend(
                 next.into_iter()
                     .rev()
-                    .map(|(child, scope)| (child, owner, scope)),
+                    .map(|(child, scope)| (child, owner, scope, Some(node))),
             );
         }
+    }
+
+    /// Keeps `node`, a name written in the function `owner`, as a use of
+    /// the function's parameter of that name, where it is one: not the
+    /// parameter's own name, a name a `let` binds, a closure's parameter or
+    /// a segment of a path.
+    fn parameter_use(&mut self, node: Node<'_>, parent: Option<Node<'_>>, owner: Option<&Symbol>) {
+        let Some(named) = owner.and_then(|owner| self.named.get(owner)) else {
+            return;
+        };
+        let binds = parent.is_some_and(|parent| match parent.kind() {
+            "scoped_identifier"
+            | "scoped_type_identifier"
+            | "parameter"
+            | "self_parameter"
+            | "ref_pattern"
+            | "mut_pattern"
+            | "closure_parameters" => true,
+            "let_declaration" => parent.child_by_field_name("pattern") == Some(node),
+            _ => false,
+        });
+        if binds {
+            return;
+        }
+        let text = self.source.get(node.byte_range()).unwrap_or_default();
+        let at = std::str::from_utf8(text)
+            .ok()
+            .and_then(|text| named.get(text));
+        if let Some(at) = at {
+            self.parameter_uses
+                .push((*at, node.start_position().row.saturating_add(1)));
+        }
+    }
+
+    /// Keeps the call `node` with the arguments it passes, where it calls a
+    /// name: a function by its name or path, or a method on a value.
+    fn call(&mut self, node: Node<'_>) {
+        let Some(mut function) = node.child_by_field_name("function") else {
+            return;
+        };
+        if function.kind() == "generic_function" {
+            function = function.child_by_field_name("function").unwrap_or(function);
+        }
+        let (name, receiver) = match function.kind() {
+            "identifier" => (Some(function), false),
+            "scoped_identifier" => (function.child_by_field_name("name"), false),
+            "field_expression" => (function.child_by_field_name("field"), true),
+            _ => (None, false),
+        };
+        let Some(name) = name else {
+            return;
+        };
+        let arguments = node
+            .child_by_field_name("arguments")
+            .map_or_else(Vec::new, |list| {
+                let mut cursor = list.walk();
+                list.named_children(&mut cursor)
+                    .filter(|argument| {
+                        argument.kind() != "attribute_item"
+                            && !self.grammar.is_comment(argument.kind())
+                    })
+                    .map(|_| Argument::Positional)
+                    .collect()
+            });
+        self.calls.push(Call {
+            line: name.start_position().row.saturating_add(1),
+            name: String::from_utf8_lossy(self.source.get(name.byte_range()).unwrap_or_default())
+                .into_owned(),
+            receiver,
+            arguments,
+        });
     }
 
     /// A node's children but the one that names it, which is no use of

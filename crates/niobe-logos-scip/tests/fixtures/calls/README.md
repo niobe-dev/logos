@@ -128,6 +128,29 @@ reads the text alone, so it finds a call only where a path names the function: `
 | `report/build().` | `report/named/built().` | `report/named/built().` |
 | `report/describe().`, `report/named/built().`, `stats/of_squares().`, `stats/largest().` | none | none |
 
+## Parameters
+
+Each parameter whose pattern is one name, read by the syntax tier as a part under its function,
+with the lines its function's body names it on and each call passing a value to it. The compiler's
+uses of a parameter are the references to the local rust-analyzer defines where the parameter's
+name is written; a call passes a value to each parameter its arguments bind, a value written
+before a method's name binding `self`. The syntax tier reads the same uses from the text, and a
+value passed only by a call it found (`total(all)`); none of these are in the 30 references
+above, which leave out what is local to a function.
+
+| Parameter | Written | Line | Named on | Passed a value by |
+| --- | --- | --- | --- | --- |
+| `geometry/Shape#area().(self)` | `&self` | 11 | none | `geometry/total().` line 21, `stats/largest().` line 16 |
+| `geometry/total().(all)` | `all: &[T]` | 20 | 21 | `stats/of_squares().` line 11 |
+| `geometry/square/impl#[Square]new().(side)` | `side: u32` | 16 | 17 | `report/build().` line 10 |
+| `geometry/square/impl#[Square][Shape]area().(self)` | `&self` | 22 | 23 twice | `report/describe().` line 15 |
+| `report/describe().(square)` | `square: &Square` | 14 | 15 | none |
+| `stats/of_squares().(all)` | `all: &[Square]` | 10 | 11 | none |
+| `stats/largest().(all)` | `all: &[&dyn Shape]` | 15 | 16 | none |
+
+That is 7 parameters, 7 uses by their functions and 5 values passed, 12 uses beside the 30; a
+value passed rides on the call passing it, so none is a link of its own below.
+
 ## Links under `src`
 
 The 30 references above, each a use, rolled up to the children of `src`: the files `lib.rs`,

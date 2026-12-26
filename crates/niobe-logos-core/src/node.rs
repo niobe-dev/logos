@@ -28,6 +28,9 @@ pub enum NodeKind {
     Type,
     /// A function or a method.
     Function,
+    /// A parameter of a function, named by its symbol under the function's
+    /// and holding nothing.
+    Parameter,
 }
 
 impl NodeKind {
@@ -39,7 +42,9 @@ impl NodeKind {
             Self::File | Self::Namespace => {
                 matches!(child, Self::Namespace | Self::Type | Self::Function)
             }
-            Self::Type | Self::Function => matches!(child, Self::Type | Self::Function),
+            Self::Type => matches!(child, Self::Type | Self::Function),
+            Self::Function => matches!(child, Self::Type | Self::Function | Self::Parameter),
+            Self::Parameter => false,
         }
     }
 

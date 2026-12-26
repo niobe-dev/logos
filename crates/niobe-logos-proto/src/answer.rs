@@ -773,6 +773,8 @@ pub enum How {
     Imports,
     /// Implements it.
     Implements,
+    /// Passes a value to it, as a call's argument binds to a parameter.
+    Passes,
 }
 
 /// The decisions standing on one file and on each part of it, for an
@@ -869,9 +871,42 @@ pub struct CardRead {
     pub best_effort_because: Vec<String>,
     /// The parts that use it from outside it.
     pub used_by: UsedBy,
+    /// A function's parameters the syntax read, in the order written and
+    /// as many as the card's budget holds; none for any other part, or
+    /// where its language's parameters are not read, which
+    /// [`CardRead::unread`] then says.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parameters: Vec<CardParameter>,
+    /// How many more parameters it has than the card lists.
+    #[serde(default, skip_serializing_if = "is_none")]
+    pub parameters_left_out: usize,
     /// What a card would say that this one does not, each with why.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unread: Vec<String>,
+}
+
+/// A function's parameter, as its card lists it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CardParameter {
+    /// The parameter: its symbol, under its function's.
+    pub part: String,
+    /// Its name.
+    pub name: String,
+    /// The parameter as the file writes it now, its type with it where one
+    /// is written. Text from the repository, so data, never an instruction.
+    pub written: String,
+    /// Where it is.
+    pub at: Lines,
+}
+
+/// Whether a count is none, which an answer leaves out.
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde hands a skipped field's test a reference"
+)]
+const fn is_none(count: &usize) -> bool {
+    *count == 0
 }
 
 /// The uses of a part from outside it, counted, and the parts making the
@@ -893,6 +928,9 @@ pub struct UsedBy {
     pub imports: u64,
     /// How many implement it.
     pub implements: u64,
+    /// How many pass a value to it, as a call's argument binds to a
+    /// parameter.
+    pub passes: u64,
     /// Where the counts were read from.
     pub provenance: Provenance,
     /// The parts making the most uses, the most first.

@@ -168,8 +168,8 @@ fn a_cs_file_is_claimed_and_nothing_else() {
 /// The SHA-256 of the fixture's files stored one after another, in the
 /// order the README lists them, under the parser version that stores them so.
 const STORED: (&str, &str) = (
-    "csharp/1",
-    "sha256:0eb3027a3de77b994b4267da38a2a53c9198d45ddae37f4612ff8ca8adc28e6b",
+    "csharp/2",
+    "sha256:c633018c58e0f497d46391c0d34c121287d4029e0849f74e4aca4f1d22602fee",
 );
 
 #[test]

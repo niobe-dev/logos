@@ -54,7 +54,7 @@ use crate::{FileItems, Item, LARGEST, Manifest, Place, Span, Surroundings, Synta
 
 /// The version of what [`Swift`] reads a file into: an index keys every
 /// Swift store by it, so raising it has every Swift file read again.
-pub const SWIFT_PARSER: &str = "swift/1";
+pub const SWIFT_PARSER: &str = "swift/2";
 
 /// The manager every Swift symbol is named under.
 const MANAGER: &str = "swift";
@@ -186,6 +186,8 @@ fn read(source: &str, place: &Place) -> Result<FileItems, SyntaxError> {
         duplicates,
         unnamed,
         endpoints: Vec::new(),
+        parameters: None,
+        calls: Vec::new(),
     })
 }
 

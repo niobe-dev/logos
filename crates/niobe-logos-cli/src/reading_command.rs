@@ -12,7 +12,9 @@ use std::ffi::OsStr;
 use std::fmt::Write as _;
 
 use niobe_logos_core::printable::{Shape, defuse};
-use niobe_logos_proto::answer::{CardRead, FindRead, How, Known, Lines, Provenance, RefsRead};
+use niobe_logos_proto::answer::{
+    CardRead, FindRead, How, Known, Lines, Provenance, RefsRead, UsedBy,
+};
 use serde::Serialize;
 
 use niobe_logos_cli::reading;
@@ -103,6 +105,7 @@ pub(crate) fn card_written(card: &CardRead) -> String {
             line(&mut out, &format!("  {row}"), card.provenance);
         }
     }
+    parameters_written(&mut out, card);
     let used = &card.used_by;
     line(
         &mut out,
@@ -112,7 +115,7 @@ pub(crate) fn card_written(card: &CardRead) -> String {
             plural(used.parts as u64),
             grouped(used.uses),
             plural(used.uses),
-            kinds(used.calls, used.references, used.imports, used.implements),
+            kinds(used),
             grouped(used.exact)
         ),
         used.provenance,
@@ -147,6 +150,40 @@ pub(crate) fn card_written(card: &CardRead) -> String {
         line(&mut out, &format!("not read: {unread}"), card.provenance);
     }
     out
+}
+
+/// A card's parameters, one to a row, each as the file writes it.
+fn parameters_written(out: &mut String, card: &CardRead) {
+    if card.parameters.is_empty() {
+        return;
+    }
+    let count = card
+        .parameters
+        .len()
+        .saturating_add(card.parameters_left_out);
+    line(
+        out,
+        &format!("{count} parameter{}", plural(count as u64)),
+        card.provenance,
+    );
+    for parameter in &card.parameters {
+        line(
+            out,
+            &format!(
+                "  {}, at {}",
+                defuse(&parameter.written, Shape::Line, SIGNATURE_SHOWN),
+                place(&parameter.at)
+            ),
+            card.provenance,
+        );
+    }
+    if card.parameters_left_out > 0 {
+        line(
+            out,
+            &format!("  and {} more", card.parameters_left_out),
+            card.provenance,
+        );
+    }
 }
 
 /// The parts found, as text.
@@ -281,16 +318,18 @@ const fn how(how: How) -> &'static str {
         How::References => "names it",
         How::Imports => "imports it",
         How::Implements => "implements it",
+        How::Passes => "passes a value to it",
     }
 }
 
 /// The kinds of uses counted, those with none left out.
-fn kinds(calls: u64, references: u64, imports: u64, implements: u64) -> String {
+fn kinds(used: &UsedBy) -> String {
     let named: Vec<String> = [
-        (calls, "call", "calls"),
-        (references, "naming", "namings"),
-        (imports, "import", "imports"),
-        (implements, "implementation", "implementations"),
+        (used.calls, "call", "calls"),
+        (used.references, "naming", "namings"),
+        (used.imports, "import", "imports"),
+        (used.implements, "implementation", "implementations"),
+        (used.passes, "value passed", "values passed"),
     ]
     .into_iter()
     .filter(|(count, _, _)| *count > 0)

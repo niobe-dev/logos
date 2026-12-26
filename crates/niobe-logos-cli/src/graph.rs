@@ -46,6 +46,7 @@ use niobe_logos_syntax::{
 mod aliased;
 mod generated;
 mod jni;
+mod passed;
 
 /// What the index holds of a repository, read back to build its graph from.
 #[derive(Debug, Clone)]
@@ -367,10 +368,12 @@ pub fn build_with(
                     lines: &lines,
                 };
                 exact(file, read.document, &joining, &mut uses, &mut counts);
+                passed::exact(file, read.document, &tree, &mut uses);
             }
             Some(_) | None => {
                 counts.best_effort = counts.best_effort.saturating_add(1);
                 guessed.insert(file.path);
+                passed::best_effort(file, &tree, &mut uses);
             }
         }
     }
@@ -396,6 +399,8 @@ pub fn build_with(
     uses.extend(imported_paths(files, compiled, &parts, &aliased));
     uses.extend(http_paths(files, &parts));
     uses.extend(jni::uses(files, &parts));
+    let passes = passed::passes(files, &tree, &uses);
+    uses.extend(passes);
     Ok(Graph { tree, uses, counts })
 }
 
@@ -661,8 +666,8 @@ fn file_at(written: &str, present: &HashSet<&RepoPath>) -> Option<RepoPath> {
         })
 }
 
-/// The folders, files and parts of `files`, and the symbols of the parts
-/// kept. A part named as one an earlier file named already is left out,
+/// The folders, files and parts of `files`, each parameter under the
+/// function it is one of, and the symbols of the parts kept. A part named as one an earlier file named already is left out,
 /// since a tree holds a node once, and a part it holds is held by its own
 /// file instead, as a member of a C# type's second `partial` part is.
 fn nodes(
@@ -717,6 +722,23 @@ fn nodes(
             };
             let id = NodeId::Symbol(Box::new(item.symbol().clone()));
             nodes.push(node(id, item.kind(), Some(parent))?);
+        }
+        for parameter in file.items.parameters().unwrap_or_default() {
+            let function = parameter.function();
+            let holds = kept.contains(function)
+                && kinds
+                    .get(function)
+                    .is_some_and(|kind| kind.holds(NodeKind::Parameter));
+            if !holds {
+                continue;
+            }
+            if !parts.insert(parameter.symbol().clone()) {
+                counts.duplicates = counts.duplicates.saturating_add(1);
+                continue;
+            }
+            let id = NodeId::Symbol(Box::new(parameter.symbol().clone()));
+            let parent = NodeId::Symbol(Box::new(function.clone()));
+            nodes.push(node(id, NodeKind::Parameter, Some(parent))?);
         }
     }
     Ok((nodes, parts))
@@ -1450,11 +1472,13 @@ fn imported_on(lines: &Lines<'_>, line: usize) -> Option<LinkKind> {
 fn kind(written: Option<LinkKind>, symbol: &Symbol, function: bool) -> LinkKind {
     match written {
         Some(kind @ (LinkKind::Imports | LinkKind::Implements)) => kind,
-        Some(LinkKind::Calls | LinkKind::References) | None => match symbol.descriptors().last() {
-            Descriptor::Method { .. } => LinkKind::Calls,
-            _ if function => LinkKind::Calls,
-            _ => LinkKind::References,
-        },
+        Some(LinkKind::Calls | LinkKind::References | LinkKind::Passes) | None => {
+            match symbol.descriptors().last() {
+                Descriptor::Method { .. } => LinkKind::Calls,
+                _ if function => LinkKind::Calls,
+                _ => LinkKind::References,
+            }
+        }
     }
 }
 
@@ -1505,7 +1529,9 @@ fn holder<'a>(tree: &'a Tree, id: &NodeId) -> Option<&'a NodeId> {
         match at.kind() {
             NodeKind::File | NodeKind::Namespace => return Some(at.id()),
             NodeKind::Folder => return None,
-            NodeKind::Type | NodeKind::Function => at = tree.get(at.parent()?)?,
+            NodeKind::Type | NodeKind::Function | NodeKind::Parameter => {
+                at = tree.get(at.parent()?)?;
+            }
         }
     }
 }

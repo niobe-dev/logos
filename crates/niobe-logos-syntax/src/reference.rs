@@ -161,11 +161,14 @@ pub enum Rule {
     /// The file a module's import names by the name of a package of the
     /// repository's workspace, read from the `package.json` naming it.
     WorkspacePackage,
+    /// A name a function's body writes that its parameter of that name
+    /// binds, read without the scopes a `let` or a closure opens inside it.
+    ParameterName,
 }
 
 impl Rule {
     /// Every rule, for a test to hold each label to [`Label::new`].
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::UseDeclaration,
         Self::ImportedName,
         Self::GlobImport,
@@ -184,6 +187,7 @@ impl Rule {
         Self::GeneratedFrom,
         Self::ImportAlias,
         Self::WorkspacePackage,
+        Self::ParameterName,
     ];
 
     /// The words the rule is shown by.
@@ -208,6 +212,7 @@ impl Rule {
             Self::GeneratedFrom => "generated-from",
             Self::ImportAlias => "import-alias",
             Self::WorkspacePackage => "workspace-package",
+            Self::ParameterName => "parameter-name",
         }
     }
 

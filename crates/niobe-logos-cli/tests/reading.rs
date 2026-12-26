@@ -131,7 +131,6 @@ fn a_card_says_what_a_type_is_who_uses_it_the_most_first_and_that_a_compiler_rea
             "  src/report.rs, a file: 1 use, exact",
             "  and 5 more parts",
             "exact: a compiler read every file as it is now",
-            "not read: parameters and their types: Logos reads parts down to functions and types, and no further",
         ]
     );
 }
@@ -227,6 +226,61 @@ fn refs_lists_every_use_where_it_is_written_and_how() {
 }
 
 #[test]
+fn a_functions_card_lists_its_parameters_as_written_and_says_nothing_of_them_unread() {
+    let scratch = Scratch::new();
+    let bin = compiled(&scratch);
+
+    let text = printed(&scratch, &bin, &["card", "total"]);
+
+    assert_eq!(
+        facts(&text),
+        [
+            "function cargo repo . geometry/total()., in src/geometry.rs",
+            "  at src/geometry.rs:19-23",
+            "  pub fn total<T: Shape>(all: &[T]) -> u32",
+            "1 parameter",
+            "  all: &[T], at src/geometry.rs:20",
+            "used by 2 parts, 2 uses: 1 call, 1 import; 2 read by a compiler",
+            "  src/stats.rs, a file: 1 use, exact",
+            "  cargo repo . stats/of_squares()., a function: 1 use, exact",
+            "exact: a compiler read every file as it is now",
+        ],
+        "the value `of_squares` passes rides on its call, counted once"
+    );
+    let card = json(&printed(&scratch, &bin, &["card", "total", "--json"]));
+    assert_eq!(
+        card["parameters"][0]["part"],
+        "cargo repo . geometry/total().(all)"
+    );
+    assert_eq!(card["parameters"][0]["written"], "all: &[T]");
+    assert!(card.get("unread").is_none(), "{card}");
+}
+
+#[test]
+fn refs_of_a_parameter_lists_its_functions_uses_of_it_and_each_call_passing_it_a_value() {
+    let scratch = Scratch::new();
+    let bin = compiled(&scratch);
+    let all = "cargo repo . geometry/total().(all)";
+
+    let text = printed(&scratch, &bin, &["refs", all]);
+
+    assert_eq!(
+        facts(&text),
+        [
+            "2 uses of parameter cargo repo . geometry/total().(all), 2 read by a compiler",
+            "  src/geometry.rs:21  cargo repo . geometry/total(). names it, exact",
+            "  src/stats.rs:11  cargo repo . stats/of_squares(). passes a value to it, exact",
+            "exact: a compiler read every file as it is now",
+        ]
+    );
+    let card = json(&printed(&scratch, &bin, &["card", all, "--json"]));
+    assert_eq!(card["kind"], "parameter");
+    assert_eq!(card["signature"], "all: &[T]");
+    assert_eq!(card["used_by"]["passes"], 1);
+    assert!(card.get("unread").is_none(), "{card}");
+}
+
+#[test]
 fn a_name_two_parts_carry_lists_both_rather_than_pick_one() {
     let scratch = Scratch::new();
     let bin = compiled(&scratch);
@@ -260,8 +314,9 @@ fn find_ranks_a_name_that_is_the_text_first_then_one_opening_with_it() {
     assert_eq!(
         facts(&text),
         [
-            "3 parts named with `SQUARE`",
+            "4 parts named with `SQUARE`",
             "  type cargo repo . geometry/square/Square#, at src/geometry/square.rs:8-12",
+            "  parameter cargo repo . report/describe().(square), at src/report.rs:14",
             "  file src/geometry/square.rs",
             "  function cargo repo . stats/of_squares()., at src/stats.rs:9-12",
         ]
@@ -295,7 +350,10 @@ fn every_answer_as_json_holds_to_the_published_schema() {
     assert_eq!(refs["refs"][6]["through"], "src/facade.rs");
 
     let found = json(&printed(&scratch, &bin, &["find", "s", "--json"]));
-    assert_eq!(found["total"], 14);
+    assert_eq!(
+        found["total"], 18,
+        "self twice, side and square are parameters"
+    );
     assert_eq!(found["left_out"], 0);
 }
 

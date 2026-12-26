@@ -292,6 +292,8 @@ impl Language for Described {
             duplicates,
             unnamed,
             endpoints: Vec::new(),
+            parameters: None,
+            calls: Vec::new(),
         })
     }
 }

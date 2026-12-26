@@ -14,12 +14,12 @@
 )]
 
 use niobe_logos_proto::answer::{
-    AgentEdits, AttentionRead, Boxes, CardRead, ChangedSince, Code, CommitSeen, Compiler, Decided,
-    Decision, Decisions, Drawing, DrawnBox, DrawnGraph, DrawnLine, Edits, FindRead, Found,
-    Generated, GraphRead, Held, How, Introduced, Kept, Known, Landed, LeftOut, Lines, Link,
-    LinkEnds, Linked, Mark, Marked, Matrix, NodeRead, Part, Place, Proof, ProofQuoted, ProofStands,
-    Proofs, Provenance, Quoted, QuotedText, Ref, RefsRead, RuleHeld, Standing, Tier, TokenRow,
-    Totals, Unread, UsedBy, User, Whose, Work, WorkRow,
+    AgentEdits, AttentionRead, Boxes, CardParameter, CardRead, ChangedSince, Code, CommitSeen,
+    Compiler, Decided, Decision, Decisions, Drawing, DrawnBox, DrawnGraph, DrawnLine, Edits,
+    FindRead, Found, Generated, GraphRead, Held, How, Introduced, Kept, Known, Landed, LeftOut,
+    Lines, Link, LinkEnds, Linked, Mark, Marked, Matrix, NodeRead, Part, Place, Proof, ProofQuoted,
+    ProofStands, Proofs, Provenance, Quoted, QuotedText, Ref, RefsRead, RuleHeld, Standing, Tier,
+    TokenRow, Totals, Unread, UsedBy, User, Whose, Work, WorkRow,
 };
 use niobe_logos_proto::ask::{By, Committed, Decide, Graph, Node, ServeDecide};
 use niobe_logos_proto::budget::Spend;
@@ -381,6 +381,7 @@ fn card(full: bool) -> CardRead {
             references: 0,
             imports: 0,
             implements: 0,
+            passes: 0,
             provenance: Provenance::Derived,
             users: vec![User {
                 part: "src/report.rs".to_owned(),
@@ -392,6 +393,17 @@ fn card(full: bool) -> CardRead {
             }],
             left_out: 1,
         },
+        parameters: if full {
+            vec![CardParameter {
+                part: "rust . shapes 0.1.0 shapes/area().(width)".to_owned(),
+                name: "width".to_owned(),
+                written: "width: u32".to_owned(),
+                at: lines(),
+            }]
+        } else {
+            Vec::new()
+        },
+        parameters_left_out: usize::from(full),
         unread: if full {
             vec!["parameters: not read".to_owned()]
         } else {
@@ -556,6 +568,9 @@ fn an_answer_with_a_field_its_schema_does_not_name_breaks_it() {
         .expect("an object")
         .remove("provenance");
     fails(ANSWERS_SCHEMA, &unsaid);
+    let mut none_left = written(&card(true));
+    none_left["parameters_left_out"] = json!(0);
+    fails(ANSWERS_SCHEMA, &none_left);
     let mut how = written(&refs(false));
     how["refs"][0]["how"] = json!("borrows");
     fails(ANSWERS_SCHEMA, &how);

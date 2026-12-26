@@ -25,7 +25,7 @@ use crate::language::{Language, Reading};
 use crate::{FileItems, Item, LARGEST, Manifest, Place, Span, Surroundings, SyntaxError};
 
 /// The Prisma reader's version and the form a file is kept in.
-pub const PRISMA_PARSER: &str = "prisma/1";
+pub const PRISMA_PARSER: &str = "prisma/2";
 
 /// The manager every Prisma part is named under.
 const MANAGER: &str = "prisma";
@@ -110,6 +110,8 @@ fn read(source: &str) -> Result<FileItems, SyntaxError> {
         duplicates,
         unnamed,
         endpoints: Vec::new(),
+        parameters: None,
+        calls: Vec::new(),
     })
 }
 

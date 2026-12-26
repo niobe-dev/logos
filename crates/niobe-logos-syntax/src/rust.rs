@@ -32,6 +32,7 @@ use tree_sitter::{Node, Parser};
 
 use crate::grammar::{Grammar, RUST, Shape};
 use crate::language::{Arguments, Directory, Indexer, Language, Reading};
+use crate::parameter::{self, NamePlace, Parameter};
 use crate::tokens::{feed, last_row, written};
 use crate::{
     FileItems, Item, LARGEST, PARSER, Place, ReadFile, Resolution, Span, Surroundings, SyntaxError,
@@ -160,21 +161,31 @@ fn read(
         unnamed: 0,
         surfaces: HashMap::new(),
         owners: HashMap::new(),
+        parameters: Vec::new(),
     };
     let root = tree.root_node();
     let surface = reader.surfaces(root);
     reader.walk(root, prefix);
-    let references = match reading {
-        Reading::Whole => uses::read(reader.grammar, reader.source, root, module, &reader.owners),
-        Reading::Parts => Vec::new(),
+    let (references, calls) = match reading {
+        Reading::Whole => uses::read(
+            reader.grammar,
+            reader.source,
+            root,
+            module,
+            &reader.owners,
+            &mut reader.parameters,
+        ),
+        Reading::Parts => (Vec::new(), Vec::new()),
     };
     let Reader {
         mut items,
         duplicates,
         unnamed,
+        mut parameters,
         ..
     } = reader;
     items.sort_by_key(|item| item.span.bytes.start);
+    parameters.sort_by_key(|parameter| parameter.span.bytes.start);
     let mut file = FileItems {
         package: package.to_owned(),
         module: module.iter().map(|part| (*part).to_owned()).collect(),
@@ -184,6 +195,8 @@ fn read(
         duplicates,
         unnamed,
         endpoints: Vec::new(),
+        parameters: Some(parameters),
+        calls,
     };
     if reading == Reading::Whole {
         file.endpoints = crate::routes::rust(root, source.as_bytes(), &file);
@@ -211,6 +224,8 @@ struct Reader<'a> {
     surfaces: HashMap<usize, Sha256>,
     /// The part each item's node is, by the node's id.
     owners: HashMap<usize, Symbol>,
+    /// The parameters of the functions read, in the order read.
+    parameters: Vec<Parameter>,
 }
 
 impl Reader<'_> {
@@ -302,6 +317,9 @@ impl Reader<'_> {
             scope.parent.clone(),
         );
         self.items.push(item);
+        if kind == NodeKind::Function {
+            self.read_parameters(node, &symbol);
+        }
         self.owners.insert(node.id(), symbol.clone());
         let inner = Scope {
             prefix: descriptors,
@@ -311,6 +329,62 @@ impl Reader<'_> {
         match shape {
             Shape::Namespace | Shape::Trait => body.map(|body| (body, inner)),
             Shape::Type | Shape::Function | Shape::Impl => None,
+        }
+    }
+
+    /// The parameters of the function `node`, named under `function`: each
+    /// written as a pattern naming one value, `self` among them, is a part,
+    /// and every one keeps its place, so the arguments after a pattern
+    /// naming several values still bind where Rust binds them.
+    fn read_parameters(&mut self, node: Node<'_>, function: &Symbol) {
+        let Some(list) = node.child_by_field_name("parameters") else {
+            return;
+        };
+        let mut cursor = list.walk();
+        let declared = list.named_children(&mut cursor).filter(|child| {
+            matches!(
+                child.kind(),
+                "self_parameter" | "parameter" | "variadic_parameter"
+            )
+        });
+        for (position, declared) in declared.enumerate() {
+            let (name, receiver, rest) = match declared.kind() {
+                "self_parameter" => (named_child(declared, "self"), true, false),
+                "variadic_parameter" => (declared.child_by_field_name("pattern"), false, true),
+                _ => (
+                    declared.child_by_field_name("pattern").and_then(one_name),
+                    false,
+                    false,
+                ),
+            };
+            let Some(name) = name else {
+                continue;
+            };
+            let text =
+                String::from_utf8_lossy(self.source.get(name.byte_range()).unwrap_or_default());
+            let Some(symbol) = Name::new(&text)
+                .ok()
+                .and_then(|name| function.child(Descriptor::Parameter(name)).ok())
+            else {
+                continue;
+            };
+            let written =
+                String::from_utf8_lossy(self.source.get(declared.byte_range()).unwrap_or_default());
+            self.parameters.push(Parameter {
+                symbol,
+                function: function.clone(),
+                position,
+                receiver,
+                rest,
+                span: Span {
+                    first_line: declared.start_position().row.saturating_add(1),
+                    last_line: last_row(declared).saturating_add(1),
+                    bytes: declared.byte_range(),
+                },
+                written: parameter::bounded(written.trim()),
+                name: NamePlace::of(name, self.source),
+                uses: Vec::new(),
+            });
         }
     }
 
@@ -352,7 +426,11 @@ impl Reader<'_> {
         });
         let surface_hash = match kind {
             NodeKind::Namespace => body.and_then(|body| self.surfaces.get(&body.id()).copied()),
-            NodeKind::Folder | NodeKind::File | NodeKind::Type | NodeKind::Function => None,
+            NodeKind::Folder
+            | NodeKind::File
+            | NodeKind::Type
+            | NodeKind::Function
+            | NodeKind::Parameter => None,
         };
         Item {
             symbol,
@@ -642,5 +720,22 @@ impl Reader<'_> {
         } else {
             Vec::new()
         }
+    }
+}
+
+/// The child of `node` of `kind`, where it has one.
+fn named_child<'t>(node: Node<'t>, kind: &str) -> Option<Node<'t>> {
+    let mut cursor = node.walk();
+    node.named_children(&mut cursor)
+        .find(|child| child.kind() == kind)
+}
+
+/// The name a parameter's pattern binds, where it binds one: `x`, `mut x`,
+/// `ref x`; `None` for `_` or a pattern naming several values.
+fn one_name(pattern: Node<'_>) -> Option<Node<'_>> {
+    match pattern.kind() {
+        "identifier" => Some(pattern),
+        "ref_pattern" | "mut_pattern" => named_child(pattern, "identifier"),
+        _ => None,
     }
 }

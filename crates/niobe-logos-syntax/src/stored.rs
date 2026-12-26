@@ -10,9 +10,11 @@
 //! the index keys each store by [`PARSER`], so a store is only ever read by
 //! the reader that wrote it. Reading never trusts a length: each is held to
 //! the bytes left before anything is reserved for it, and bytes left over
-//! after a whole store refuse it. A file's routes come last and only where
-//! it has any, so a store of a file with none is the bytes it was before
-//! routes were read; a count of none is therefore refused.
+//! after a whole store refuse it. A file's routes come last but one, as a
+//! count and each route, and its parameters and calls last, after `0`
+//! where its reader reads no parameters and `1` where it does: both are
+//! always written, so a store cut short anywhere is refused rather than
+//! read as one with fewer sections.
 
 use std::fmt;
 use std::ops::Range;
@@ -20,6 +22,7 @@ use std::ops::Range;
 use niobe_logos_core::link::LinkKind;
 use niobe_logos_core::{NodeKind, Sha256, Symbol};
 
+use crate::parameter::{Argument, Call, NamePlace, Parameter};
 use crate::reference::{Candidate, Path, Reference, Root, Rule};
 use crate::routes::{Endpoint, Role};
 use crate::{FileItems, Item, Span};
@@ -27,7 +30,7 @@ use crate::{FileItems, Item, Span};
 /// The version of what [`crate::read_rust`] reads a file into and how it is
 /// stored. An index keys every store by it, so raising it has every file
 /// read again; `tests/stored.rs` holds the fixture's store to the version.
-pub const PARSER: &str = "rust/3";
+pub const PARSER: &str = "rust/4";
 
 impl FileItems {
     /// The bytes an index keeps for this file.
@@ -47,11 +50,18 @@ impl FileItems {
         out.count(self.duplicates.len());
         self.duplicates.iter().for_each(|symbol| out.symbol(symbol));
         out.count(self.unnamed);
-        if !self.endpoints.is_empty() {
-            out.count(self.endpoints.len());
-            self.endpoints
+        out.count(self.endpoints.len());
+        self.endpoints
+            .iter()
+            .for_each(|endpoint| out.endpoint(endpoint));
+        out.tag(u8::from(self.parameters.is_some()));
+        if let Some(parameters) = &self.parameters {
+            out.count(parameters.len());
+            parameters
                 .iter()
-                .for_each(|endpoint| out.endpoint(endpoint));
+                .for_each(|parameter| out.parameter(parameter));
+            out.count(self.calls.len());
+            self.calls.iter().for_each(|call| out.call(call));
         }
         out.bytes
     }
@@ -67,9 +77,13 @@ impl FileItems {
         let surface = read.hash()?;
         let duplicates = read.many(Reader::symbol)?;
         let unnamed = read.count()?;
-        let endpoints = match read.left() {
-            0 => Vec::new(),
-            _ => read.endpoints()?,
+        let endpoints = read.many(Reader::endpoint)?;
+        let (parameters, calls) = match read.flag()? {
+            false => (None, Vec::new()),
+            true => (
+                Some(read.many(Reader::parameter)?),
+                read.many(Reader::call)?,
+            ),
         };
         match read.at == bytes.len() {
             true => Ok(Self {
@@ -81,6 +95,8 @@ impl FileItems {
                 duplicates,
                 unnamed,
                 endpoints,
+                parameters,
+                calls,
             }),
             false => Err(Undecodable { at: read.at }),
         }
@@ -178,6 +194,41 @@ impl Writer {
         self.maybe(endpoint.method.as_ref(), |out, method| out.text(method));
         self.count(endpoint.path.len());
         endpoint.path.iter().for_each(|segment| self.text(segment));
+    }
+
+    fn parameter(&mut self, parameter: &Parameter) {
+        self.symbol(&parameter.symbol);
+        self.symbol(&parameter.function);
+        self.count(parameter.position);
+        self.tag(u8::from(parameter.receiver) | (u8::from(parameter.rest) << 1));
+        self.count(parameter.span.first_line);
+        self.count(parameter.span.last_line);
+        self.count(parameter.span.bytes.start);
+        self.count(parameter.span.bytes.end);
+        self.text(&parameter.written);
+        self.count(parameter.name.line);
+        self.count(parameter.name.utf8);
+        self.count(parameter.name.utf16);
+        self.count(parameter.name.utf32);
+        self.count(parameter.uses.len());
+        parameter.uses.iter().for_each(|line| self.count(*line));
+    }
+
+    fn call(&mut self, call: &Call) {
+        self.count(call.line);
+        self.text(&call.name);
+        self.tag(u8::from(call.receiver));
+        self.count(call.arguments.len());
+        for argument in &call.arguments {
+            match argument {
+                Argument::Positional => self.tag(0),
+                Argument::Keyword(name) => {
+                    self.tag(1);
+                    self.text(name);
+                }
+                Argument::Spread => self.tag(2),
+            }
+        }
     }
 
     fn reference(&mut self, reference: &Reference) {
@@ -377,14 +428,76 @@ impl Reader<'_> {
         })
     }
 
-    /// The routes a store ends with, where it has any: written only then,
-    /// so a count of none is not a store's.
-    fn endpoints(&mut self) -> Result<Vec<Endpoint>, Undecodable> {
+    /// The routes, where the store has any or parameters follow them:
+    /// written only then, so a count of none with nothing after it is not
+    /// a store's.
+    fn flag(&mut self) -> Result<bool, Undecodable> {
         let start = self.at;
-        let endpoints = self.many(Self::endpoint)?;
-        match endpoints.is_empty() {
-            true => Err(Undecodable { at: start }),
-            false => Ok(endpoints),
+        match self.tag()? {
+            0 => Ok(false),
+            1 => Ok(true),
+            _ => {
+                self.at = start;
+                self.refused()
+            }
+        }
+    }
+
+    fn parameter(&mut self) -> Result<Parameter, Undecodable> {
+        let symbol = self.symbol()?;
+        let function = self.symbol()?;
+        let position = self.count()?;
+        let start = self.at;
+        let flags = self.tag()?;
+        if flags > 0b11 {
+            return Err(Undecodable { at: start });
+        }
+        Ok(Parameter {
+            symbol,
+            function,
+            position,
+            receiver: flags & 1 == 1,
+            rest: flags & 0b10 == 0b10,
+            span: self.span()?,
+            written: self.text()?,
+            name: NamePlace {
+                line: self.count()?,
+                utf8: self.count()?,
+                utf16: self.count()?,
+                utf32: self.count()?,
+            },
+            uses: self.many(Self::count)?,
+        })
+    }
+
+    fn call(&mut self) -> Result<Call, Undecodable> {
+        let line = self.count()?;
+        let name = self.text()?;
+        let receiver = match self.tag()? {
+            0 => false,
+            1 => true,
+            _ => {
+                self.at = self.at.saturating_sub(1);
+                return self.refused();
+            }
+        };
+        Ok(Call {
+            line,
+            name,
+            receiver,
+            arguments: self.many(Self::argument)?,
+        })
+    }
+
+    fn argument(&mut self) -> Result<Argument, Undecodable> {
+        match self.tag()? {
+            0 => Ok(Argument::Positional),
+            1 => self.text().map(Argument::Keyword),
+            2 => Ok(Argument::Spread),
+            _ => {
+                self.at = self.at.saturating_sub(1);
+                self.refused()
+            }
         }
     }
 
@@ -415,6 +528,7 @@ const fn node_kind(kind: NodeKind) -> u8 {
         NodeKind::Namespace => 2,
         NodeKind::Type => 3,
         NodeKind::Function => 4,
+        NodeKind::Parameter => 5,
     }
 }
 
@@ -425,6 +539,7 @@ const fn node_kind_of(tag: u8) -> Option<NodeKind> {
         2 => Some(NodeKind::Namespace),
         3 => Some(NodeKind::Type),
         4 => Some(NodeKind::Function),
+        5 => Some(NodeKind::Parameter),
         _ => None,
     }
 }
@@ -435,6 +550,7 @@ const fn link_kind(kind: LinkKind) -> u8 {
         LinkKind::References => 1,
         LinkKind::Imports => 2,
         LinkKind::Implements => 3,
+        LinkKind::Passes => 4,
     }
 }
 
@@ -444,6 +560,7 @@ const fn link_kind_of(tag: u8) -> Option<LinkKind> {
         1 => Some(LinkKind::References),
         2 => Some(LinkKind::Imports),
         3 => Some(LinkKind::Implements),
+        4 => Some(LinkKind::Passes),
         _ => None,
     }
 }
@@ -483,6 +600,7 @@ const fn rule(rule: Rule) -> u8 {
         Rule::GeneratedFrom => 15,
         Rule::ImportAlias => 16,
         Rule::WorkspacePackage => 17,
+        Rule::ParameterName => 18,
     }
 }
 

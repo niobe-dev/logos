@@ -59,7 +59,7 @@ mod compile;
 
 /// The version of what [`CSharp`] reads a file into: an index keys every
 /// C# store by it, so raising it has every C# file read again.
-pub const CSHARP_PARSER: &str = "csharp/1";
+pub const CSHARP_PARSER: &str = "csharp/2";
 
 /// The package manager a C# symbol names.
 const MANAGER: &str = "nuget";
@@ -233,6 +233,8 @@ fn read(source: &str) -> Result<FileItems, SyntaxError> {
         duplicates,
         unnamed,
         endpoints: Vec::new(),
+        parameters: None,
+        calls: Vec::new(),
     })
 }
 

@@ -165,8 +165,8 @@ fn a_dot_graphql_or_dot_gql_file_is_claimed_by_graphql() {
 /// The SHA-256 of the fixture's files stored one after another, in the
 /// order the README lists them, under the parser version that stores them so.
 const STORED: (&str, &str) = (
-    "graphql/1",
-    "sha256:55d5ea52ded8838640a012b070d23cfbb95ba32ab83a413cf76331f833e6285b",
+    "graphql/2",
+    "sha256:59d96f8a254d4e170438a2a515b682011f3e4e1882896ab7ce3b8d6bde9b6274",
 );
 
 #[test]

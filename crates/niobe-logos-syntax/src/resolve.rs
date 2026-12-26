@@ -250,6 +250,10 @@ impl Index {
 
 impl Package {
     fn add(&mut self, symbol: &niobe_logos_core::Symbol, kind: NodeKind) {
+        // A parameter is named inside its function alone, never by a path.
+        if kind == NodeKind::Parameter {
+            return;
+        }
         let descriptors: Vec<&Descriptor> = symbol.descriptors().iter().collect();
         let id = NodeId::Symbol(Box::new(symbol.clone()));
         if let Some(at) = descriptors.iter().position(
@@ -290,7 +294,7 @@ impl Package {
             .map(|descriptor| descriptor.name().as_str().to_owned())
             .collect();
         let map = match kind {
-            NodeKind::Function => &mut self.values,
+            NodeKind::Function | NodeKind::Parameter => &mut self.values,
             NodeKind::Folder | NodeKind::File | NodeKind::Namespace | NodeKind::Type => {
                 &mut self.types
             }
@@ -314,6 +318,9 @@ impl Package {
                 let both: Vec<NodeId> = types.iter().chain(values).cloned().collect();
                 one(&both, rule)
             }
+            // What a call passes is joined to its parameters from the call,
+            // never resolved from a path.
+            LinkKind::Passes => Reach::None,
         }
     }
 

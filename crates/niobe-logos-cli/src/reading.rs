@@ -16,15 +16,16 @@
 //! holding the graph answers without reading the repository again; naming
 //! a part, and refusing a name several parts carry, is the caller's.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use niobe_logos_core::link::{Known as CoreKnown, LinkKind, Route, Use};
 use niobe_logos_core::node::{NodeKind, Tree};
 use niobe_logos_core::{NodeId, RepoPath};
 use niobe_logos_proto::answer::{
-    CardRead, FindRead, Found, How, Known, Lines, Provenance, Ref, RefsRead, UsedBy, User,
+    CardParameter, CardRead, FindRead, Found, How, Known, Lines, Provenance, Ref, RefsRead, UsedBy,
+    User,
 };
-use niobe_logos_syntax::Item;
+use niobe_logos_syntax::{FileItems, Item, Parameter, Span};
 
 use crate::graph::{Graph, Loaded};
 
@@ -37,13 +38,16 @@ pub const FOUND_SHOWN: usize = 50;
 /// The most uses `refs` lists.
 pub const REFS_SHOWN: usize = 200;
 
+/// The most parameters a card lists.
+pub const PARAMETERS_SHOWN: usize = 50;
+
 /// The most characters of a signature an answer carries.
 const SIGNATURE_MOST: usize = 2_000;
 
-/// What no card says yet, and why: Logos reads a file's parts down to its
-/// functions and types.
-const PARAMETERS_UNREAD: &str =
-    "parameters and their types: Logos reads parts down to functions and types, and no further";
+/// What a card of a part in a file whose language Logos reads no
+/// parameters of does not say, and why.
+const PARAMETERS_UNREAD: &str = "parameters and their types: Logos reads this language's parts \
+     down to functions and types, and no further";
 
 /// A kind of part in the word every answer names it by.
 #[must_use]
@@ -54,6 +58,7 @@ pub const fn kind(kind: NodeKind) -> &'static str {
         NodeKind::Namespace => "module",
         NodeKind::Type => "type",
         NodeKind::Function => "function",
+        NodeKind::Parameter => "parameter",
     }
 }
 
@@ -64,24 +69,53 @@ pub fn card(loaded: &Loaded, graph: &Graph, id: &NodeId) -> Option<CardRead> {
     let tree = graph.tree();
     let node = tree.get(id)?;
     let file = file_of(tree, id);
-    let item = file.as_ref().and_then(|path| item_in(loaded, path, id));
+    let read = file.as_ref().and_then(|path| read_in(loaded, path));
+    let held = read.and_then(|(path, items)| held(items, id).map(|held| (path, held)));
     let uses = uses_into(tree, graph.uses(), id);
     let grade = Grade::of(loaded, graph, file.as_ref(), &uses);
-    let unread = match node.kind().by_path() {
-        true => Vec::new(),
-        false => vec![PARAMETERS_UNREAD.to_owned()],
+    let parameters_read = read.and_then(|(_, items)| items.parameters());
+    let unread = match node.kind() {
+        NodeKind::Folder | NodeKind::File | NodeKind::Parameter => Vec::new(),
+        NodeKind::Namespace | NodeKind::Type | NodeKind::Function => match parameters_read {
+            Some(_) => Vec::new(),
+            None => vec![PARAMETERS_UNREAD.to_owned()],
+        },
     };
+    let all: Vec<&Parameter> = match (node.kind(), id, read) {
+        (NodeKind::Function, NodeId::Symbol(function), Some((_, items))) => items
+            .parameters()
+            .unwrap_or_default()
+            .iter()
+            .filter(|parameter| parameter.function() == function.as_ref())
+            .collect(),
+        _ => Vec::new(),
+    };
+    let parameters: Vec<CardParameter> = all
+        .iter()
+        .take(PARAMETERS_SHOWN)
+        .filter_map(|parameter| {
+            let (path, _) = read?;
+            Some(CardParameter {
+                part: parameter.symbol().to_string(),
+                name: parameter.symbol().name().as_str().to_owned(),
+                written: parameter.written().to_owned(),
+                at: span_lines(path, parameter.span()),
+            })
+        })
+        .collect();
     Some(CardRead {
         part: id.to_string(),
         kind: kind(node.kind()).to_owned(),
         name: node.name().to_owned(),
         parent: node.parent().map(ToString::to_string),
-        at: item.map(|(path, item)| lines(path, item)),
-        signature: item.map(|(_, item)| bounded(item.signature())),
+        at: held.map(|(path, held)| span_lines(path, held.span())),
+        signature: held.map(|(_, held)| bounded(held.written())),
         provenance: Provenance::Derived,
         known: grade.known(),
         best_effort_because: grade.because,
         used_by: used_by(tree, &uses),
+        parameters_left_out: all.len().saturating_sub(parameters.len()),
+        parameters,
         unread,
     })
 }
@@ -110,8 +144,10 @@ pub fn find(loaded: &Loaded, graph: &Graph, text: &str) -> FindRead {
         .take(FOUND_SHOWN)
         .filter_map(|(_, id)| {
             let node = tree.get(id)?;
-            let at = file_of(tree, id)
-                .and_then(|path| item_in(loaded, &path, id).map(|(path, item)| lines(path, item)));
+            let at = file_of(tree, id).and_then(|path| {
+                let (path, items) = read_in(loaded, &path)?;
+                held(items, id).map(|held| span_lines(path, held.span()))
+            });
             Some(Found {
                 part: id.to_string(),
                 kind: kind(node.kind()).to_owned(),
@@ -173,16 +209,29 @@ pub fn refs(loaded: &Loaded, graph: &Graph, id: &NodeId) -> Option<RefsRead> {
     })
 }
 
-/// Every use of `id` or of a part under it from a part outside it.
+/// Every use of `id` or of a part under it from a part outside it, but a
+/// value passed to a parameter under it, which rides on the call to it
+/// already counted.
 fn uses_into<'a>(tree: &Tree, uses: &'a [Use], id: &NodeId) -> Vec<&'a Use> {
+    let under = under(tree, id);
     uses.iter()
-        .filter(|one| inside(tree, id, &one.to) && !inside(tree, id, &one.from))
+        .filter(|one| one.kind != LinkKind::Passes || &one.to == id)
+        .filter(|one| under.contains(&one.to) && !under.contains(&one.from))
         .collect()
 }
 
-/// Whether `id` is `part` or under it.
-fn inside(tree: &Tree, part: &NodeId, id: &NodeId) -> bool {
-    id == part || tree.child_holding(part, id).is_some()
+/// `id` and every part under it, gathered once so that each use's ends
+/// are looked up rather than each walked up the tree.
+fn under<'t>(tree: &'t Tree, id: &'t NodeId) -> HashSet<&'t NodeId> {
+    let mut under = HashSet::from([id]);
+    let mut walk = vec![id];
+    while let Some(at) = walk.pop() {
+        for child in tree.children(at) {
+            under.insert(child.id());
+            walk.push(child.id());
+        }
+    }
+    under
 }
 
 /// The file holding `id`, or `id` itself where it is a file; `None` for a
@@ -203,7 +252,7 @@ fn file_of(tree: &Tree, id: &NodeId) -> Option<RepoPath> {
 /// The parts using another, each with its uses counted, the most first.
 fn used_by(tree: &Tree, uses: &[&Use]) -> UsedBy {
     let mut by_part: BTreeMap<&NodeId, (u64, u64)> = BTreeMap::new();
-    let mut counts = [0_u64; 4];
+    let mut counts = [0_u64; 5];
     for one in uses {
         let (all, exact) = by_part.entry(&one.from).or_default();
         *all = all.saturating_add(1);
@@ -215,6 +264,7 @@ fn used_by(tree: &Tree, uses: &[&Use]) -> UsedBy {
             LinkKind::References => 1,
             LinkKind::Imports => 2,
             LinkKind::Implements => 3,
+            LinkKind::Passes => 4,
         };
         counts[slot] = counts[slot].saturating_add(1);
     }
@@ -242,7 +292,7 @@ fn used_by(tree: &Tree, uses: &[&Use]) -> UsedBy {
             provenance: Provenance::Derived,
         })
         .collect();
-    let [calls, references, imports, implements] = counts;
+    let [calls, references, imports, implements, passes] = counts;
     let exact = uses
         .iter()
         .filter(|one| one.known == CoreKnown::Exact)
@@ -255,6 +305,7 @@ fn used_by(tree: &Tree, uses: &[&Use]) -> UsedBy {
         references,
         imports,
         implements,
+        passes,
         provenance: Provenance::Derived,
         left_out: parts.saturating_sub(users.len()),
         users,
@@ -274,6 +325,7 @@ fn written(tree: &Tree, one: &Use) -> Ref {
             LinkKind::References => How::References,
             LinkKind::Imports => How::Imports,
             LinkKind::Implements => How::Implements,
+            LinkKind::Passes => How::Passes,
         },
         path: file_of(tree, &one.from).map(|path| path.as_str().to_owned()),
         line: one.line,
@@ -348,30 +400,62 @@ impl Grade {
     }
 }
 
-/// The part `id` as the syntax tier read it in the file at `path`, where
-/// it is one inside that file.
-fn item_in<'a>(
-    loaded: &'a Loaded,
-    path: &RepoPath,
-    id: &NodeId,
-) -> Option<(&'a RepoPath, &'a Item)> {
+/// What the syntax read of the file at `path`.
+fn read_in<'a>(loaded: &'a Loaded, path: &RepoPath) -> Option<(&'a RepoPath, &'a FileItems)> {
+    loaded.files().find(|(held, _)| *held == path)
+}
+
+/// A part of a file as the syntax read it: an item, or a function's
+/// parameter.
+#[derive(Clone, Copy)]
+enum Held<'a> {
+    Item(&'a Item),
+    Parameter(&'a Parameter),
+}
+
+impl Held<'_> {
+    const fn span(&self) -> &Span {
+        match self {
+            Self::Item(item) => item.span(),
+            Self::Parameter(parameter) => parameter.span(),
+        }
+    }
+
+    /// Its signature, or the parameter as written.
+    fn written(&self) -> &str {
+        match self {
+            Self::Item(item) => item.signature(),
+            Self::Parameter(parameter) => parameter.written(),
+        }
+    }
+}
+
+/// The part `id` names among `items`.
+fn held<'a>(items: &'a FileItems, id: &NodeId) -> Option<Held<'a>> {
     let NodeId::Symbol(symbol) = id else {
         return None;
     };
-    let (path, items) = loaded.files().find(|(held, _)| *held == path)?;
     let item = items
         .items()
         .iter()
-        .find(|item| item.symbol() == symbol.as_ref())?;
-    Some((path, item))
+        .find(|item| item.symbol() == symbol.as_ref())
+        .map(Held::Item);
+    item.or_else(|| {
+        items
+            .parameters()
+            .unwrap_or_default()
+            .iter()
+            .find(|parameter| parameter.symbol() == symbol.as_ref())
+            .map(Held::Parameter)
+    })
 }
 
-/// Where `item` is in the file at `path`.
-fn lines(path: &RepoPath, item: &Item) -> Lines {
+/// Where `span` is in the file at `path`.
+fn span_lines(path: &RepoPath, span: &Span) -> Lines {
     Lines {
         path: path.as_str().to_owned(),
-        first: item.span().first_line(),
-        last: item.span().last_line(),
+        first: span.first_line(),
+        last: span.last_line(),
     }
 }
 

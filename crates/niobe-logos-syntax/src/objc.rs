@@ -56,7 +56,7 @@ use crate::{FileItems, Item, LARGEST, Manifest, Place, Span, Surroundings, Synta
 /// The version of what [`ObjectiveC`] reads a file into: an index keys
 /// every Objective-C store by it, so raising it has every such file read
 /// again.
-pub const OBJC_PARSER: &str = "objc/1";
+pub const OBJC_PARSER: &str = "objc/2";
 
 /// The kind of code a `.m` file holds where it is not Objective-C.
 pub const MATLAB: &str = "MATLAB";
@@ -189,6 +189,8 @@ fn read(source: &str, path: &str) -> Result<FileItems, SyntaxError> {
         duplicates,
         unnamed,
         endpoints: Vec::new(),
+        parameters: None,
+        calls: Vec::new(),
     })
 }
 

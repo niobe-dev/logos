@@ -47,7 +47,7 @@ use crate::{FileItems, Item, LARGEST, Manifest, Place, Span, Surroundings, Synta
 
 /// The version of what [`Php`] reads a file into: an index keys every PHP
 /// store by it, so raising it has every PHP file read again.
-pub const PHP_PARSER: &str = "php/1";
+pub const PHP_PARSER: &str = "php/2";
 
 /// The manager every PHP symbol is named under, as scip-php names it.
 const MANAGER: &str = "composer";
@@ -176,6 +176,8 @@ fn read(source: &str, package: &str) -> Result<FileItems, SyntaxError> {
         duplicates,
         unnamed,
         endpoints: Vec::new(),
+        parameters: None,
+        calls: Vec::new(),
     })
 }
 

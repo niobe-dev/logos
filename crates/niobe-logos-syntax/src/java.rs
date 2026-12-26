@@ -68,7 +68,7 @@ use crate::{FileItems, Item, LARGEST, Manifest, Place, Rule, Span, Surroundings,
 
 /// The version of what [`Java`] reads a file into: an index keys every Java
 /// store by it, so raising it has every Java file read again.
-pub const JAVA_PARSER: &str = "java/2";
+pub const JAVA_PARSER: &str = "java/3";
 
 /// The package manager a Java symbol names.
 const MANAGER: &str = "maven";
@@ -326,6 +326,8 @@ fn read(source: &str, reading: Reading) -> Result<FileItems, SyntaxError> {
         duplicates,
         unnamed,
         endpoints: Vec::new(),
+        parameters: None,
+        calls: Vec::new(),
     };
     if reading == Reading::Whole {
         file.endpoints = crate::routes::java(root, source.as_bytes(), &file);

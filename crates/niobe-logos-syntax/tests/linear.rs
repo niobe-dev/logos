@@ -1362,6 +1362,18 @@ fn many_go_routes_in_groups_and_routes_nested_deep_read_in_linear_time() {
 
 #[test]
 #[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn a_parameter_named_at_every_depth_of_calls_nested_deep_reads_in_linear_time() {
+    assert_linear("rust parameters nested", |count| {
+        format!(
+            "pub fn f(x: u8, y: u8) -> u8 {{\n    {}x{}\n}}\n",
+            "g(x, y, ".repeat(count),
+            ")".repeat(count)
+        )
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
 fn many_rust_routes_chained_nested_attributed_and_on_resources_read_in_linear_time() {
     assert_linear("rust routes", |count| {
         let attributed: String = (0..count)

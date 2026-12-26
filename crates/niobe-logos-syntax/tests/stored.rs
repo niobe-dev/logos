@@ -43,8 +43,8 @@ fn each_file_of_the_fixture_reads_back_as_it_was_stored() {
 /// The SHA-256 of the fixture's files stored one after another, under the
 /// parser version that stores them so.
 const STORED: (&str, &str) = (
-    "rust/3",
-    "sha256:311a445302b6e1dfdb1c5cfc9bfb4c18c586df4dbfe21b0f22dbdb3cd09cfa2d",
+    "rust/4",
+    "sha256:635a8d677299edfdf96369c36c62332a93fe24d2026b94937d7ab8595d0293bf",
 );
 
 #[test]

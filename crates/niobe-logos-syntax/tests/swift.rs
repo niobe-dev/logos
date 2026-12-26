@@ -183,8 +183,8 @@ fn a_target_is_the_folder_under_sources_or_tests_and_nothing_else_claims_a_swift
 /// The SHA-256 of the fixture's files stored one after another, in the
 /// order the README lists them, under the parser version that stores them so.
 const STORED: (&str, &str) = (
-    "swift/1",
-    "sha256:0ffb17a7f874fccd9d866ea21c36db55f01d02ab047a712cee559a59f252d0f6",
+    "swift/2",
+    "sha256:4f4a988b6f3f548b2fa826b3885cfdf304bb582b81cf6cdbba376f86368193a3",
 );
 
 #[test]

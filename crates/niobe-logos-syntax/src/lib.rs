@@ -43,6 +43,7 @@ mod language;
 mod layout;
 mod mdx;
 mod objc;
+mod parameter;
 mod parsing;
 mod php;
 mod prisma;
@@ -82,6 +83,7 @@ pub use language::{
 pub use layout::{Place, place};
 pub use mdx::{MDX_PARSER, Mdx};
 pub use objc::{MATLAB, OBJC_PARSER, ObjectiveC, objective_c};
+pub use parameter::{Argument, Call, NamePlace, Parameter, WRITTEN_MOST, bound};
 pub use parsing::{CHECKS_PER_KIB, HANDED_PER_BYTE};
 pub use php::{PHP_PARSER, Php};
 pub use prisma::{PRISMA_PARSER, Prisma};
@@ -272,6 +274,8 @@ pub struct FileItems {
     duplicates: Vec<Symbol>,
     unnamed: usize,
     endpoints: Vec<Endpoint>,
+    parameters: Option<Vec<Parameter>>,
+    calls: Vec<Call>,
 }
 
 impl FileItems {
@@ -306,6 +310,8 @@ impl FileItems {
             duplicates: Vec::new(),
             unnamed: 0,
             endpoints: Vec::new(),
+            parameters: None,
+            calls: Vec::new(),
         })
     }
 
@@ -359,6 +365,21 @@ impl FileItems {
     #[must_use]
     pub fn endpoints(&self) -> &[Endpoint] {
         &self.endpoints
+    }
+
+    /// Its functions' parameters, in the order written; `None` where the
+    /// file's language reader does not read parameters, which is not the
+    /// same as a file whose functions take none.
+    #[must_use]
+    pub fn parameters(&self) -> Option<&[Parameter]> {
+        self.parameters.as_deref()
+    }
+
+    /// The calls the file makes, in the order written, each with the
+    /// arguments it passes; empty where its reader does not read them.
+    #[must_use]
+    pub fn calls(&self) -> &[Call] {
+        &self.calls
     }
 
     /// The parts holding the lines of `ranges`, each first and last line

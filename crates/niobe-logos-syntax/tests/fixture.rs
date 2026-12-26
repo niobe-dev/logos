@@ -136,6 +136,7 @@ fn kind_cell(kind: LinkKind) -> &'static str {
         LinkKind::References => "references",
         LinkKind::Imports => "imports",
         LinkKind::Implements => "implements",
+        LinkKind::Passes => "passes",
     }
 }
 

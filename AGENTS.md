@@ -75,17 +75,20 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   `local` symbol refused, and from an indexer's a namespace of no name, ``` ``/ ```, left out,
   which scip-dotnet writes for C#'s global namespace and SCIP's grammar does not allow, and printed back to the same form, or built from its parts
   (`Symbol::new`, `Symbol::child`, `Name::new`) only where it prints and reads back as itself. `node.rs` is a part of the code and
-  the tree the parts make: a folder or a file by its path, and inside a file a namespace, a type
-  or a function by its symbol, each held only by a kind that may hold it — a folder holds folders
-  and files, a file or a namespace holds namespaces, types and functions, a type or a function
-  holds types and functions — and a folder or file only by the folder it is directly inside; the
+  the tree the parts make: a folder or a file by its path, and inside a file a namespace, a type,
+  a function or a function's parameter by its symbol, each held only by a kind that may hold it —
+  a folder holds folders and files, a file or a namespace holds namespaces, types and functions, a
+  type holds types and functions, a function those and its parameters, and a parameter nothing —
+  and a folder or file only by the folder it is directly inside; the
   tree is checked once, as it is built, for one root, no duplicate, no missing parent and no
   cycle, and sums any figure up it (`Tree::rolled_up`, by the `Total` a figure adds with, which
   saturates), each part its own plus everything under it, a figure on a part the tree does not
   hold refused rather than dropped, and finds the child of a part that holds another
   (`Tree::child_holding`) and the narrowest part that is or holds two (`Tree::holding_both`).
   `link.rs` is how parts use one another: a `Use` at the finest parts an
-  analysis named — what it does (calls, references, imports, implements), whether an analysis
+  analysis named — what it does (calls, references, imports, implements, or passes, a call's
+  argument binding to a parameter, which `Tree::links_at` leaves out of every link, the call
+  passing it being counted there already), whether an analysis
   resolved it or a named rule guessed it, and its `Route`: written directly, written through a
   namespace or file that is not where the part is — a re-export — or unwritten, as a method called
   on a value names no path —
@@ -588,13 +591,24 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   out from the imports and items in scope: a module's own, and a function body's before its
   module's, a name declared in a body standing for no part; a glob's paths worked out once per
   scope, an import followed through four more at most and sixteen scopes looked through at most,
-  so no file makes a use cost more. `reference.rs` is that use, its paths and the `Rule` that gave
+  so no file makes a use cost more — and, beside them, each name a function's body writes that one
+  of its parameters binds, read without the scopes a `let` or a closure opens inside it, and each
+  call by the name written last before its arguments, whether a value is written before that
+  name, and its arguments. `rust.rs` reads each parameter whose pattern is one name as a part
+  under its function, `self` among them, with its place, the parameter as written cut at 500
+  characters, and where its name is written in bytes and in UTF-16 and UTF-32 code units, which
+  an indexer's columns count in; `parameter.rs` is that parameter, that call and `bound`, the
+  parameters a call's arguments bind — a value before the name to a receiver in the first place,
+  each positional argument to the parameter in its place and from a rest parameter's place on to
+  it, a keyword to the parameter of its name, and nothing by place after a spread. `FileItems`
+  carries a file's parameters only where its reader reads them, `None` saying it does not. `reference.rs` is that use, its paths and the `Rule` that gave
   each, which a joined use is labelled with — Python's own among them: `import-statement`,
   `enclosing-scope`, `self-attribute` and `re-export`, TypeScript's `import-path`, `import-alias` and
   `workspace-package`, and
   `http-path`, a request joined to a handler by its route, `jni-name`, a Java or Kotlin
   method joined to the function implementing it by the name JNI finds it by, and
-  `generated-from`, a use of generated code joined to the schema part it was written from. `resolve.rs` joins the uses of a set of
+  `generated-from`, a use of generated code joined to the schema part it was written from, and
+  `parameter-name`, a parameter its function's body names. `resolve.rs` joins the uses of a set of
   Rust files to the
   parts they reach by name — a call among functions, a type among types and modules, an import
   among both, a path opening with another crate's library name in that package, and
@@ -608,8 +622,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   place written so no other writes it alike, each name after its length. `stored.rs` is what a
   file was read into as bytes an index keeps — Logos's own form, every length held to the bytes
   left before anything is reserved for it, bytes that are not one whole store refused, a file's
-  routes written after everything else and only where it has any, so a store of a file with
-  none is the bytes it was before routes were read, and a count of none refused — and
+  routes written last but one, and its parameters and calls last after a byte saying whether its
+  reader reads parameters, both always written so a store cut short anywhere is refused — and
   `PARSER`, the version an index keys every store by, so that a store is read only by the
   reader that wrote it; `tests/stored.rs` reads the fixture's files back as they were stored,
   refuses every store cut short or run on, reads every store with a byte changed without a
@@ -825,14 +839,16 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   SCIP uses, every length held to the bytes left, a number of more than ten bytes or a group
   refusing the whole file with where. `lib.rs` is `read`: the indexer's name and version, and each
   document — its path, each occurrence's line, column, symbol and whether it defines, imports or
-  uses it there, and which symbols implement which — a symbol local to a function left out, and a
-  symbol not in Logos's form, a range of neither three nor four numbers and a document whose path
+  uses it there, and which symbols implement which — a symbol local to a function kept apart,
+  numbered in the order the document first names it, with where each occurrence of it is and
+  whether it defines it there, against the same room as every other occurrence, and a symbol not
+  in Logos's form, a range of neither three nor four numbers and a document whose path
   is not a file inside the repository, or one seen before, counted and left out, so the rest still
   reads — a range written number by number held to its fifth, past which it is no range, and the
   occurrences past the 16 Mi one index keeps (`MOST_OCCURRENCES`) counted as bounded and left out,
   each symbol held once — an index past 512 MiB refused unread. `Document::encode` writes a document back as a SCIP
   document of just those fields, which an index keeps and `Document::decode` reads on the same
-  terms, refusing one it cannot keep whole, and `Document::only` keeps the occurrences of the
+  terms, refusing one it cannot keep whole, and `Document::only` keeps every local and the occurrences of the
   symbols asked for. `tests/read.rs` reads the index rust-analyzer wrote of the `calls` fixture —
   a trait method called on a value, through `dyn` and in a generic, and a module reaching another
   only through a re-export — against the definitions and references its README works out by hand,
@@ -950,7 +966,7 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   graph from the index (`graph::load`) and prints the links between the parts under a path: their
   uses, how many the compiler resolved, best effort where not all, and the part a link passes
   through, with each part its uses came through and how many where there are several. `graph.rs` is the code graph: a tree of the folders and files git lists and the parts
-  each file's syntax names, a part named twice kept once and counted, what it holds held by its
+  each file's syntax names, each parameter under the function it is one of, a part named twice kept once and counted, what it holds held by its
   own file's part where that file kept it and by the file otherwise, and the uses between them —
   the compiler's, exact, for each file whose content is what its SCIP document was read from, and
   the syntax tier's, best effort, for every other — each compiler use's kind and way read from the
@@ -1179,8 +1195,11 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   matrix, its uses summing to the links'. `reading_command.rs` is `logos card`, `logos find` and
   `logos refs`, each naming its part through `naming.rs` and answering from the library's
   `reading.rs` — a part's card: its kind, where it is written, its signature as written, cut at
-  2,000 characters, the parts using it the most first, five named and the rest counted, and what
-  it does not read, parameters among them; the parts a text names, a name that is the text
+  2,000 characters, the parts using it the most first, five named and the rest counted, a
+  function's parameters as written, fifty listed and the rest counted, and, where its language's
+  parameters are not read, that they are not — a function's value passed to a parameter of its
+  own not counted beside the call passing it, and a parameter's card and uses the values passed
+  it; the parts a text names, a name that is the text
   before one opening with it, fifty listed; every use of a part from outside it by path and line,
   how and through what, two hundred listed — each exact only where a compiler read the part's
   file as it is now, every use is one a compiler resolved and no file's uses are the syntax
@@ -1257,9 +1276,16 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   decision lands, the provenance it is quoted with, a part past its budget and a level asked
   drawn, `mcp` for a line no
   request fits in, and `init` on files it adds to, files it leaves alone and stand-in CLIs.
+  `graph/passed.rs` joins a parameter to the uses that reach it: its function's body naming it,
+  exact where the compiler's document defines a local where the parameter's name is written and
+  refers to that local, and best effort under `parameter-name` where only the syntax read the
+  file; and each value a call passes, `passes` from the part calling, known as the call is known,
+  the call matched to the syntax's by its file, line and the name it calls, the first use of a
+  name on a line to the first call of it written there, and its arguments bound by `bound`.
   `tests/graph.rs` builds it for the scip crate's `calls` fixture and holds its callers and its
-  links under `src` to the README's tables, the syntax tier's callers beside them, and a file
-  edited since the compiler read it answered by the syntax tier. `tests/python_graph.rs` builds
+  links under `src` to the README's tables, the syntax tier's callers beside them, its
+  parameters' uses and the values passed them on either tier to the README's table of them, and a
+  file edited since the compiler read it answered by the syntax tier. `tests/python_graph.rs` builds
   it for the `pycalls` fixture with Python's parts and holds its callers, its links at the root and
   under `geometry` to that README, and the uses read from its text to that README's table of
   them: each one the compiler finds too but three relative imports it leaves unjoined, the

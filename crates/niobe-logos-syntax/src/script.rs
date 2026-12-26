@@ -68,10 +68,10 @@ use niobe_logos_core::link::LinkKind;
 /// The version of what [`TypeScript`] reads a file into: an index keys
 /// every TypeScript store by it, so raising it has every TypeScript file
 /// read again.
-pub const TYPESCRIPT_PARSER: &str = "typescript/5";
+pub const TYPESCRIPT_PARSER: &str = "typescript/6";
 
 /// The version of what [`JavaScript`] reads a file into.
-pub const JAVASCRIPT_PARSER: &str = "javascript/5";
+pub const JAVASCRIPT_PARSER: &str = "javascript/6";
 
 /// The package manager a TypeScript or JavaScript symbol names.
 const MANAGER: &str = "npm";

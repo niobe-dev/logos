@@ -154,8 +154,8 @@ fn a_dot_sql_file_is_claimed_by_sql() {
 /// The SHA-256 of the fixture's files stored one after another, in the
 /// order the README lists them, under the parser version that stores them so.
 const STORED: (&str, &str) = (
-    "sql/1",
-    "sha256:4fe981d526585867ba0cdff8bc5a8706f649d611091a391b8a8feff020ae420a",
+    "sql/2",
+    "sha256:24400621a0671c7441ffd319eff16b60ef352576cf3aaf2b33d26cab8736e655",
 );
 
 #[test]

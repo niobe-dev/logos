@@ -64,7 +64,7 @@ use crate::{FileItems, Item, LARGEST, Manifest, Place, Span, Surroundings, Synta
 
 /// The version of what [`Kotlin`] reads a file into: an index keys every
 /// Kotlin store by it, so raising it has every Kotlin file read again.
-pub const KOTLIN_PARSER: &str = "kotlin/2";
+pub const KOTLIN_PARSER: &str = "kotlin/3";
 
 /// The package manager a Kotlin symbol names.
 const MANAGER: &str = "maven";
@@ -324,6 +324,8 @@ fn read(source: &str, reading: Reading) -> Result<FileItems, SyntaxError> {
         duplicates,
         unnamed,
         endpoints: Vec::new(),
+        parameters: None,
+        calls: Vec::new(),
     };
     if reading == Reading::Whole {
         file.endpoints = crate::routes::kotlin(root, source.as_bytes(), &file);

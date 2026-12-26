@@ -215,8 +215,8 @@ fn a_dot_m_file_of_matlab_is_refused_as_matlab_and_one_of_objective_c_is_read() 
 /// The SHA-256 of the fixture's files stored one after another, in the
 /// order the README lists them, under the parser version that stores them so.
 const STORED: (&str, &str) = (
-    "objc/1",
-    "sha256:90d8f829462caa5e5c54959f882f4eea562172df50c5fa1c53da42930e75e4df",
+    "objc/2",
+    "sha256:e45869575b9be8bf474444a11a893e576fd6a6b54d53826bcb994340e939b62b",
 );
 
 #[test]

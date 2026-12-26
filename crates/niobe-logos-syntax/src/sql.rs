@@ -40,7 +40,7 @@ use crate::language::{Language, Reading};
 use crate::{FileItems, Item, LARGEST, Manifest, Place, Span, Surroundings, SyntaxError};
 
 /// The SQL reader's version and the form a file is kept in.
-pub const SQL_PARSER: &str = "sql/1";
+pub const SQL_PARSER: &str = "sql/2";
 
 /// The manager every SQL part is named under.
 const MANAGER: &str = "sql";
@@ -115,6 +115,8 @@ fn read(source: &str) -> Result<FileItems, SyntaxError> {
         duplicates,
         unnamed,
         endpoints: Vec::new(),
+        parameters: None,
+        calls: Vec::new(),
     })
 }
 
