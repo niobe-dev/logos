@@ -358,7 +358,14 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   under its receiver's last name with no number, a member extension as a member, a secondary
   constructor `<init>` numbered after the primary, none of them parts; properties, enum entries,
   initializers, locals and what the compiler generates are no parts; a one-line body the grammar
-  reads as an error is read for its members all the same. Its surface is what is not `private`,
+  reads as an error is read for its members all the same. Each parameter of a function or
+  secondary constructor is a part under it, written from its modifiers to its default value, a
+  `vararg` taking every argument from its place on; the primary constructor's are none, since it
+  is no part. Read whole, each name in its body it binds — not a member reached on a value, a
+  named argument's name, a lambda's parameter or a variable declared — is a best-effort use of it,
+  and each call by a name, a constructor delegated to by `this(…)` or `super(…)` named `<init>`, is
+  kept with its arguments, a named one binding by its name and a lambda written after the
+  parentheses the last. Its surface is what is not `private`,
   bodies and values left out. Its indexer is scip-java under a name of its own, its Kotlin
   analysis handed the Kotlin files indexed and, as the classpath, what `javac` built first of the
   Java indexed (`Before`): up to four rounds, each dropping the files a `<path>:<line>: error:`
@@ -1350,7 +1357,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   a call and a type named on an import line a naming from the file, each parameter's uses by the
   local scip-java defines and the values its resolved calls pass, and for the `javakotlin`
   fixture, Java beside Kotlin that each call the other, with both indexes the uses both ways, each
-  a guess of the Java's read as the Kotlin's function best effort, and with the Java's alone the
+  a guess of the Java's read as the Kotlin's function best effort, as is the value its call
+  passes to that function's parameter, and with the Java's alone the
   guesses joined to the Kotlin's parts; that README also says what scip-java writes of such a tree
   each way it can be run. `tests/cpp_graph.rs` does the same for the `cppcalls`
   fixture: each use's ends and kind, its callers and links the README's, a `static` function called

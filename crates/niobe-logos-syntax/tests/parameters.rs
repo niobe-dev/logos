@@ -2,7 +2,7 @@
 // Copyright (c) Viacheslav Shynkarenko
 
 //! A function's parameters, the calls a file makes and the arguments they
-//! bind, as the Rust, Python, TypeScript, Go and Java readers read them.
+//! bind, as the Rust, Python, TypeScript, Go, Java and Kotlin readers read them.
 
 #![allow(
     clippy::expect_used,
@@ -11,8 +11,8 @@
 
 use niobe_logos_core::RepoPath;
 use niobe_logos_syntax::{
-    Argument, FileItems, Go, Java, JavaScript, Language, Parameter, Python, Reading, Surroundings,
-    TypeScript, bound, read_rust,
+    Argument, FileItems, Go, Java, JavaScript, Kotlin, Language, Parameter, Python, Reading,
+    Surroundings, TypeScript, bound, read_rust,
 };
 
 const SOURCE: &str = "\
@@ -475,5 +475,89 @@ fn a_java_call_and_a_new_keep_the_name_they_call_and_their_arguments() {
         ],
         "a `new` calls the class's constructor, an anonymous class's among them, as scip-java \
          names it"
+    );
+}
+
+const KOTLIN: &str = "\
+package probe
+
+class Square(val side: Double) {
+    constructor(name: String, vararg more: Int) : this(1.0) {
+        println(name)
+    }
+
+    fun scale(by: Double, into: MutableList<Double> = mutableListOf()): Double {
+        val total = by * side
+        into.forEach { by -> println(by) }
+        return total
+    }
+}
+
+fun String.shout(times: Int) = repeat(times) { print(this) }
+
+fun area(square: Square) = square.scale(into = mutableListOf(), by = 2.0)
+";
+
+fn kotlin(source: &str) -> FileItems {
+    let path = RepoPath::new("probe/Square.kt").expect("a path inside the repository");
+    let place = Kotlin.place(&path, &Surroundings::new("probe"));
+    Kotlin
+        .read(source, &place, Reading::Whole)
+        .expect("a small source reads")
+}
+
+#[test]
+fn a_kotlin_functions_parameters_are_its_names_and_a_primary_constructors_none() {
+    assert_eq!(
+        listed(&kotlin(KOTLIN)),
+        [
+            "probe/Square#`<init>`(+1).name @0 `name: String` [5]",
+            "probe/Square#`<init>`(+1).more @1 rest `vararg more: Int` []",
+            "probe/Square#scale().by @0 `by: Double` [9, 10]",
+            "probe/Square#scale().into @1 `into: MutableList<Double> = mutableListOf()` [10]",
+            "probe/String#shout().times @0 `times: Int` [15]",
+            "probe/area().square @0 `square: Square` [17]",
+        ],
+        "the primary constructor is no part, so its parameters are none, and a \
+         lambda's parameter of the same name is still read as the function's"
+    );
+}
+
+#[test]
+fn a_kotlin_calls_named_arguments_bind_the_parameters_of_their_names() {
+    let items = kotlin(KOTLIN);
+    let parameters = items
+        .parameters()
+        .expect("the Kotlin reader reads parameters");
+    let scale: Vec<&Parameter> = parameters
+        .iter()
+        .filter(|one| one.function().to_string().ends_with("scale()."))
+        .collect();
+    let call = items
+        .calls()
+        .iter()
+        .find(|call| call.name() == "scale")
+        .expect("the call to scale is read");
+    assert_eq!(
+        call.arguments(),
+        [
+            Argument::Keyword("into".to_owned()),
+            Argument::Keyword("by".to_owned())
+        ]
+    );
+    let names: Vec<String> = bound(call, &scale)
+        .iter()
+        .map(|one| one.symbol().name().as_str().to_owned())
+        .collect();
+    assert_eq!(names, ["into", "by"]);
+    let repeat = items
+        .calls()
+        .iter()
+        .find(|call| call.name() == "repeat")
+        .expect("the call to repeat is read");
+    assert_eq!(
+        repeat.arguments(),
+        [Argument::Positional, Argument::Positional],
+        "a lambda written after the parentheses is the last argument"
     );
 }

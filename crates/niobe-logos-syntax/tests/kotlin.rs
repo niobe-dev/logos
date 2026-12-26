@@ -166,8 +166,8 @@ fn a_kotlin_file_is_placed_alike_wherever_it_lies_and_a_script_is_not_claimed() 
 /// The SHA-256 of the fixture's files stored one after another, in the
 /// order the README lists them, under the parser version that stores them so.
 const STORED: (&str, &str) = (
-    "kotlin/3",
-    "sha256:b02b23a48e0e9a6ada9e1abb0aa3089addf3c4455bce60efadf026236568d421",
+    "kotlin/4",
+    "sha256:c35b751a4cc68aa1db8d2a8b793db5b59701d088c57ad85f63348d6825cf0ff1",
 );
 
 #[test]
@@ -758,7 +758,7 @@ fn hundreds_of_random_respacings_hash_as_the_source_did() {
 }
 
 #[test]
-fn a_reading_for_parts_alone_reads_the_same_parts() {
+fn a_reading_for_parts_alone_reads_the_same_parts_and_no_uses() {
     let file = "src/main/kotlin/com/example/shapes/Square.kt";
     let source =
         fs::read_to_string(Path::new(FIXTURE).join(file)).expect("the source is checked in");
@@ -766,7 +766,26 @@ fn a_reading_for_parts_alone_reads_the_same_parts() {
     let parts = Kotlin
         .read(&source, &place, Reading::Parts)
         .expect("a small source within the limit reads");
-    assert_eq!(parts, read_fixture(file));
+    let whole = read_fixture(file);
+    assert_eq!(parts.items(), whole.items());
+    let uses = |items: &FileItems| -> Vec<(String, usize)> {
+        items
+            .parameters()
+            .unwrap_or_default()
+            .iter()
+            .map(|one| (one.symbol().to_string(), one.uses().len()))
+            .collect()
+    };
+    assert!(
+        uses(&parts).iter().all(|(_, count)| *count == 0),
+        "a reading for parts reads no use"
+    );
+    assert_eq!(
+        uses(&parts).len(),
+        uses(&whole).len(),
+        "and the same parameters"
+    );
+    assert!(parts.calls().is_empty());
 }
 
 #[test]

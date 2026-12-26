@@ -104,19 +104,19 @@ What `kotlin.scip` holds besides definitions, the Kotlin library's names and the
 
 | File | Line | Symbol |
 | --- | --- | --- |
-| `Shape.kt` | 7 | `com/example/app/Units#` |
-| `Shape.kt` | 13 | `com/example/shapes/Square#`<init>`().(side)` |
-| `Shape.kt` | 13 | `com/example/shapes/Shape#` |
-| `Shape.kt` | 14 | `com/example/shapes/Square#side.` |
-| `Shape.kt` | 14 | `com/example/shapes/Square#getSide().` |
-| `Shape.kt` | 14 | `com/example/shapes/Square#side.` |
-| `Shape.kt` | 14 | `com/example/shapes/Square#getSide().` |
-| `Shape.kt` | 16 | `com/example/app/Units#` |
-| `Shape.kt` | 16 | `com/example/app/Units#label().` |
-| `Shape.kt` | 16 | `com/example/shapes/Square#area().` |
-| `Shape.kt` | 19 | `com/example/shapes/Shape#` |
-| `Shape.kt` | 19 | `com/example/shapes/Shape#` |
-| `Shape.kt` | 19 | `com/example/shapes/largest().(shapes)` |
+| `Shape.kt` | 6 | `com/example/app/Units#` |
+| `Shape.kt` | 12 | `com/example/shapes/Square#`<init>`().(side)` |
+| `Shape.kt` | 12 | `com/example/shapes/Shape#` |
+| `Shape.kt` | 13 | `com/example/shapes/Square#side.` |
+| `Shape.kt` | 13 | `com/example/shapes/Square#getSide().` |
+| `Shape.kt` | 13 | `com/example/shapes/Square#side.` |
+| `Shape.kt` | 13 | `com/example/shapes/Square#getSide().` |
+| `Shape.kt` | 15 | `com/example/app/Units#` |
+| `Shape.kt` | 15 | `com/example/app/Units#label().` |
+| `Shape.kt` | 15 | `com/example/shapes/Square#area().` |
+| `Shape.kt` | 18 | `com/example/shapes/Shape#` |
+| `Shape.kt` | 18 | `com/example/shapes/Shape#` |
+| `Shape.kt` | 18 | `com/example/shapes/largest().(shapes)` |
 
 `it.area()` in the lambda `largest` hands `maxByOrNull` is in no occurrence: the Kotlin analysis
 names nothing inside the lambda.
@@ -124,14 +124,16 @@ names nothing inside the lambda.
 ## Joined
 
 A use is joined from the narrowest part holding where it is written, or the file where none does:
-an import is the file's. A property, its getter, a parameter and the primary constructor are no
-parts, so a use of one joins to the class or function holding it. A use read through a guess is a
+an import is the file's. A property, its getter and the primary constructor are no parts, so a use
+of one joins to the class or function holding it, and so is a parameter of the primary
+constructor. A use read through a guess is a
 best effort, labelled `jvm-name`; every other is exact. One row for each use.
 
-A Java method's parameter is a part, and the table leaves its uses out: `Units#label()`'s `value`,
-used on line 10 of `Units.java`, and the value `Units.label(1.0)` on line 15 of `App.java` passes
-to it. Kotlin's calls are not read from its text, so `Units.label(area())` in `Shape.kt` passes
-nothing.
+A function's parameter is a part, and the table leaves its uses out: `Units#label()`'s `value`,
+used on line 10 of `Units.java`, and `largest()`'s `shapes`, on line 18 of `Shape.kt`. Nor does it
+list the values passed: `Units.label(1.0)` on line 15 of `App.java` and `Units.label(area())` on
+line 15 of `Shape.kt` each pass one to `value`, and `ShapeKt.largest(…)` on line 14 of `App.java`
+passes one to `shapes`, a best effort as the guessed call is.
 
 | From | To | Kind | Known |
 | --- | --- | --- | --- |
@@ -155,9 +157,8 @@ nothing.
 | `maven . . com/example/shapes/Square#inUnits().` | `maven . . com/example/shapes/Square#area().` | calls | exact |
 | `maven . . com/example/shapes/largest().` | `maven . . com/example/shapes/Shape#` | references | exact |
 | `maven . . com/example/shapes/largest().` | `maven . . com/example/shapes/Shape#` | references | exact |
-| `maven . . com/example/shapes/largest().` | `maven . . com/example/shapes/largest().` | references | exact |
 
-`side` is written twice on line 14, and the Kotlin analysis names each both `Square#side.` and
+`side` is written twice on line 13, and the Kotlin analysis names each both `Square#side.` and
 `Square#getSide().`: each place it is written is one use, of `Square`.
 
 What this leaves out: the `ShapeKt` class Java names, which no part is, and every overload but the

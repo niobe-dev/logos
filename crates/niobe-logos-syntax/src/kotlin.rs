@@ -34,9 +34,13 @@
 //! properties by their names and types and not their values or accessors,
 //! enum entries by their names.
 //!
-//! Its uses are not read from the text, so its links come from the compiler
-//! tier alone: scip-java, run as [`crate::Java`] runs it but in a run of its
-//! own, its configuration naming the Kotlin files indexed and, as the
+//! Each parameter of a function or secondary constructor is a part under
+//! it, the primary constructor's none, since it is no part; read whole, the
+//! names in its body it binds are its uses, and each call by a name is kept
+//! with its arguments, so a call the compiler resolves passes its values to
+//! the parameters they bind. Its other uses are not read from the text, so
+//! its links come from the compiler tier alone: scip-java, run as
+//! [`crate::Java`] runs it but in a run of its own, its configuration naming the Kotlin files indexed and, as the
 //! classpath, the classes `javac` built first of the Java files indexed
 //! ([`Before`]), so a Kotlin use of the repository's Java joins. `javac`
 //! runs with no annotation processor, no implicit compilation and nothing
@@ -59,12 +63,13 @@ use crate::java::scip_java_arguments_with;
 use crate::language::{
     Arguments, Before, Directory, Indexer, Invocation, Language, Reading, undefined,
 };
+use crate::parameter::{self, Argument, Call, NamePlace, Parameter};
 use crate::tokens::{comments_above, feed, last_row};
 use crate::{FileItems, Item, LARGEST, Manifest, Place, Span, Surroundings, SyntaxError};
 
 /// The version of what [`Kotlin`] reads a file into: an index keys every
 /// Kotlin store by it, so raising it has every Kotlin file read again.
-pub const KOTLIN_PARSER: &str = "kotlin/3";
+pub const KOTLIN_PARSER: &str = "kotlin/4";
 
 /// The package manager a Kotlin symbol names.
 const MANAGER: &str = "maven";
@@ -286,6 +291,8 @@ fn read(source: &str, reading: Reading) -> Result<FileItems, SyntaxError> {
         seen: BTreeSet::new(),
         duplicates: Vec::new(),
         unnamed: 0,
+        parameters: Vec::new(),
+        whole: reading == Reading::Whole,
     };
     let declarations = members_of(root);
     // A package of more names than a symbol may hold names no part, and
@@ -312,9 +319,11 @@ fn read(source: &str, reading: Reading) -> Result<FileItems, SyntaxError> {
         mut items,
         duplicates,
         unnamed,
+        mut parameters,
         ..
     } = reader;
     items.sort_by_key(|item| item.span.bytes.start);
+    parameters.sort_by_key(|parameter| parameter.span.bytes.start);
     let mut file = FileItems {
         package: PACKAGE.to_owned(),
         module,
@@ -324,11 +333,12 @@ fn read(source: &str, reading: Reading) -> Result<FileItems, SyntaxError> {
         duplicates,
         unnamed,
         endpoints: Vec::new(),
-        parameters: None,
+        parameters: Some(parameters),
         calls: Vec::new(),
     };
     if reading == Reading::Whole {
         file.endpoints = crate::routes::kotlin(root, source.as_bytes(), &file);
+        file.calls = parameter::calls_in(root, source.as_bytes(), call);
     }
     Ok(file)
 }
@@ -423,6 +433,9 @@ struct Reader<'a> {
     seen: BTreeSet<Symbol>,
     duplicates: Vec<Symbol>,
     unnamed: usize,
+    parameters: Vec<Parameter>,
+    /// Whether the uses of each parameter in its function are read.
+    whole: bool,
 }
 
 /// Where a declaration is written: the descriptors of what holds it, the
@@ -565,14 +578,108 @@ impl Reader<'_> {
         });
         let body = body_of(node);
         let first = comments_above(self.grammar, siblings, at).unwrap_or(node);
-        self.add(
+        if let Some(symbol) = self.add(
             &descriptors,
             node,
             first,
             body,
             NodeKind::Function,
             owner.symbol,
+        ) {
+            self.read_parameters(node, body, &symbol);
+        }
+    }
+
+    /// Each parameter of the function or constructor `node`, written from
+    /// its modifiers to its default value: a `vararg` parameter takes every
+    /// argument from its place on. Where the file is read whole, each name
+    /// in its `body` one of them binds is a use of it.
+    fn read_parameters(&mut self, node: Node<'_>, body: Option<Node<'_>>, function: &Symbol) {
+        let Some(list) = child_of(node, "function_value_parameters") else {
+            return;
+        };
+        let first = self.parameters.len();
+        let mut cursor = list.walk();
+        let children: Vec<Node<'_>> = list.children(&mut cursor).collect();
+        let mut position = 0usize;
+        for (at, &declared) in children.iter().enumerate() {
+            if declared.kind() != "parameter" {
+                continue;
+            }
+            let here = position;
+            position = position.saturating_add(1);
+            let modifiers = at
+                .checked_sub(1)
+                .and_then(|before| children.get(before))
+                .filter(|before| before.kind() == "parameter_modifiers");
+            let rest = modifiers.is_some_and(|modifiers| {
+                self.source.get(modifiers.byte_range()).is_some_and(|text| {
+                    text.split(u8::is_ascii_whitespace)
+                        .any(|word| word == b"vararg")
+                })
+            });
+            let default = match (
+                children.get(at.saturating_add(1)),
+                children.get(at.saturating_add(2)),
+            ) {
+                (Some(equals), Some(value)) if equals.kind() == "=" => Some(*value),
+                _ => None,
+            };
+            let Some(name) = child_of(declared, "simple_identifier") else {
+                continue;
+            };
+            let Some(symbol) = self
+                .text(Some(name))
+                .and_then(|text| identifier(text.trim_matches('`')))
+                .and_then(|name| function.child(Descriptor::Parameter(name)).ok())
+            else {
+                continue;
+            };
+            let start = modifiers.map_or(declared.start_byte(), Node::start_byte);
+            let end = default.map_or(declared.end_byte(), |value| value.end_byte());
+            let written = self
+                .source
+                .get(start..end)
+                .map(String::from_utf8_lossy)
+                .unwrap_or_default();
+            self.parameters.push(Parameter {
+                symbol,
+                function: function.clone(),
+                position: here,
+                receiver: false,
+                rest,
+                span: Span {
+                    first_line: declared.start_position().row.saturating_add(1),
+                    last_line: last_row(declared).saturating_add(1),
+                    bytes: declared.byte_range(),
+                },
+                written: parameter::bounded(written.trim()),
+                name: NamePlace::of(name, self.source),
+                uses: Vec::new(),
+            });
+        }
+        let Some(body) = body.filter(|_| self.whole) else {
+            return;
+        };
+        let named: HashMap<&str, usize> = self
+            .parameters
+            .iter()
+            .enumerate()
+            .skip(first)
+            .map(|(at, one)| (one.symbol.name().as_str(), at))
+            .collect();
+        let found = parameter::uses_in(
+            body,
+            self.source,
+            &named,
+            (&["simple_identifier"], &[]),
+            binds,
         );
+        for (at, line) in found {
+            if let Some(one) = self.parameters.get_mut(at) {
+                one.uses.push(line);
+            }
+        }
     }
 
     /// The name of an extension's receiver type: the last simple name of
@@ -742,6 +849,104 @@ fn private(node: Node<'_>) -> bool {
 
 /// What a property's surface leaves out: the value after its `=`, what it
 /// is delegated to, and its accessors.
+/// Whether the name `node` binds a value, or names something other than a
+/// variable, rather than uses one: a lambda's parameter or a variable
+/// declared, a member reached on a value, the name of a named argument, or
+/// a declaration's own name.
+fn binds((node, parent, _): parameter::Placed<'_>) -> bool {
+    let Some(parent) = parent else {
+        return false;
+    };
+    match parent.kind() {
+        "parameter"
+        | "variable_declaration"
+        | "navigation_suffix"
+        | "function_declaration"
+        | "class_parameter" => true,
+        "value_argument" => {
+            let mut cursor = parent.walk();
+            let mut children = parent.children(&mut cursor);
+            children.next() == Some(node) && children.any(|child| child.kind() == "=")
+        }
+        _ => false,
+    }
+}
+
+/// The call `node` is, beside where the name it calls starts: a function by
+/// its name or a method on a value, and a constructor delegated to with
+/// `this(…)` or `super(…)`, named `<init>` as scip-java names it. A named
+/// argument binds by its name, a spread array to the `vararg` parameter in
+/// its place, and a lambda written after the parentheses is the last
+/// argument.
+fn call(node: Node<'_>, source: &[u8]) -> Option<(usize, Call)> {
+    let (name, written, receiver, suffix) = match node.kind() {
+        "call_expression" => {
+            let callee = node.named_child(0)?;
+            let suffix = child_of(node, "call_suffix")?;
+            match callee.kind() {
+                "simple_identifier" => (callee, None, false, suffix),
+                "navigation_expression" => {
+                    let mut cursor = callee.walk();
+                    let last = callee
+                        .named_children(&mut cursor)
+                        .filter(|child| child.kind() == "navigation_suffix")
+                        .last()?;
+                    (child_of(last, "simple_identifier")?, None, true, suffix)
+                }
+                _ => return None,
+            }
+        }
+        "constructor_delegation_call" => (node, Some(CONSTRUCTOR), false, node),
+        _ => return None,
+    };
+    let mut arguments = Vec::new();
+    let mut cursor = suffix.walk();
+    for part in suffix.named_children(&mut cursor) {
+        match part.kind() {
+            "value_arguments" => arguments.extend(parameter::arguments_in(
+                part,
+                |kind| KOTLIN.comments.contains(&kind),
+                |argument| argument_of(argument, source),
+            )),
+            "annotated_lambda" => arguments.push(Argument::Positional),
+            _ => {}
+        }
+    }
+    let text = match written {
+        Some(written) => written.to_owned(),
+        None => std::str::from_utf8(source.get(name.byte_range())?)
+            .ok()?
+            .trim_matches('`')
+            .to_owned(),
+    };
+    Some((
+        name.start_byte(),
+        Call {
+            line: name.start_position().row.saturating_add(1),
+            name: text,
+            receiver,
+            arguments,
+        },
+    ))
+}
+
+/// How the value argument `argument` binds: by its name where it is written
+/// `name = value`, and by its place otherwise.
+fn argument_of(argument: Node<'_>, source: &[u8]) -> Argument {
+    let mut cursor = argument.walk();
+    let children: Vec<Node<'_>> = argument.children(&mut cursor).collect();
+    match children.as_slice() {
+        [label, equals, ..] if label.kind() == "simple_identifier" && equals.kind() == "=" => {
+            let name = source
+                .get(label.byte_range())
+                .map(String::from_utf8_lossy)
+                .unwrap_or_default();
+            Argument::Keyword(name.trim_matches('`').to_owned())
+        }
+        _ => Argument::Positional,
+    }
+}
+
 fn values(property: Node<'_>) -> Vec<Node<'_>> {
     let mut cursor = property.walk();
     let mut after_equals = false;

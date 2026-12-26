@@ -466,12 +466,30 @@ fn java_beside_kotlin_joins_both_ways_and_a_guessed_kotlin_name_as_a_best_effort
     assert_eq!(uses, expected);
     assert_eq!(
         parameter_uses(&graph, &Known::Exact),
-        written(&["app/Units#label(). -> app/Units#label().(value) @10"])
+        written(&[
+            "app/Units#label(). -> app/Units#label().(value) @10",
+            "shapes/largest(). -> shapes/largest().(shapes) @18",
+        ])
     );
     assert_eq!(
         passed(&graph),
-        written(&["app/App#main(). -> app/Units#label().(value) @15"]),
-        "a Kotlin file's calls are not read, so only the Java call passes a value"
+        written(&[
+            "app/App#main(). -> app/Units#label().(value) @15",
+            "app/App#main(). -> shapes/largest().(shapes) @14",
+            "shapes/Square#inUnits(). -> app/Units#label().(value) @15",
+        ]),
+        "each language's calls pass values to the other's parameters"
+    );
+    let jvm = Known::BestEffort(Label::new("jvm-name").expect("a label"));
+    assert_eq!(
+        graph
+            .uses()
+            .iter()
+            .filter(|one| one.kind == LinkKind::Passes && one.known == jvm)
+            .count(),
+        1,
+        "the value passed to a Kotlin function the Java's index guessed is a best effort as the \
+         call is"
     );
     assert_eq!(graph.counts().compiled, 3);
     assert_eq!(
@@ -499,7 +517,7 @@ fn java_beside_kotlin_with_no_kotlin_index_joins_a_guessed_name_to_the_kotlin_pa
     let reached: BTreeSet<NodeId> = graph
         .uses()
         .iter()
-        .filter(|one| one.known == jvm)
+        .filter(|one| one.known == jvm && one.kind != LinkKind::Passes)
         .map(|one| one.to.clone())
         .collect();
     assert_eq!(
