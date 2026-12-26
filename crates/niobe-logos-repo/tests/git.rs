@@ -54,10 +54,21 @@ impl Scratch {
         fs::write(at, bytes).expect("a file is written");
     }
 
-    /// A stand-in `git` in `bin` running `body` under `/bin/sh`.
+    /// A stand-in `git` in `bin` running `body` under `/bin/sh`, run once
+    /// first doing nothing: the first run of a script just written can stall
+    /// for seconds where something inspects new executables, and a test
+    /// that times the stand-in would time that.
     fn stand_in(&self, body: &str) -> Git {
         let at = self.bin().join("git");
-        write_executable(&at, &format!("#!/bin/sh\n{body}\n"));
+        write_executable(
+            &at,
+            &format!("#!/bin/sh\n[ \"$1\" = {WARM} ] && exit 0\n{body}\n"),
+        );
+        let warmed = Command::new(&at)
+            .arg(WARM)
+            .status()
+            .expect("the stand-in runs");
+        assert!(warmed.success(), "the stand-in did nothing: {warmed:?}");
         Git::find(Some(self.bin().as_os_str())).expect("the stand-in is found")
     }
 
@@ -288,9 +299,12 @@ fn ended(ran: &Path) -> bool {
     false
 }
 
-/// A deadline long enough for a new script's first run to be assessed by
-/// the system, which takes seconds on a loaded machine.
+/// A deadline with room for a loaded machine to start the stand-in, which
+/// has run once already (see `Scratch::stand_in`).
 const DEADLINE: Duration = Duration::from_secs(6);
+
+/// The argument a stand-in's first run, which only warms it, is handed.
+const WARM: &str = "--warm-the-stand-in";
 
 #[test]
 fn a_git_that_never_ends_is_ended_at_the_deadline_with_what_it_started() {

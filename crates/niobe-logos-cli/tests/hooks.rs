@@ -62,11 +62,9 @@ fn hooks(scratch: &Scratch, args: &[&str]) -> Output {
         .expect("logos runs")
 }
 
-/// `git <args>` in the repository, away from the operator's configuration,
-/// and how long it took.
-fn git(scratch: &Scratch, args: &[&str]) -> (Output, Duration) {
-    let started = Instant::now();
-    let output = Command::new("git")
+/// `git <args>` in the repository, away from the operator's configuration.
+fn git(scratch: &Scratch, args: &[&str]) -> Output {
+    Command::new("git")
         .args(args)
         .current_dir(scratch.repo())
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
@@ -77,8 +75,7 @@ fn git(scratch: &Scratch, args: &[&str]) -> (Output, Duration) {
         .env("GIT_CONFIG_KEY_1", "gc.auto")
         .env("GIT_CONFIG_VALUE_1", "0")
         .output()
-        .expect("git runs");
-    (output, started.elapsed())
+        .expect("git runs")
 }
 
 fn text(bytes: &[u8]) -> String {
@@ -170,12 +167,12 @@ fn a_hook_already_there_keeps_running_first_with_its_exit_status() {
             after = after.display()
         ),
     );
-    let (alone, _) = git(&scratch, &["checkout", "-q", "-b", "alone"]);
+    let alone = git(&scratch, &["checkout", "-q", "-b", "alone"]);
     fs::remove_file(&before).expect("the hook that was there ran alone");
     let output = hooks(&scratch, &["install"]);
     assert!(output.status.success(), "{}", text(&output.stderr));
 
-    let (checkout, _) = git(&scratch, &["checkout", "-q", "-b", "other"]);
+    let checkout = git(&scratch, &["checkout", "-q", "-b", "other"]);
 
     // Git reports any failing post-checkout as 1, so the hook's own status
     // is read by running it as git would, and git's against the hook alone.
@@ -234,21 +231,28 @@ fn remove_puts_back_the_hook_that_was_there_byte_for_byte() {
 #[test]
 fn a_checkout_returns_before_the_index_is_brought_up_to_date() {
     let scratch = repository();
-    let ran = scratch.cache("ran");
+    let (released, ran) = (scratch.cache("released"), scratch.cache("ran"));
+    // The stand-in waits to be released, which the test does only once the
+    // checkout has returned: a checkout that waited on it would wait out
+    // the stand-in's minute and come back with `ran` written. Held by a file
+    // and not by the clock, since the first run of a hook just written can
+    // stall for seconds where something inspects new executables.
     stand_in(
         &scratch,
-        &format!("sleep 5\necho \"$1\" > '{}'\n", ran.display()),
+        &format!(
+            "n=0\nwhile [ ! -e '{}' ] && [ $n -lt 1200 ]; do sleep 0.05; n=$((n + 1)); done\necho \"$1\" > '{}'\n",
+            released.display(),
+            ran.display()
+        ),
     );
     let output = hooks(&scratch, &["install"]);
     assert!(output.status.success(), "{}", text(&output.stderr));
 
-    let (checkout, took) = git(&scratch, &["checkout", "-q", "-b", "other"]);
+    let checkout = git(&scratch, &["checkout", "-q", "-b", "other"]);
 
     assert!(checkout.status.success(), "{}", text(&checkout.stderr));
-    assert!(
-        !ran.exists() && took < Duration::from_secs(4),
-        "the checkout waited on logos: {took:?}"
-    );
+    assert!(!ran.exists(), "the checkout waited on logos");
+    fs::write(&released, "").expect("the stand-in is released");
     assert!(comes(&ran, Duration::from_secs(20)), "logos never ran");
     assert_eq!(fs::read_to_string(&ran).expect("it ran"), "index\n");
 }
@@ -261,10 +265,10 @@ fn a_logos_removed_after_the_hooks_were_installed_leaves_git_working() {
     assert!(output.status.success(), "{}", text(&output.stderr));
     fs::remove_file(&logos).expect("the stand-in is removed");
 
-    let (checkout, _) = git(&scratch, &["checkout", "-q", "-b", "other"]);
+    let checkout = git(&scratch, &["checkout", "-q", "-b", "other"]);
     scratch.write("src/b.rs", b"pub fn b() {}\n");
-    let (added, _) = git(&scratch, &["add", "src/b.rs"]);
-    let (commit, _) = git(
+    let added = git(&scratch, &["add", "src/b.rs"]);
+    let commit = git(
         &scratch,
         &[
             "-c",
