@@ -41,14 +41,18 @@ not. Lines are counted from 1.
 | `src/user.ts` | 6 | `Thing` | `core.ts`'s `Thing#` |
 | `src/user.ts` | 6 | `Both` | `core.ts`'s `Both#` |
 | `src/user.ts` | 7 | `over` | `core.ts`'s `over()` |
-| `src/user.ts` | 8 | `thing` | `use()`, the parameter's own function |
+| `src/user.ts` | 8 | `thing` | `use()`'s parameter `thing` |
 | `src/user.ts` | 8 | `name` | `core.ts`'s `Thing#` |
-| `src/user.ts` | 8 | `both` | `use()` |
+| `src/user.ts` | 8 | `both` | `use()`'s parameter `both` |
 | `src/user.ts` | 8 | `size` | `core.ts`'s `Both#` |
 | `src/user.ts` | 8 | `Both` | `core.ts`'s `Both#` |
-| `src/user.ts` | 8 | `thing` | `use()` |
+| `src/user.ts` | 8 | `thing` | `use()`'s parameter `thing` |
 | `src/user.ts` | 8 | `extra` | `augment.test.ts`'s `Thing#` |
-| `src/core.ts` | 14 | `a` | `over()`, the parameter's own function |
+| `src/core.ts` | 14 | `a` | `over()`'s parameter `a` |
+
+`over("x")` on line 7 also passes a value to `over()`'s parameter `a`, read from the declaration
+with the body, which the table of references leaves out: a value passed is a use of its own kind
+(`passes`), and the call is the one use the links count.
 
 `length` on line 8 and `Window` on line 11 name the TypeScript library's declarations, which are
 outside the repository, so neither is a use; `Window` is not one of `augment.test.ts`'s, though it

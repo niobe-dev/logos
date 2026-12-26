@@ -43,7 +43,7 @@ use crate::script::{self, Dialect};
 use crate::{FileItems, Item, LARGEST, Manifest, Place, Span, Surroundings, SyntaxError};
 
 /// The version of what [`Mdx`] reads a file into.
-pub const MDX_PARSER: &str = "mdx/4";
+pub const MDX_PARSER: &str = "mdx/5";
 
 /// The manager a part is named under: a script file's, since an MDX page
 /// is a module a bundler compiles beside them.

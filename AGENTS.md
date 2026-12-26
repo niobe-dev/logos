@@ -260,8 +260,14 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   file's surface is what it exports: a declaration's signature without its body, a class's with its
   public members' — neither `#private` nor `private` or `protected` — a binding's names and
   types and a function's parameters without its value, a namespace's own exports, and anything
-  else exported as written; CommonJS's `module.exports` is not read. Its uses are not read from
-  the text, so its links come from the compiler tier alone, but for its imports by path; read
+  else exported as written; CommonJS's `module.exports` is not read. Each parameter of a part
+  that is one name is a part under it, with its type, modifiers and default as written, a rest
+  parameter taking every argument from its place on, a pattern keeping its place and no part, and
+  TypeScript's `this` parameter taking none; read whole, each name in its function's own body it
+  binds is a best-effort use of it, and each call by a name — a function, a method on a value, a
+  constructor by `new`, named `<constructor>` — is kept with its arguments, a spread among them,
+  for the compiler's resolved calls to pass values by. Its other uses are not read from the text,
+  so its links come from the compiler tier alone, but for its imports by path; read
   whole, each line of an import or a re-export at the top of a file is kept as an import, so a use
   the compiler reads there is an import, since scip-typescript marks none, the first line naming
   the path written where it opens `./` or `../` (`Root::Folder`, `Rule::ImportPath`), and any
@@ -1339,11 +1345,13 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   edited since the compiler read it left with no use and the uses of what it defines unjoined, and
   a method of a `partial` class's part edited since unjoined rather than joined to its other part.
   `tests/script_graph.rs` builds the graph for the `tscalls` fixture and holds its callers and
-  links to that README, a file edited since the compiler read it left with no use, since no use of
+  links to that README, and the values its resolved calls pass, a file edited since the compiler
+  read it left with no use but its parameters' read from its text, since no other use of
   TypeScript or JavaScript is read from the text but an import by path, a component no compiler
   reads joined by the path it is imported by and imports by, an MDX page's imports and the one
   section that writes a component joined to the component, and for the `tsmerge` fixture, one use for each
-  name written, of the declaration that is not an addition, to that README.
+  name written, of the declaration that is not an addition, to that README, and an overloaded
+  function's value passed to the parameter its body is declared with.
   `tests/routes_graph.rs` builds the graph for the syntax crate's `routes` fixture and holds each
   request joined across Python, JavaScript, TypeScript, Vue, Go, Rust, Java and Kotlin to the
   handler serving its method and path, a Feign client's among them, with a request made twice, a

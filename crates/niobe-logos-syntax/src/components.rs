@@ -33,13 +33,13 @@ use crate::script::{self, Dialect};
 use crate::{FileItems, Manifest, Place, Surroundings, SyntaxError};
 
 /// The version of what [`Vue`] reads a file into.
-pub const VUE_PARSER: &str = "vue/4";
+pub const VUE_PARSER: &str = "vue/5";
 
 /// The version of what [`Svelte`] reads a file into.
-pub const SVELTE_PARSER: &str = "svelte/4";
+pub const SVELTE_PARSER: &str = "svelte/5";
 
 /// The version of what [`Astro`] reads a file into.
-pub const ASTRO_PARSER: &str = "astro/4";
+pub const ASTRO_PARSER: &str = "astro/5";
 
 /// Vue's single-file components, `.vue`.
 #[derive(Debug, Clone, Copy, Default)]

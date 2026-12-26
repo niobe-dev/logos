@@ -2,7 +2,7 @@
 // Copyright (c) Viacheslav Shynkarenko
 
 //! A function's parameters, the calls a file makes and the arguments they
-//! bind, as the Rust reader reads them.
+//! bind, as the Rust, Python and TypeScript readers read them.
 
 #![allow(
     clippy::expect_used,
@@ -11,7 +11,8 @@
 
 use niobe_logos_core::RepoPath;
 use niobe_logos_syntax::{
-    Argument, FileItems, Language, Parameter, Python, Reading, Surroundings, bound, read_rust,
+    Argument, FileItems, JavaScript, Language, Parameter, Python, Reading, Surroundings,
+    TypeScript, bound, read_rust,
 };
 
 const SOURCE: &str = "\
@@ -38,7 +39,7 @@ fn read(source: &str) -> FileItems {
 fn listed(items: &FileItems) -> Vec<String> {
     items
         .parameters()
-        .expect("the Rust reader reads parameters")
+        .expect("the reader reads parameters")
         .iter()
         .map(|one| {
             let function = one.function().to_string();
@@ -108,9 +109,7 @@ fn a_call_keeps_the_name_it_calls_whether_a_value_comes_before_it_and_its_argume
 #[test]
 fn a_calls_value_binds_the_receiver_and_its_arguments_the_parameters_in_their_places() {
     let items = read(SOURCE);
-    let parameters = items
-        .parameters()
-        .expect("the Rust reader reads parameters");
+    let parameters = items.parameters().expect("the reader reads parameters");
     let scale: Vec<&Parameter> = parameters
         .iter()
         .filter(|one| one.function().to_string().ends_with("scale()."))
@@ -128,9 +127,7 @@ fn a_calls_value_binds_the_receiver_and_its_arguments_the_parameters_in_their_pl
 #[test]
 fn a_parameter_is_placed_by_its_names_line_and_column_in_each_unit_an_indexer_counts() {
     let items = read("fn f(/*😀*/ x: u8) -> u8 { x }\n");
-    let parameters = items
-        .parameters()
-        .expect("the Rust reader reads parameters");
+    let parameters = items.parameters().expect("the reader reads parameters");
     let [x] = parameters else {
         panic!("one parameter");
     };
@@ -216,4 +213,110 @@ fn a_python_calls_keyword_binds_the_parameter_of_its_name() {
         ]
     );
     assert_eq!(names, ["self", "by", "rest", "into"]);
+}
+
+const TYPESCRIPT: &str = "\
+export class Square {
+  constructor(public side: number, private readonly name?: string) {}
+
+  scale(this: Square, by = 2, ...more: number[]): number {
+    const by2 = by * 2;
+    return this.side * by2 + more.length;
+  }
+}
+
+export function area({ w, h }: Box, shape: Square): number {
+  return shape.scale(w * h, ...rest);
+}
+
+export const make = (side: number) => new Square(side, \"s\");
+export const twice = x => x + x;
+";
+
+fn script(source: &str, file: &str) -> FileItems {
+    let path = RepoPath::new(file).expect("a path inside the repository");
+    let place = TypeScript.place(&path, &Surroundings::new("probe"));
+    TypeScript
+        .read(source, &place, Reading::Whole)
+        .expect("a small source reads")
+}
+
+#[test]
+fn a_typescript_functions_parameters_are_its_names_with_their_types_as_written() {
+    assert_eq!(
+        listed(&script(TYPESCRIPT, "probe.ts")),
+        [
+            "`probe.ts`/Square#`<constructor>`().side @0 `public side: number` []",
+            "`probe.ts`/Square#`<constructor>`().name @1 `private readonly name?: string` []",
+            "`probe.ts`/Square#scale().by @0 `by = 2` [5]",
+            "`probe.ts`/Square#scale().more @1 rest `...more: number[]` [6]",
+            "`probe.ts`/area().shape @1 `shape: Square` [11]",
+            "`probe.ts`/make.side @0 `side: number` [14]",
+            "`probe.ts`/twice.x @0 `x` [15, 15]",
+        ],
+        "a `this` parameter is no argument and takes no place, and a pattern \
+         that binds several names keeps its place and is no part"
+    );
+}
+
+#[test]
+fn a_typescript_call_and_a_new_keep_the_name_they_call_and_their_arguments() {
+    let items = script(TYPESCRIPT, "probe.ts");
+
+    let calls: Vec<(usize, &str, bool, &[Argument])> = items
+        .calls()
+        .iter()
+        .map(|call| (call.line(), call.name(), call.receiver(), call.arguments()))
+        .collect();
+
+    assert_eq!(
+        calls,
+        [
+            (
+                11,
+                "scale",
+                true,
+                &[Argument::Positional, Argument::Spread][..]
+            ),
+            (
+                14,
+                "<constructor>",
+                false,
+                &[Argument::Positional, Argument::Positional][..]
+            ),
+        ],
+        "a `new` calls the class's constructor, as scip-typescript names it"
+    );
+}
+
+#[test]
+fn a_javascript_functions_parameters_are_read_from_its_own_grammar() {
+    let source = "\
+export function f(a, b = 1, [c, d], ...e) {
+  return g(a, ...e, b);
+}
+";
+    let path = RepoPath::new("probe.js").expect("a path inside the repository");
+    let place = JavaScript.place(&path, &Surroundings::new("probe"));
+    let items = JavaScript
+        .read(source, &place, Reading::Whole)
+        .expect("a small source reads");
+
+    assert_eq!(
+        listed(&items),
+        [
+            "`probe.js`/f().a @0 `a` [2]",
+            "`probe.js`/f().b @1 `b = 1` [2]",
+            "`probe.js`/f().e @3 rest `...e` [2]",
+        ]
+    );
+    let call = items.calls().first().expect("the call to g is read");
+    assert_eq!(
+        (call.name(), call.receiver(), call.arguments()),
+        (
+            "g",
+            false,
+            &[Argument::Positional, Argument::Spread, Argument::Positional][..]
+        )
+    );
 }

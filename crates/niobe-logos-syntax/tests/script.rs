@@ -248,12 +248,12 @@ fn each_line_range_maps_to_the_node_written_by_hand() {
 /// that stores them so.
 const STORED: [(&str, &str); 2] = [
     (
-        "typescript/6",
-        "sha256:acfbe9939e6d99c421a33b45a47d40f58b0eda4f03aa00503758a991f9414695",
+        "typescript/7",
+        "sha256:3fe71c8484c86a1f036e8ec4753cda122f83c39ff4e906ed266c1a183c28d341",
     ),
     (
-        "javascript/6",
-        "sha256:614817956bf78ca2be1d4571187eddbb3c8946094781e1c7a15ffb0b441bcd66",
+        "javascript/7",
+        "sha256:012f7a2c18c69b7560d30de0e195cc419eac78e003ff52d906e0aa0fd3f3d5bd",
     ),
 ];
 
@@ -647,20 +647,44 @@ fn a_file_that_does_not_parse_still_names_what_it_can() {
 }
 
 #[test]
-fn a_reading_for_parts_alone_reads_what_a_whole_reading_does() {
+fn a_reading_for_parts_alone_reads_the_parts_a_whole_reading_does_and_no_uses() {
     let file = path("probe.ts");
     let place = TypeScript.place(&file, &Surroundings::new("probe"));
     let parts = TypeScript
         .read(ORIGINAL, &place, Reading::Parts)
         .expect("a small source reads");
-    assert_eq!(parts, read(ORIGINAL));
+    let whole = read(ORIGINAL);
+    assert_eq!(parts.items(), whole.items());
+    let named = |items: &FileItems| -> Vec<(String, usize)> {
+        items
+            .parameters()
+            .unwrap_or_default()
+            .iter()
+            .map(|one| (one.symbol().to_string(), one.uses().len()))
+            .collect()
+    };
+    assert_eq!(
+        named(&parts),
+        named(&whole)
+            .into_iter()
+            .map(|(symbol, _)| (symbol, 0))
+            .collect::<Vec<_>>(),
+        "the same parameters, none with a use"
+    );
+    assert!(named(&whole).iter().any(|(_, uses)| *uses > 0));
     let file = path("probe.js");
     let place = JavaScript.place(&file, &Surroundings::new("probe"));
     let source = "export function a() {\n  return b();\n}\nfunction b() {}\n";
     let parts = JavaScript
         .read(source, &place, Reading::Parts)
         .expect("a small source reads");
-    assert_eq!(parts, read_as(source, "probe.js"));
+    let whole = read_as(source, "probe.js");
+    assert_eq!(parts.items(), whole.items());
+    assert!(
+        parts.calls().is_empty(),
+        "a reading for parts keeps no call"
+    );
+    assert_eq!(whole.calls().len(), 1);
     let imported = format!("import {{ c }} from \"./c\";\n{source}");
     let parts = JavaScript
         .read(&imported, &place, Reading::Parts)

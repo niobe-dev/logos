@@ -120,16 +120,48 @@ constructor; `this.side` names the constructor's parameter; a name imported thro
 
 The syntax tier places each file as scip-typescript does — `scripts/run.ts` in no package, `.` —
 and names each class, interface, function, method, constructor and `const` holding a function as
-it defines them, so every one of the 29 references above joins to a part: a parameter to its
-function. A reference on an import or re-export line is an import (legacy.js line 4, report.ts
+it defines them, so every one of the 29 references above joins to a part: a parameter to its own,
+under its function. A reference on an import or re-export line is an import (legacy.js line 4, report.ts
 line 4 twice, index.ts lines 4 and 5, square.ts line 4, run.ts line 4 twice): eight. Of the rest, a
 reference to a function or method, or to a `const` holding a function by its own name, is a call,
 and anything else a naming.
 
+## Parameters
+
+Each parameter of a part that is one name is a part under its function, written with its type and
+modifiers. The arrow function `reduce` is handed in `total` is no part, so its `sum` and `one` are
+none either.
+
+| Function | Parameter | Written | Used, from the compiler | Used, from the text |
+| --- | --- | --- | --- | --- |
+| ``npm report . src/`report.ts`/describe().`` | `square` | `square: Square` | line 7 | line 7 |
+| ``npm @calls/shapes . src/`index.ts`/total().`` | `shapes` | `shapes: Shape[]` | line 8 | line 8 |
+| ``npm @calls/shapes . src/`square.ts`/Square#`<constructor>`().`` | `side` | `public side: number` | line 12 twice, from `area()` | none |
+
+The text reads a name in the function's own body, so `this.side` in another method is no use of
+`side` there.
+
+## Values passed
+
+Each argument of a call the compiler resolved, joined to the parameter of the callee it binds to,
+by its place; `new Square(…)` calls the constructor.
+
+| From | Line | Call | To |
+| --- | --- | --- | --- |
+| ``npm report . src/`report.ts`/build.`` | 10 | `new Square(2)` | `side` |
+| ``npm report . src/`report.ts`/named().`` | 13 | `describe(build())` | `square` |
+| ``npm report . src/`report.ts`/named().`` | 13 | `total([build()])` | `shapes` |
+| ``npm . . scripts/`run.ts`/main().`` | 7 | `total([new Square(3)])` | `shapes` |
+| ``npm . . scripts/`run.ts`/main().`` | 7 | `new Square(3)` | `side` |
+
+With `report.ts` changed since the compiler read it, its calls are no longer resolved, so only
+`run.ts`'s two pass a value, and `square`'s use on line 7 is read from the text. With no compiler,
+nothing passes a value.
+
 ## Callers
 
 Each function the repository defines and every part or file that calls it. Read from the text,
-none is found: the syntax tier reads no use of a TypeScript or JavaScript file.
+none is found: the syntax tier reads no call of a TypeScript or JavaScript file to a part.
 
 | Function | Called by, from the compiler |
 | --- | --- |

@@ -34,7 +34,11 @@
 //! semicolons changes nothing, nor does a trailing comma before `)`, `]`,
 //! `}` or `>`, or how JSX text is spaced.
 //!
-//! What a file uses is not read, but for the lines its imports and
+//! Each parameter of a function that is a part, where it is one name, is a
+//! part under it, read whole with the names in the function's body it
+//! binds, and each call by a name is kept with its arguments, so a call
+//! the compiler resolves passes its values to the parameters they bind.
+//! What else a file uses is not read, but for the lines its imports and
 //! re-exports are written on, each kept as an import, so a compiler's use
 //! found on one is read as the import it is, scip-typescript marking none:
 //! the compiler tier answers a TypeScript or JavaScript file's uses,
@@ -49,7 +53,7 @@
 
 use std::borrow::Cow;
 use std::cmp::Reverse;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::ffi::OsString;
 
 use niobe_logos_core::sha256::Hasher;
@@ -59,6 +63,7 @@ use tree_sitter::{Node, Parser};
 
 use crate::grammar::{Grammar, SCRIPT};
 use crate::language::{Arguments, Directory, Indexer, Invocation, Language, Reading};
+use crate::parameter::{self, Argument, Call, NamePlace, Parameter};
 use crate::reference::{Candidate, Path, Reference, Root, Rule};
 use crate::surroundings::is_field;
 use crate::tokens::{feed, last_row};
@@ -68,10 +73,10 @@ use niobe_logos_core::link::LinkKind;
 /// The version of what [`TypeScript`] reads a file into: an index keys
 /// every TypeScript store by it, so raising it has every TypeScript file
 /// read again.
-pub const TYPESCRIPT_PARSER: &str = "typescript/6";
+pub const TYPESCRIPT_PARSER: &str = "typescript/7";
 
 /// The version of what [`JavaScript`] reads a file into.
-pub const JAVASCRIPT_PARSER: &str = "javascript/6";
+pub const JAVASCRIPT_PARSER: &str = "javascript/7";
 
 /// The package manager a TypeScript or JavaScript symbol names.
 const MANAGER: &str = "npm";
@@ -361,6 +366,8 @@ pub(crate) fn read_in(
         seen: BTreeSet::new(),
         duplicates: Vec::new(),
         unnamed: 0,
+        parameters: Vec::new(),
+        whole: reading == Reading::Whole,
     };
     let root = tree.root_node();
     reader.walk(root, prefix);
@@ -369,13 +376,17 @@ pub(crate) fn read_in(
         mut items,
         duplicates,
         unnamed,
+        mut parameters,
         ..
     } = reader;
     items.sort_by_key(|item| item.span().bytes().start);
+    parameters.sort_by_key(|parameter| parameter.span.bytes.start);
     let mut file = FileItems::new(place, items, surface)?;
     file.duplicates = duplicates;
     file.unnamed = unnamed;
+    file.parameters = Some(parameters);
     if reading == Reading::Whole {
+        file.calls = calls(root, source.as_bytes());
         file.references = import_lines(root, source.as_bytes());
         file.references
             .extend(loaded_paths(root, source.as_bytes(), file.items()));
@@ -553,6 +564,9 @@ struct Reader<'a> {
     seen: BTreeSet<Symbol>,
     duplicates: Vec<Symbol>,
     unnamed: usize,
+    parameters: Vec<Parameter>,
+    /// Whether the uses of each parameter in its function are read.
+    whole: bool,
 }
 
 /// The children of `node`, in order.
@@ -755,6 +769,11 @@ impl<'s> Reader<'s> {
             self.items.push(item);
             parent = Some(symbol);
         }
+        if kind == NodeKind::Function
+            && let Some(function) = &parent
+        {
+            self.read_parameters(definition, function);
+        }
         let inner = Scope {
             prefix: descriptors,
             parent,
@@ -840,6 +859,110 @@ impl<'s> Reader<'s> {
             (true, Some(accessor)) => format!("{accessor}{text}"),
             _ => text.to_owned(),
         })
+    }
+
+    /// Each parameter of the function `definition` is that is one name, its
+    /// type, modifiers and default as written: a rest parameter takes every
+    /// argument from its place on, a pattern naming several values keeps
+    /// its place and is no part, and TypeScript's `this` parameter, which
+    /// no argument binds, takes no place. Where the file is read whole, each
+    /// name in the function's body that one of them binds is a use of it.
+    fn read_parameters(&mut self, definition: Definition<'_>, function: &Symbol) {
+        let node = match definition.shape {
+            Shape::Term => match definition.node.child_by_field_name("value") {
+                Some(value) => value,
+                None => return,
+            },
+            Shape::Class | Shape::Type | Shape::Function | Shape::Signature | Shape::Namespace => {
+                definition.node
+            }
+        };
+        let declared: Vec<Node<'_>> = match node.child_by_field_name("parameters") {
+            Some(list) => {
+                let mut cursor = list.walk();
+                list.named_children(&mut cursor)
+                    .filter(|child| !self.grammar.is_comment(child.kind()))
+                    .collect()
+            }
+            None => node.child_by_field_name("parameter").into_iter().collect(),
+        };
+        let first = self.parameters.len();
+        let mut position = 0;
+        for declared in declared {
+            let Some(name) = parameter_name(declared) else {
+                position += 1;
+                continue;
+            };
+            if name.kind() == "this" {
+                continue;
+            }
+            let here = position;
+            position += 1;
+            if name.kind() != "identifier" {
+                continue;
+            }
+            let Some(symbol) = self
+                .text(name)
+                .and_then(|text| Name::new(text).ok())
+                .and_then(|name| function.child(Descriptor::Parameter(name)).ok())
+            else {
+                continue;
+            };
+            let written = self.text(declared).unwrap_or_default();
+            self.parameters.push(Parameter {
+                symbol,
+                function: function.clone(),
+                position: here,
+                receiver: false,
+                rest: is_rest(declared),
+                span: Span {
+                    first_line: declared.start_position().row.saturating_add(1),
+                    last_line: last_row(declared).saturating_add(1),
+                    bytes: declared.byte_range(),
+                },
+                written: parameter::bounded(written.trim()),
+                name: NamePlace::of(name, self.source),
+                uses: Vec::new(),
+            });
+        }
+        if self.whole
+            && let Some(body) = node.child_by_field_name("body")
+        {
+            self.parameter_uses(body, first);
+        }
+    }
+
+    /// Records, for the parameters from `first` on, each name in `body` that
+    /// is one of theirs and binds nothing itself: the syntax keeps no scope,
+    /// so a name an inner function or block binds again is still read as
+    /// the parameter's.
+    fn parameter_uses(&mut self, body: Node<'_>, first: usize) {
+        let mut named: HashMap<&str, usize> = HashMap::new();
+        for (at, one) in self.parameters.iter().enumerate().skip(first) {
+            named.insert(one.symbol.name().as_str(), at);
+        }
+        if named.is_empty() {
+            return;
+        }
+        let mut found: Vec<(usize, usize)> = Vec::new();
+        let mut stack = vec![(body, None)];
+        while let Some((node, parent)) = stack.pop() {
+            let kind = node.kind();
+            if matches!(kind, "identifier" | "shorthand_property_identifier")
+                && !binds(node, parent)
+                && let Some(at) = self.text(node).and_then(|text| named.get(text))
+            {
+                found.push((*at, node.start_position().row.saturating_add(1)));
+            }
+            let mut cursor = node.walk();
+            let children: Vec<Node<'_>> = node.children(&mut cursor).collect();
+            stack.extend(children.into_iter().rev().map(|child| (child, Some(node))));
+        }
+        for (at, line) in found {
+            if let Some(one) = self.parameters.get_mut(at) {
+                one.uses.push(line);
+            }
+        }
     }
 
     fn name_text(&self, node: Node<'_>) -> Option<String> {
@@ -1095,6 +1218,114 @@ fn descriptor(shape: Shape, name: Name) -> Descriptor {
         Shape::Term => Descriptor::Term(name),
         Shape::Namespace => Descriptor::Namespace(name),
     }
+}
+
+/// The node a parameter's name is written in: an identifier, `this`, or a
+/// pattern naming several values; `None` for what is no parameter.
+fn parameter_name(declared: Node<'_>) -> Option<Node<'_>> {
+    let pattern = match declared.kind() {
+        "required_parameter" | "optional_parameter" => declared.child_by_field_name("pattern")?,
+        "assignment_pattern" => declared.child_by_field_name("left")?,
+        "identifier" | "rest_pattern" | "object_pattern" | "array_pattern" => declared,
+        _ => return None,
+    };
+    if pattern.kind() == "rest_pattern" {
+        return pattern.named_child(0).or(Some(pattern));
+    }
+    Some(pattern)
+}
+
+/// Whether a parameter takes every argument from its place on.
+fn is_rest(declared: Node<'_>) -> bool {
+    declared.kind() == "rest_pattern"
+        || declared
+            .child_by_field_name("pattern")
+            .is_some_and(|pattern| pattern.kind() == "rest_pattern")
+}
+
+/// Whether the name `node`, under `parent`, binds a value rather than uses
+/// one: a declarator's name, or a parameter of an inner function.
+fn binds(node: Node<'_>, parent: Option<Node<'_>>) -> bool {
+    let Some(parent) = parent else {
+        return false;
+    };
+    match parent.kind() {
+        "variable_declarator" => parent.child_by_field_name("name") == Some(node),
+        "required_parameter" | "optional_parameter" => {
+            parent.child_by_field_name("pattern") == Some(node)
+        }
+        "assignment_pattern" => parent.child_by_field_name("left") == Some(node),
+        "formal_parameters" | "rest_pattern" => true,
+        "arrow_function" => parent.child_by_field_name("parameter") == Some(node),
+        _ => false,
+    }
+}
+
+/// Each call `root` makes by a name, in the order the names are written: a
+/// function by its own name, a method on a value, and a class's
+/// constructor by `new`, named `<constructor>` as scip-typescript names it.
+fn calls(root: Node<'_>, source: &[u8]) -> Vec<Call> {
+    let mut found: Vec<(usize, Call)> = Vec::new();
+    let mut stack = vec![root];
+    while let Some(node) = stack.pop() {
+        if let Some(call) = call(node, source) {
+            found.push(call);
+        }
+        let mut cursor = node.walk();
+        stack.extend(node.children(&mut cursor));
+    }
+    found.sort_by_key(|(at, _)| *at);
+    found.into_iter().map(|(_, call)| call).collect()
+}
+
+/// The call `node` is, beside where the name it calls starts.
+fn call(node: Node<'_>, source: &[u8]) -> Option<(usize, Call)> {
+    let (name, written, receiver) = match node.kind() {
+        "call_expression" => {
+            let function = node.child_by_field_name("function")?;
+            match function.kind() {
+                "identifier" => (function, None, false),
+                "member_expression" => (function.child_by_field_name("property")?, None, true),
+                _ => return None,
+            }
+        }
+        "new_expression" => {
+            let constructor = node.child_by_field_name("constructor")?;
+            let name = match constructor.kind() {
+                "identifier" => constructor,
+                "member_expression" => constructor.child_by_field_name("property")?,
+                _ => return None,
+            };
+            (name, Some("<constructor>"), false)
+        }
+        _ => return None,
+    };
+    let arguments = node
+        .child_by_field_name("arguments")
+        .filter(|list| list.kind() == "arguments")
+        .map_or_else(Vec::new, |list| {
+            let mut cursor = list.walk();
+            list.named_children(&mut cursor)
+                .filter(|argument| argument.kind() != "comment")
+                .map(|argument| match argument.kind() {
+                    "spread_element" => Argument::Spread,
+                    _ => Argument::Positional,
+                })
+                .collect()
+        });
+    let text = match written {
+        Some(written) => written.to_owned(),
+        None => String::from_utf8_lossy(source.get(name.byte_range())?).into_owned(),
+    };
+    Some((
+        name.start_byte(),
+        Call {
+            line: name.start_position().row.saturating_add(1),
+            name: text,
+            receiver,
+            arguments,
+        },
+    ))
 }
 
 /// Whether a declarator or a field holds a function as its value.

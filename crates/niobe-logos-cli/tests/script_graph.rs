@@ -90,6 +90,66 @@ fn read(name: &str) -> Vec<Read> {
         .collect()
 }
 
+/// The values passed with calls in the `tscalls` fixture, as its README's
+/// table lists them.
+const PASSED: [&str; 5] = [
+    "report . src/`report.ts`/build. -> @calls/shapes . src/`square.ts`/Square#`<constructor>`().(side) @10",
+    "report . src/`report.ts`/named(). -> report . src/`report.ts`/describe().(square) @13",
+    "report . src/`report.ts`/named(). -> @calls/shapes . src/`index.ts`/total().(shapes) @13",
+    ". . scripts/`run.ts`/main(). -> @calls/shapes . src/`index.ts`/total().(shapes) @7",
+    ". . scripts/`run.ts`/main(). -> @calls/shapes . src/`square.ts`/Square#`<constructor>`().(side) @7",
+];
+
+/// The uses of its own parameters each function makes, read from the text,
+/// as `function -> parameter @line`, the manager left off.
+fn named_in_text(graph: &Graph) -> Vec<String> {
+    let label = Known::BestEffort(Label::new("parameter-name").expect("a label"));
+    let short = |id: &NodeId| id.to_string().replace("npm ", "");
+    graph
+        .uses()
+        .iter()
+        .filter(|one| one.known == label)
+        .map(|one| {
+            assert_eq!(one.kind, LinkKind::References);
+            format!(
+                "{} -> {} @{}",
+                short(&one.from),
+                short(&one.to),
+                one.line.unwrap_or(0)
+            )
+        })
+        .collect()
+}
+
+/// The uses the graph holds but the values passed with calls, which the
+/// README's tables of references leave out.
+fn referenced(graph: &Graph) -> usize {
+    graph
+        .uses()
+        .iter()
+        .filter(|one| one.kind != LinkKind::Passes)
+        .count()
+}
+
+/// Each value passed as `from -> to`, the manager left off, in the order
+/// the graph holds them.
+fn passed(graph: &Graph) -> Vec<String> {
+    let short = |id: &NodeId| id.to_string().replace("npm ", "");
+    graph
+        .uses()
+        .iter()
+        .filter(|one| one.kind == LinkKind::Passes)
+        .map(|one| {
+            format!(
+                "{} -> {} @{}",
+                short(&one.from),
+                short(&one.to),
+                one.line.unwrap_or(0)
+            )
+        })
+        .collect()
+}
+
 fn index(name: &str) -> Scip {
     let bytes = fs::read(fixture(name).join("index.scip")).expect("the index is there");
     niobe_logos_scip::read(&bytes).expect("the index reads")
@@ -206,9 +266,14 @@ fn every_reference_joins_a_typescript_or_javascript_part_and_each_caller_is_the_
         .collect();
     assert_eq!(callers(&graph), expected);
     assert_eq!(
-        graph.uses().len(),
+        referenced(&graph),
         29,
         "one use for each of the README's 29 references"
+    );
+    assert_eq!(
+        passed(&graph),
+        PASSED,
+        "the README's values passed, each where the compiler resolved the call"
     );
     assert_eq!(
         graph
@@ -260,15 +325,49 @@ fn a_typescript_file_changed_since_the_compiler_read_it_has_no_uses_until_it_is_
             .to_string()
             .starts_with("npm report . src/`report.ts`/"),
     };
-    assert!(!graph.uses().iter().any(|one| report(&one.from)));
-    assert_eq!(graph.uses().len(), 29 - 11, "report.ts's eleven references");
+    assert_eq!(
+        named_in_text(&graph),
+        ["report . src/`report.ts`/describe(). -> report . src/`report.ts`/describe().(square) @7"],
+        "the changed file's parameters are named as the text reads them"
+    );
+    assert!(
+        !graph
+            .uses()
+            .iter()
+            .any(|one| report(&one.from) && one.kind != LinkKind::References),
+        "and it calls and imports nothing the compiler read"
+    );
+    assert_eq!(
+        referenced(&graph),
+        29 - 11 + 1,
+        "report.ts's eleven references gone, and its parameter's one use read from the text"
+    );
+    assert_eq!(
+        passed(&graph),
+        PASSED[3..],
+        "only the calls the compiler still resolves pass a value"
+    );
     assert_eq!(graph.counts().compiled, 5);
     assert_eq!(graph.counts().best_effort, 1);
     let text =
         graph::build(&files(&read), &HashMap::new(), &Languages::built_in()).expect("a graph");
+    assert_eq!(
+        named_in_text(&text),
+        [
+            "report . src/`report.ts`/describe(). -> report . src/`report.ts`/describe().(square) @7",
+            "@calls/shapes . src/`index.ts`/total(). -> @calls/shapes . src/`index.ts`/total().(shapes) @8",
+        ],
+        "with no compiler, each parameter's uses are read from its function's text, and the \
+         constructor's `side`, used as `this.side` in another method, has none there"
+    );
+    assert!(
+        passed(&text).is_empty(),
+        "and no call is resolved to pass a value"
+    );
     let mut by_path: Vec<(String, String)> = text
         .uses()
         .iter()
+        .filter(|one| one.kind != LinkKind::References)
         .map(|one| {
             assert_eq!(one.kind, LinkKind::Imports);
             assert_eq!(
@@ -363,7 +462,7 @@ fn a_component_no_compiler_reads_is_joined_by_the_path_it_is_imported_by_and_imp
         lines.saturating_add(1)
     );
     assert_eq!(
-        graph.uses().len(),
+        referenced(&graph),
         29 + 2,
         "the compiler's 29, none of them joined again by path"
     );
@@ -432,9 +531,14 @@ fn a_name_written_once_is_one_use_of_the_declaration_it_names_not_of_what_merges
     let graph = graph_of(&read, &scip, &[]);
 
     assert_eq!(
-        graph.uses().len(),
+        referenced(&graph),
         14,
         "one use for each of the README's fourteen references"
+    );
+    assert_eq!(
+        passed(&graph),
+        ["merge . src/`user.ts`/use(). -> merge . src/`core.ts`/over().(a) @7"],
+        "the overloaded function's parameter is the one its body is declared with"
     );
     assert!(
         !graph.uses().iter().any(|one| one.to == node("src/core.ts")),
