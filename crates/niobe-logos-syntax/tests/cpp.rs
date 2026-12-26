@@ -187,8 +187,8 @@ fn c_and_cpp_sources_headers_and_template_files_are_claimed_in_any_case_and_noth
 /// The SHA-256 of the fixture's files stored one after another, in the
 /// order the README lists them, under the parser version that stores them so.
 const STORED: (&str, &str) = (
-    "cpp/2",
-    "sha256:07087c306809c4999f54a11770a8f696cf5245f75d1c3fcd6f336bb33f843b26",
+    "cpp/3",
+    "sha256:46f77e2663bd714172495969f7d6c8a5c5443cf56912d31a83111cee6f5972c5",
 );
 
 #[test]
@@ -210,11 +210,35 @@ fn the_fixture_is_stored_as_the_parser_version_says() {
 }
 
 #[test]
-fn a_reading_for_parts_alone_reads_the_same_parts() {
+fn a_reading_for_parts_alone_reads_the_same_parts_and_no_uses() {
     let file = "src/shape.cpp";
     let source =
         fs::read_to_string(Path::new(FIXTURE).join(file)).expect("the source is checked in");
-    assert_eq!(read_at(file, &source, Reading::Parts), read_fixture(file));
+    let parts = read_at(file, &source, Reading::Parts);
+    let whole = read_fixture(file);
+    assert_eq!(parts.items(), whole.items());
+    let uses = |items: &FileItems| -> Vec<(String, usize)> {
+        items
+            .parameters()
+            .unwrap_or_default()
+            .iter()
+            .map(|one| (one.symbol().to_string(), one.uses().len()))
+            .collect()
+    };
+    assert!(
+        uses(&parts).iter().all(|(_, count)| *count == 0),
+        "a reading for parts reads no use"
+    );
+    assert_eq!(
+        uses(&parts).len(),
+        uses(&whole).len(),
+        "and the same parameters"
+    );
+    assert!(
+        uses(&whole).iter().any(|(_, count)| *count > 0),
+        "where a reading of the whole does"
+    );
+    assert!(parts.calls().is_empty());
 }
 
 const ORIGINAL: &str = "\

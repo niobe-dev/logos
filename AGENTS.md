@@ -531,7 +531,11 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   one name are two parts; a prototype, a variable, a field, a macro and a specialization's members
   no part, a specialization itself its template's duplicate. scip-clang names a function by a hash
   of its type the text cannot give, and a type in a namespace a macro opens by namespaces the text
-  does not show, so its uses are not read from the text and its symbols join by where it defines
+  does not show, so its uses are not read from the text — but each named parameter of a function
+  that is a part, a part under it written from its type to its default value, a pack taking the
+  rest, whose uses in the body and a constructor's member initializers are read best effort, and
+  each call by a name, on a value, or of a constructor by its class's name through `new` or a
+  variable built with arguments, kept with its arguments — and its symbols join by where it defines
   them (`joins_by_place`): a function or type the part of its name, template arguments taken
   off, holding the definition, any other name the narrowest part holding it or the file. It names
   a file an `#include` names, `` `<file>/<path>`/ ``, an import of that file, and a macro by where
@@ -1363,7 +1367,10 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   each way it can be run. `tests/cpp_graph.rs` does the same for the `cppcalls`
   fixture: each use's ends and kind, its callers and links the README's, a `static` function called
   in its own file, a file edited since the compiler read it left with no use and the call into it
-  unjoined, and a use in a `main` left out as a duplicate from its own file.
+  unjoined, and a use in a `main` left out as a duplicate from its own file; each parameter used
+  where scip-clang names its local, and each value passed, a variable built with arguments calling
+  the constructor, as the README lists them, and with that file edited its parameters' uses read
+  from its text.
   `tests/cs_graph.rs` does the same for the `cscalls` fixture: each use's ends and kind, its
   callers and links the README's, a `partial` class's uses joining the part kept and its second
   file's members held by that file, a record's positional property joining the record, a file

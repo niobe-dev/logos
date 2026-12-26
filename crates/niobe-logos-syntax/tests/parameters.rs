@@ -2,7 +2,8 @@
 // Copyright (c) Viacheslav Shynkarenko
 
 //! A function's parameters, the calls a file makes and the arguments they
-//! bind, as the Rust, Python, TypeScript, Go, Java and Kotlin readers read them.
+//! bind, as the Rust, Python, TypeScript, Go, Java, Kotlin and C and C++
+//! readers read them.
 
 #![allow(
     clippy::expect_used,
@@ -11,7 +12,7 @@
 
 use niobe_logos_core::RepoPath;
 use niobe_logos_syntax::{
-    Argument, FileItems, Go, Java, JavaScript, Kotlin, Language, Parameter, Python, Reading,
+    Argument, Cpp, FileItems, Go, Java, JavaScript, Kotlin, Language, Parameter, Python, Reading,
     Surroundings, TypeScript, bound, read_rust,
 };
 
@@ -560,4 +561,132 @@ fn a_kotlin_calls_named_arguments_bind_the_parameters_of_their_names() {
         [Argument::Positional, Argument::Positional],
         "a lambda written after the parentheses is the last argument"
     );
+}
+
+const CPP: &str = "\
+namespace probe {
+
+class Shape {
+public:
+    Shape(int side, int scale = 2) : side_(side * scale) {}
+    int moved(int by, const int* into[], int (*then)(int)) const {
+        int total = by;
+        for (int one : {by, *into[0]}) {
+            total += then(one);
+        }
+        auto later = [by](int extra) { return by + extra; };
+        return std::max(total, later(1));
+    }
+    template <typename... More>
+    static Shape of(int side, More&&... more) {
+        return Shape(side);
+    }
+
+private:
+    int side_;
+};
+
+int area(const Shape& shape, int, void (*)(int)) {
+    Shape made(3);
+    Shape* other = new probe::Shape(4, 5);
+    return shape.moved(made.side_, nullptr, nullptr);
+}
+
+}
+";
+
+fn cpp(path: &str, source: &str) -> FileItems {
+    let path = RepoPath::new(path).expect("a path inside the repository");
+    let place = Cpp.place(&path, &Surroundings::new("probe"));
+    Cpp.read(source, &place, Reading::Whole)
+        .expect("a small source reads")
+}
+
+#[test]
+fn a_cpp_functions_parameters_are_its_named_ones_with_their_types_as_written() {
+    assert_eq!(
+        listed(&cpp("probe/shape.cpp", CPP)),
+        [
+            "probe/Shape#Shape().side @0 `int side` [5]",
+            "probe/Shape#Shape().scale @1 `int scale = 2` [5]",
+            "probe/Shape#moved().by @0 `int by` [7, 8, 11, 11]",
+            "probe/Shape#moved().into @1 `const int* into[]` [8]",
+            "probe/Shape#moved().then @2 `int (*then)(int)` [9]",
+            "probe/Shape#of().side @0 `int side` [16]",
+            "probe/Shape#of().more @1 rest `More&&... more` []",
+            "probe/area().shape @0 `const Shape& shape` [26]",
+        ],
+        "a member initializer's value uses a constructor's parameter and the field it \
+         names does not, a lambda's capture uses one, and an unnamed parameter keeps \
+         its place"
+    );
+}
+
+#[test]
+fn a_cpp_call_a_new_and_a_variable_built_with_arguments_keep_their_arguments() {
+    let items = cpp("probe/shape.cpp", CPP);
+    let calls: Vec<(usize, &str, bool, usize)> = items
+        .calls()
+        .iter()
+        .map(|call| {
+            (
+                call.line(),
+                call.name(),
+                call.receiver(),
+                call.arguments().len(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        calls,
+        [
+            (9, "then", false, 1),
+            (12, "max", false, 2),
+            (12, "later", false, 1),
+            (16, "Shape", false, 1),
+            (24, "Shape", false, 1),
+            (25, "Shape", false, 2),
+            (26, "moved", true, 3),
+        ],
+        "a constructor is called by its class's name, as scip-clang names it"
+    );
+    let parameters = items.parameters().expect("the C++ reader reads parameters");
+    let built: Vec<&Parameter> = parameters
+        .iter()
+        .filter(|one| one.function().to_string().ends_with("Shape#Shape()."))
+        .collect();
+    let new = items.calls().get(5).expect("the `new` is read");
+    let names: Vec<&str> = bound(new, &built)
+        .iter()
+        .map(|one| one.symbol().name().as_str())
+        .collect();
+    assert_eq!(names, ["side", "scale"]);
+}
+
+const C: &str = "\
+static int floor_of(int value, ...) {
+    return value < 0 ? 0 : value;
+}
+
+int clamp(void) {
+    return floor_of(-1, 2, 3);
+}
+";
+
+#[test]
+fn a_c_functions_variadic_tail_takes_a_place_and_binds_nothing() {
+    let items = cpp("probe/util.c", C);
+    assert_eq!(
+        listed(&items),
+        ["`$anonymous_namespace_probe/util.c`/floor_of().value @0 `int value` [2, 2]"],
+        "`(void)` declares no parameter"
+    );
+    let parameters = items.parameters().expect("the C reader reads parameters");
+    let floor: Vec<&Parameter> = parameters.iter().collect();
+    let call = items.calls().first().expect("the call to floor_of is read");
+    let names: Vec<&str> = bound(call, &floor)
+        .iter()
+        .map(|one| one.symbol().name().as_str())
+        .collect();
+    assert_eq!(names, ["value"]);
 }

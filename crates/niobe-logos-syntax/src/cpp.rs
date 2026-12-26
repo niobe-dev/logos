@@ -28,6 +28,18 @@
 //! defined elsewhere — is no part, nor is a variable, a field, an
 //! enumerator, a macro, a friend, or a type declared in a function's body.
 //!
+//! Each named parameter of a function with a body, or of a method declared
+//! `= 0`, `= default` or `= delete`, is a part under it, written from its
+//! type to its default value, a parameter pack taking every argument from
+//! its place on, and an unnamed one or C's `...` keeping its place. Read
+//! whole, each name it binds in the function's body or a constructor's
+//! member initializers is a use of it, but a name a variable, a lambda's
+//! parameter or a range-`for` declares, or one another qualifies; and each
+//! call is kept with its arguments — a function by its name, a method on a
+//! value, or a constructor by its class's name, by `new` or a variable
+//! built with arguments — so a call the compiler resolves passes its values
+//! to the parameters they bind.
+//!
 //! scip-clang names a function by a hash of its type the text cannot give,
 //! so the compiler tier joins its functions and types to the parts of their
 //! names defined where it defines them rather than by symbol. It names a
@@ -50,12 +62,13 @@ use tree_sitter::{Node, Parser};
 
 use crate::grammar::{CPP, Grammar};
 use crate::language::{Indexer, Language, Reading, undefined};
+use crate::parameter::{self, Argument, Call, NamePlace, Parameter};
 use crate::tokens::{comments_above, feed, last_row};
 use crate::{FileItems, Item, LARGEST, Manifest, Place, Span, Surroundings, SyntaxError};
 
 /// The version of what [`Cpp`] reads a file into: an index keys every C and
 /// C++ store by it, so raising it has every such file read again.
-pub const CPP_PARSER: &str = "cpp/2";
+pub const CPP_PARSER: &str = "cpp/3";
 
 mod compile;
 
@@ -119,6 +132,16 @@ const NAMES: &[&str] = &[
     "template_method",
 ];
 
+/// What a function's parameter list holds a parameter as: one named or
+/// not, one with a default value, a parameter pack, and C's `...`, which
+/// names none but takes a place.
+const PARAMETERS: &[&str] = &[
+    "parameter_declaration",
+    "optional_parameter_declaration",
+    "variadic_parameter_declaration",
+    "variadic_parameter",
+];
+
 /// C and C++, named in the form scip-clang writes.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Cpp;
@@ -158,9 +181,8 @@ impl Language for Cpp {
         place: &Place,
         reading: Reading,
     ) -> Result<FileItems, SyntaxError> {
-        let _ = reading;
         let path = place.module().first().map_or("", String::as_str);
-        read(source, path)
+        read(source, path, reading)
     }
 
     fn indexer(&self) -> Option<Indexer> {
@@ -233,7 +255,7 @@ fn extension(path: &str) -> Option<&str> {
     (!stem.is_empty()).then_some(extension)
 }
 
-fn read(source: &str, path: &str) -> Result<FileItems, SyntaxError> {
+fn read(source: &str, path: &str, reading: Reading) -> Result<FileItems, SyntaxError> {
     if source.len() > LARGEST {
         return Err(SyntaxError::TooLarge);
     }
@@ -257,6 +279,8 @@ fn read(source: &str, path: &str) -> Result<FileItems, SyntaxError> {
         overloads: HashMap::new(),
         duplicates: Vec::new(),
         unnamed: 0,
+        parameters: Vec::new(),
+        whole: reading == Reading::Whole,
     };
     reader.scope(
         root,
@@ -271,9 +295,16 @@ fn read(source: &str, path: &str) -> Result<FileItems, SyntaxError> {
         mut items,
         duplicates,
         unnamed,
+        mut parameters,
         ..
     } = reader;
     items.sort_by_key(|item| item.span.bytes.start);
+    parameters.sort_by_key(|parameter| parameter.span.bytes.start);
+    let calls = if reading == Reading::Whole {
+        parameter::calls_in(root, source.as_bytes(), call)
+    } else {
+        Vec::new()
+    };
     Ok(FileItems {
         package: PACKAGE.to_owned(),
         module: vec![path.to_owned()],
@@ -283,8 +314,8 @@ fn read(source: &str, path: &str) -> Result<FileItems, SyntaxError> {
         duplicates,
         unnamed,
         endpoints: Vec::new(),
-        parameters: None,
-        calls: Vec::new(),
+        parameters: Some(parameters),
+        calls,
     })
 }
 
@@ -332,6 +363,9 @@ struct Reader<'a> {
     overloads: HashMap<(Vec<Descriptor>, String), usize>,
     duplicates: Vec<Symbol>,
     unnamed: usize,
+    parameters: Vec<Parameter>,
+    /// Whether the uses of each parameter in its function are read.
+    whole: bool,
 }
 
 /// Where a declaration is written: the descriptors of what holds it, the
@@ -640,7 +674,7 @@ impl Reader<'_> {
         });
         let first = comments_above(self.grammar, siblings, at).unwrap_or(declared.span);
         let parent = owner.symbol.filter(|_| owner.in_class && !outside);
-        self.add(
+        let added = self.add(
             &descriptors,
             Written {
                 span: declared.span,
@@ -651,6 +685,96 @@ impl Reader<'_> {
             NodeKind::Function,
             parent,
         );
+        if let Some(symbol) = added {
+            self.read_parameters(declared.inner, &symbol);
+        }
+    }
+
+    /// Each parameter of the function `node` that is named, written from
+    /// its type to its default value; a parameter pack takes every argument
+    /// from its place on, and an unnamed parameter keeps its place. Where
+    /// the file is read whole, each name in the function's body, and in a
+    /// constructor's member initializers, one of them binds is a use of it.
+    fn read_parameters(&mut self, node: Node<'_>, function: &Symbol) {
+        let Some(list) = parameter_list(node) else {
+            return;
+        };
+        let first = self.parameters.len();
+        let mut cursor = list.walk();
+        let declared: Vec<Node<'_>> = list
+            .named_children(&mut cursor)
+            .filter(|child| PARAMETERS.contains(&child.kind()))
+            .collect();
+        for (position, declared) in declared.into_iter().enumerate() {
+            self.read_parameter(declared, function, position);
+        }
+        if !self.whole {
+            return;
+        }
+        let named: HashMap<&str, usize> = self
+            .parameters
+            .iter()
+            .enumerate()
+            .skip(first)
+            .map(|(at, one)| (one.symbol.name().as_str(), at))
+            .collect();
+        if named.is_empty() {
+            return;
+        }
+        let mut cursor = node.walk();
+        let read: Vec<Node<'_>> = node
+            .children(&mut cursor)
+            .filter(|child| {
+                child.kind() == "field_initializer_list"
+                    || node.child_by_field_name("body") == Some(*child)
+            })
+            .collect();
+        let found: Vec<(usize, usize)> = read
+            .into_iter()
+            .flat_map(|part| {
+                parameter::uses_in(part, self.source, &named, (&["identifier"], &[]), binds)
+            })
+            .collect();
+        for (at, line) in found {
+            if let Some(one) = self.parameters.get_mut(at) {
+                one.uses.push(line);
+            }
+        }
+    }
+
+    /// The parameter `declared` declares, where it names one.
+    fn read_parameter(&mut self, declared: Node<'_>, function: &Symbol, position: usize) {
+        let Some(name) = declared
+            .child_by_field_name("declarator")
+            .and_then(declared_name)
+        else {
+            return;
+        };
+        let Some(written_name) = text(self.source, name) else {
+            return;
+        };
+        let Some(symbol) = Name::new(written_name)
+            .ok()
+            .and_then(|name| function.child(Descriptor::Parameter(name)).ok())
+        else {
+            return;
+        };
+        let written = text(self.source, declared).unwrap_or(written_name);
+        self.parameters.push(Parameter {
+            symbol,
+            function: function.clone(),
+            position,
+            receiver: false,
+            rest: declared.kind() == "variadic_parameter_declaration",
+            span: Span {
+                first_line: declared.start_position().row.saturating_add(1),
+                last_line: last_row(declared).saturating_add(1),
+                bytes: declared.byte_range(),
+            },
+            written: parameter::bounded(&collapsed(written)),
+            name: NamePlace::of(name, self.source),
+            uses: Vec::new(),
+        });
     }
 
     /// Whether a declaration is `static`, which outside a class gives it
@@ -922,6 +1046,162 @@ pub(crate) fn function_name(node: Node<'_>) -> Option<Node<'_>> {
             }
             _ => return found,
         }
+    }
+}
+
+/// The parameter list of the innermost function declarator whose
+/// declarator is a name, as [`function_name`] finds the name.
+fn parameter_list(node: Node<'_>) -> Option<Node<'_>> {
+    let mut at = node.child_by_field_name("declarator")?;
+    let mut found = None;
+    loop {
+        match at.kind() {
+            "function_declarator" => {
+                let inner = at.child_by_field_name("declarator")?;
+                if NAMES.contains(&inner.kind()) {
+                    found = at.child_by_field_name("parameters");
+                }
+                at = inner;
+            }
+            kind if WRAPPERS.contains(&kind) => {
+                let mut cursor = at.walk();
+                let inner = at.child_by_field_name("declarator").or_else(|| {
+                    at.named_children(&mut cursor)
+                        .find(|child| child.kind() != "type_qualifier")
+                });
+                at = inner?;
+            }
+            _ => return found,
+        }
+    }
+}
+
+/// The name a parameter's declarator declares, under any pointer,
+/// reference, array, function or pack declarator; none where it is
+/// abstract, as in `int (*)(int)`.
+fn declared_name(node: Node<'_>) -> Option<Node<'_>> {
+    let mut at = node;
+    loop {
+        match at.kind() {
+            "identifier" => return Some(at),
+            "function_declarator" | "variadic_declarator" => {}
+            kind if WRAPPERS.contains(&kind) => {}
+            _ => return None,
+        }
+        let mut cursor = at.walk();
+        let inner = at.child_by_field_name("declarator").or_else(|| {
+            at.named_children(&mut cursor)
+                .find(|child| child.kind() != "type_qualifier")
+        });
+        at = inner?;
+    }
+}
+
+/// Whether the name `node` binds a value rather than uses one: a variable,
+/// a lambda's parameter or a structured binding declared, the name a
+/// range-`for` declares, or a name another qualifies, as `std::size` is.
+fn binds((node, parent, _): parameter::Placed<'_>) -> bool {
+    let Some(parent) = parent else {
+        return false;
+    };
+    match parent.kind() {
+        "qualified_identifier" | "template_function" => {
+            parent.child_by_field_name("name") == Some(node)
+        }
+        "declaration"
+        | "init_declarator"
+        | "parameter_declaration"
+        | "optional_parameter_declaration"
+        | "for_range_loop"
+        | "function_declarator"
+        | "pointer_declarator"
+        | "array_declarator"
+        | "parenthesized_declarator"
+        | "attributed_declarator" => parent.child_by_field_name("declarator") == Some(node),
+        "reference_declarator" | "variadic_declarator" | "structured_binding_declarator" => true,
+        _ => false,
+    }
+}
+
+/// The call `node` is, beside where the name it calls starts: a function by
+/// its name or the names qualifying it, a method on a value, or a class's
+/// constructor by `new` or by a variable declared with arguments, as
+/// `geo::Square square(3)` is.
+fn call(node: Node<'_>, source: &[u8]) -> Option<(usize, Call)> {
+    let (name, receiver, arguments) = match node.kind() {
+        "call_expression" => {
+            let (name, receiver) = callee(node.child_by_field_name("function")?)?;
+            (name, receiver, node.child_by_field_name("arguments"))
+        }
+        "new_expression" => (
+            type_name(node.child_by_field_name("type")?)?,
+            false,
+            node.child_by_field_name("arguments"),
+        ),
+        "init_declarator" => {
+            let arguments = node
+                .child_by_field_name("value")
+                .filter(|value| value.kind() == "argument_list")?;
+            let declaration = node
+                .parent()
+                .filter(|above| above.kind() == "declaration")?;
+            (
+                type_name(declaration.child_by_field_name("type")?)?,
+                false,
+                Some(arguments),
+            )
+        }
+        _ => return None,
+    };
+    let arguments = arguments
+        .filter(|list| list.kind() == "argument_list")
+        .map_or_else(Vec::new, |list| {
+            parameter::arguments_in(
+                list,
+                |kind| CPP.comments.contains(&kind),
+                |_| Argument::Positional,
+            )
+        });
+    Some((
+        name.start_byte(),
+        Call {
+            line: name.start_position().row.saturating_add(1),
+            name: text(source, name)?.to_owned(),
+            receiver,
+            arguments,
+        },
+    ))
+}
+
+/// The name a call's function is written as, and whether it is a method
+/// on a value.
+fn callee(function: Node<'_>) -> Option<(Node<'_>, bool)> {
+    match function.kind() {
+        "identifier" => Some((function, false)),
+        "template_function" => Some((function.child_by_field_name("name")?, false)),
+        "qualified_identifier" => {
+            callee(function.child_by_field_name("name")?).map(|(name, _)| (name, false))
+        }
+        "field_expression" => {
+            let field = function.child_by_field_name("field")?;
+            let name = match field.kind() {
+                "template_method" => field.child_by_field_name("name")?,
+                _ => field,
+            };
+            Some((name, true))
+        }
+        _ => None,
+    }
+}
+
+/// The name of the class a type is written as, through the names
+/// qualifying it and its template's arguments.
+fn type_name(node: Node<'_>) -> Option<Node<'_>> {
+    match node.kind() {
+        "type_identifier" => Some(node),
+        "qualified_identifier" => type_name(node.child_by_field_name("name")?),
+        "template_type" => type_name(node.child_by_field_name("name")?),
+        _ => None,
     }
 }
 

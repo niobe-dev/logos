@@ -19,7 +19,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use niobe_logos_cli::graph::{self, Compiled, File, Graph};
-use niobe_logos_core::{Known, LinkKind, NodeId, RepoPath, Sha256, Symbol};
+use niobe_logos_core::link::Use;
+use niobe_logos_core::{Known, Label, LinkKind, NodeId, RepoPath, Sha256, Symbol};
 use niobe_logos_scip::Scip;
 use niobe_logos_syntax::{FileItems, Languages, Reading, Surroundings};
 
@@ -184,10 +185,83 @@ fn links_written(name: &str, heading: &str) -> Vec<(NodeId, NodeId, u64)> {
         .collect()
 }
 
-/// Every use, by its ends and kind, with how many there are.
+/// Whether `id` names a parameter, whose symbol alone ends in `)`.
+fn parameter(id: &NodeId) -> bool {
+    matches!(id, NodeId::Symbol(symbol) if symbol.to_string().ends_with(')'))
+}
+
+/// A use the README's tables of references list: neither one of a
+/// parameter nor a value passed, which it tables apart.
+fn referencing(one: &Use) -> bool {
+    one.kind != LinkKind::Passes && !parameter(&one.to)
+}
+
+fn referenced(graph: &Graph) -> usize {
+    graph.uses().iter().filter(|one| referencing(one)).count()
+}
+
+/// `id` with the empty manager and package left off.
+fn short(id: &NodeId) -> String {
+    id.to_string().replace(". . . ", "")
+}
+
+/// Each use of `kind` that is `known` so and reaches a parameter, as
+/// `from -> to @line`, sorted.
+fn reaching(graph: &Graph, kind: LinkKind, known: &Known) -> Vec<String> {
+    let mut found: Vec<String> = graph
+        .uses()
+        .iter()
+        .filter(|one| one.kind == kind && parameter(&one.to) && &one.known == known)
+        .map(|one| {
+            format!(
+                "{} -> {} @{}",
+                short(&one.from),
+                short(&one.to),
+                one.line.unwrap_or(0)
+            )
+        })
+        .collect();
+    found.sort();
+    found
+}
+
+fn best_effort() -> Known {
+    Known::BestEffort(Label::new("parameter-name").expect("a label"))
+}
+
+fn written(lines: &[&str]) -> Vec<String> {
+    let mut found: Vec<String> = lines.iter().map(|one| (*one).to_owned()).collect();
+    found.sort();
+    found
+}
+
+/// The parameters' uses the README lists, by the compiler and by the text
+/// alike.
+const NAMED: [&str; 8] = [
+    "`$anonymous_namespace_c/util.c`/floor_of(). -> `$anonymous_namespace_c/util.c`/floor_of().(value) @11",
+    "`$anonymous_namespace_c/util.c`/floor_of(). -> `$anonymous_namespace_c/util.c`/floor_of().(value) @11",
+    "clamp(). -> clamp().(value) @16",
+    "geo/Square#Square(). -> geo/Square#Square().(side) @8",
+    "`$anonymous_namespace_src/total.cpp`/floor_of(). -> `$anonymous_namespace_src/total.cpp`/floor_of().(value) @9",
+    "`$anonymous_namespace_src/total.cpp`/floor_of(). -> `$anonymous_namespace_src/total.cpp`/floor_of().(value) @9",
+    "geo/total(). -> geo/total().(count) @16",
+    "geo/total(). -> geo/total().(all) @17",
+];
+
+/// The values passed the README lists.
+const PASSED: [&str; 5] = [
+    "main(). -> geo/Square#Square().(side) @8",
+    "main(). -> geo/total().(all) @10",
+    "main(). -> geo/total().(count) @10",
+    "clamp(). -> `$anonymous_namespace_c/util.c`/floor_of().(value) @16",
+    "geo/total(). -> `$anonymous_namespace_src/total.cpp`/floor_of().(value) @23",
+];
+
+/// Every use, by its ends and kind, with how many there are, but those of
+/// a parameter and the values passed, which the README tables apart.
 fn uses(graph: &Graph) -> BTreeMap<(NodeId, NodeId, LinkKind), u64> {
     let mut counted = BTreeMap::new();
-    for one in graph.uses() {
+    for one in graph.uses().iter().filter(|one| referencing(one)) {
         *counted
             .entry((one.from.clone(), one.to.clone(), one.kind))
             .or_insert(0) += 1;
@@ -220,13 +294,37 @@ fn every_use_scip_clang_names_joins_the_part_or_file_the_readme_says() {
         })
         .collect();
     assert_eq!(uses(&graph), expected);
-    assert_eq!(graph.uses().len(), 27);
+    assert_eq!(referenced(&graph), 27);
     assert!(graph.uses().iter().all(|one| one.known == Known::Exact));
     assert_eq!(graph.counts().compiled, 7);
     assert_eq!(
         graph.counts().unjoined,
         0,
         "the standard library's names are none of the project's own"
+    );
+}
+
+#[test]
+fn each_parameter_is_used_where_scip_clang_names_its_local_and_passed_each_value_bound() {
+    let read = read(CALLS);
+    let scip = index(CALLS);
+    let graph = graph_of(&read, &scip, &[]);
+
+    assert_eq!(
+        reaching(&graph, LinkKind::References, &Known::Exact),
+        written(&NAMED),
+        "a member initializer's value is a use of the constructor's parameter"
+    );
+    assert_eq!(
+        reaching(&graph, LinkKind::Passes, &Known::Exact),
+        written(&PASSED),
+        "a variable built with arguments calls the constructor, and the call of `clamp` \
+         scip-clang leaves out passes nothing"
+    );
+    assert_eq!(
+        graph.uses().len(),
+        27 + NAMED.len() + PASSED.len(),
+        "nothing else"
     );
 }
 
@@ -277,9 +375,24 @@ fn a_file_changed_since_the_compiler_read_it_has_no_uses_and_what_it_defines_is_
 
     let total = node(TOTAL);
     let in_total = |id: &NodeId| *id == total || graph.tree().child_holding(&total, id).is_some();
-    assert!(!graph.uses().iter().any(|one| in_total(&one.from)));
+    assert!(
+        !graph
+            .uses()
+            .iter()
+            .any(|one| in_total(&one.from) && one.known == Known::Exact)
+    );
     assert_eq!(
-        graph.uses().len(),
+        reaching(&graph, LinkKind::References, &best_effort()),
+        written(&NAMED[4..]),
+        "its parameters' uses are read from its text"
+    );
+    assert_eq!(
+        reaching(&graph, LinkKind::Passes, &Known::Exact),
+        written(&[PASSED[0], PASSED[3]]),
+        "and nothing passes into or out of it"
+    );
+    assert_eq!(
+        referenced(&graph),
         27 - 4 - 1,
         "total.cpp's four uses, and main's call of `total`, whose definition is not where it was"
     );
@@ -293,9 +406,15 @@ fn a_file_changed_since_the_compiler_read_it_has_no_uses_and_what_it_defines_is_
     );
     let text =
         graph::build(&files(&read), &HashMap::new(), &Languages::built_in()).expect("a graph");
-    assert!(
-        text.uses().is_empty(),
-        "no use of a C or C++ file is read from the text"
+    assert_eq!(
+        reaching(&text, LinkKind::References, &best_effort()),
+        written(&NAMED),
+        "the parameters' uses are read from the text"
+    );
+    assert_eq!(
+        text.uses().len(),
+        NAMED.len(),
+        "and no other use of a C or C++ file"
     );
 }
 
@@ -372,7 +491,7 @@ fn a_use_in_a_part_left_out_as_a_duplicate_is_from_its_own_file_not_the_part_kep
     let from_main_cpp = graph
         .uses()
         .iter()
-        .filter(|one| one.from == node("src/main.cpp"))
+        .filter(|one| one.from == node("src/main.cpp") && one.kind != LinkKind::Passes)
         .count();
     assert_eq!(
         from_main_cpp, 7,

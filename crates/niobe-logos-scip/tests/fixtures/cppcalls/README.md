@@ -184,12 +184,50 @@ unjoined.
 | `. . . geo/total().` | `. . . geo/Shape#area().` | calls | 1 |
 | `. . . geo/total().` | ``. . . `$anonymous_namespace_src/total.cpp`/floor_of().`` | calls | 1 |
 
+## Parameters
+
+Each named parameter of a function with a body is a part under it, written from its type to its
+name; a prototype's are none, as the prototype is no part, so `clamp`'s and `total`'s are those of
+their definitions, and the constructor's those of `Square::Square` in `square.cpp`. These uses are
+not among the 27 above: scip-clang writes each parameter as a local defined where its name is,
+which is how the compiler's uses of it are found, and the text reads the same uses from the
+function's body and a constructor's member initializers. `side_(side)` uses the parameter once:
+`side_` names the field.
+
+| Function | Parameter | Written | Used |
+| --- | --- | --- | --- |
+| ``. . . `$anonymous_namespace_c/util.c`/floor_of().`` | `value` | `int value` | line 11 twice |
+| `. . . clamp().` | `value` | `int value` | line 16 |
+| `. . . geo/Square#Square().` | `side` | `int side` | line 8 |
+| ``. . . `$anonymous_namespace_src/total.cpp`/floor_of().`` | `value` | `int value` | line 9 twice |
+| `. . . geo/total().` | `all` | `const Shape* const* all` | line 17 |
+| `. . . geo/total().` | `count` | `int count` | line 16 |
+
+## Values passed
+
+Each argument of a call the compiler resolved, joined to the parameter of the callee it binds to;
+`geo::Square square(3)` calls the constructor, as scip-clang names it. `main`'s call of `clamp`,
+which scip-clang leaves out, passes nothing, nor do `TWICE`, a macro, and `push_back`, outside the
+project.
+
+| From | Line | Call | To |
+| --- | --- | --- | --- |
+| `. . . main().` | 8 | `geo::Square square(3)` | the constructor's `side` |
+| `. . . main().` | 10 | `geo::total(all, 1)` | `all` |
+| `. . . main().` | 10 | `geo::total(all, 1)` | `count` |
+| `. . . clamp().` | 16 | `floor_of(value)` | `value` in `util.c` |
+| `. . . geo/total().` | 23 | `floor_of(sum)` | `value` in `total.cpp` |
+
+With `total.cpp` changed since the compiler read it, the uses of its parameters are read from its
+text, best effort, and only the constructor's and `clamp`'s values are still passed: `main`'s call of
+`total` is unjoined, and nothing in `total.cpp` is joined.
+
 ## Callers
 
 Each function the project defines that is called, and every part calling it. `Square#area` is
 called by none: the one call of an `area` names `Shape`'s. Nor is `clamp`, whose call from C++
 scip-clang leaves out. Read from the text, none is found: the syntax tier reads no use of a C or
-C++ file.
+C++ file but its parameters'.
 
 | Function | Called by, from the compiler |
 | --- | --- |
