@@ -5,7 +5,8 @@
 //! written to the answer read, in a copy of this repository's Rust files
 //! indexed beforehand: a part read through its four facets (`node`) and a
 //! level of the graph laid out (`drawn`), as Niobe's Logos view asks them,
-//! for the root and for a part under it; and a decision recorded
+//! for the root and for a part under it, each asked again of a server that
+//! kept what it read for the answer before; and a decision recorded
 //! (`decide`), its record on disk when the answer comes.
 //!
 //! Timed only in an optimised build: `cargo test --release -p
@@ -33,9 +34,9 @@ use serde_json::{Value, json};
 const BUDGET: u32 = 20_000;
 
 /// The most a `node` or `drawn` answer may take: two and a half times the
-/// slowest median measured on an Apple M2 Pro under a load of 17 to 35,
-/// 223 ms for the root's level laid out.
-const ANSWER_WITHIN: Duration = Duration::from_millis(500);
+/// slowest median measured on an Apple M2 Pro under a load of 13 to 18,
+/// 81 ms for `crates/niobe-logos-cli`'s level laid out.
+const ANSWER_WITHIN: Duration = Duration::from_millis(200);
 
 /// The most a `decide` answer may take, its record on disk: two and a half
 /// times the 103 ms measured on the same machine at a load of 33.
@@ -154,7 +155,7 @@ fn report(what: &str, took: Duration) {
 
 #[test]
 #[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
-fn a_part_read_and_a_level_laid_out_are_answered_from_a_warm_index_within_half_a_second() {
+fn a_part_read_and_a_level_laid_out_are_answered_from_a_warm_index_within_a_fifth_of_a_second() {
     let _turn = TURN
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);

@@ -175,6 +175,27 @@ impl Loaded {
     }
 }
 
+/// The key of the graph `index` holds the makings of for the repository at
+/// `root`, read by `languages`: the one it is kept under, which moves with
+/// any file, compiler run, language or build of Logos it is made from;
+/// `None` where it was never indexed or this program cannot be named.
+pub fn key_now(
+    index: &Index,
+    root: &Path,
+    languages: &Languages,
+) -> Result<Option<Sha256>, IndexError> {
+    let Some(snapshot) = index.snapshot(root)? else {
+        return Ok(None);
+    };
+    let runs = index.precise_runs(root)?;
+    let named = runs.iter().map(|run| kept::RunNamed {
+        indexer: &run.indexer,
+        tool: &run.tool,
+        taken: run.taken,
+    });
+    Ok(kept::key(&snapshot, named, languages))
+}
+
 /// Reads back from `index` what it holds of the repository at `root`;
 /// `None` where it was never indexed.
 pub fn load(index: &Index, root: &Path) -> Result<Option<Loaded>, IndexError> {

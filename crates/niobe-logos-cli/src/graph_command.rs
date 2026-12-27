@@ -38,18 +38,23 @@ pub(crate) fn run_graph(asked: Option<&OsStr>, json: bool) -> Result<String, Fai
         budget: Some(MOST),
     };
     if json {
-        let mut text = serde_json::to_string_pretty(&drawn(&asked)?).map_err(failed)?;
+        let mut text =
+            serde_json::to_string_pretty(&drawn(&mut answering::Serving::default(), &asked)?)
+                .map_err(failed)?;
         text.push('\n');
         return Ok(text);
     }
-    let graph = answering::graph::<Json>(&asked)?;
+    let graph = answering::graph::<Json>(&mut answering::Serving::default(), &asked)?;
     Ok(written(&graph, &drawing::drawn(&graph)))
 }
 
 /// The level `asked` names, read and drawn: the answer `logos serve` gives
 /// a program that paints the level itself.
-pub(crate) fn drawn(asked: &ask::Graph) -> Result<DrawnGraph, Failure> {
-    let graph = answering::graph::<Json>(asked)?;
+pub(crate) fn drawn(
+    serving: &mut answering::Serving,
+    asked: &ask::Graph,
+) -> Result<DrawnGraph, Failure> {
+    let graph = answering::graph::<Json>(serving, asked)?;
     let drawing = drawing::drawn(&graph).drawing;
     Ok(DrawnGraph { graph, drawing })
 }

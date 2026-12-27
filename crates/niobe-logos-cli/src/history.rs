@@ -47,6 +47,10 @@ pub struct History {
     pub total: usize,
     /// How many of `commits` were read now rather than kept from before.
     pub read_now: usize,
+    /// Whether `commits` holds every one of the newest [`MOST`], none left
+    /// for a later read, so reading again with nothing committed finds
+    /// nothing new.
+    pub whole: bool,
 }
 
 /// Why the history could not be read.
@@ -130,8 +134,11 @@ pub fn read(
         }
     }
     let read_now = missing.len();
+    let listed = kept.len();
+    let commits: Vec<HistoryCommit> = kept.into_iter().map_while(|commit| commit).collect();
     Ok(History {
-        commits: kept.into_iter().map_while(|commit| commit).collect(),
+        whole: commits.len() == listed,
+        commits,
         total,
         read_now,
     })

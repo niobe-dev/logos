@@ -1158,7 +1158,17 @@ help says too and `tests/cli.rs` holds.
   a mebibyte passed over to its end unheld and refused, one that is not UTF-8, JSON or a request
   refused, a notification answered with nothing, and a request whose answer panics failed alone
   (`catch_unwind`, which the release profile's `panic = "unwind"` keeps working), the next line
-  read each time. `answering.rs` gives the answers in `niobe-logos-proto`'s shapes: `decide`, saying
+  read each time. `answering.rs` gives the answers in `niobe-logos-proto`'s shapes, reading through
+  `Serving`, which `logos serve` and `logos mcp` keep between answers: the repository opened once
+  and the graph, the history and the turns read from it, every answer first asking git, Niobe's
+  store and the CLI's transcripts what moved, so no answer is older than the disk when it was
+  asked — the graph kept under the key the index keeps a built graph under, the history and the
+  turns with it, the history while it was read whole and the turns while none was new, the records
+  read again every time, and everything dropped where another process wrote the index
+  (`Index::written_elsewhere`, SQLite's `data_version`) or its file was removed or replaced;
+  `tests/mcp.rs` and `tests/attention.rs` hold a file saved, a commit, a decision another process
+  recorded, the index removed, a history past one question's 200 commits, and a turn read first by
+  another process and then by the server itself. The answers: `decide`, saying
   how the decision landed; `node`, a part's code facet — its children and its links with the
   other parts under its parent — and its decisions facet, each decision's text under `quoted`
   with who recorded it, when, how each part it holds stands, and the commit that brought its file
@@ -1495,7 +1505,7 @@ help says too and `tests/cli.rs` holds.
   file changed;
   `tests/serve_budget.rs` times `logos serve` answering on a warm index of a copy of this
   repository's Rust files, from the request written to the answer read — `node` and `drawn` of
-  the root and of a crate against 500 ms, and `decide`, its record on disk, against 250 ms, each
+  the root and of a crate, each asked again of a server that kept what it read, against 200 ms, and `decide`, its record on disk, against 250 ms, each
   the median of 11; `tests/history_budget.rs` times the history read again after one new commit,
   in a repository of a thousand commits made with `git fast-import` whose history the index
   keeps, against 300 ms, the median of 11; `tests/attention_budget.rs` times attention reading a

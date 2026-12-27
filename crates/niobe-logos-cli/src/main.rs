@@ -519,8 +519,23 @@ fn place() -> Result<Place, Failure> {
     let cache = cache::of_this_process().map_err(failed)?;
     cache::outside(&cache, &root).map_err(failed)?;
     let index = Index::open(&cache).map_err(failed)?;
+    let (languages, refused_languages) = languages_now();
+    Ok(Place {
+        git,
+        root,
+        cache,
+        index,
+        languages,
+        refused_languages,
+    })
+}
+
+/// The languages read: those built in and those the user's languages
+/// directory adds as it is now, and how many files there are not read as a
+/// language or left out of the set.
+fn languages_now() -> (Languages, usize) {
     let added = added_languages();
-    let refused_languages = added.refused.len();
+    let refused = added.refused.len();
     let (languages, left_out) = Languages::built_in_and(
         added
             .described
@@ -528,14 +543,7 @@ fn place() -> Result<Place, Failure> {
             .map(|(_, language)| language)
             .collect(),
     );
-    Ok(Place {
-        git,
-        root,
-        cache,
-        index,
-        languages,
-        refused_languages: refused_languages.saturating_add(left_out.len()),
-    })
+    (languages, refused.saturating_add(left_out.len()))
 }
 
 /// The languages the user added, and the files in their directory that
@@ -678,14 +686,7 @@ fn run_index(precise: bool) -> Result<String, Failure> {
 /// The syntax tier's index brought up to date, and what it did in words.
 fn index_syntax(place: &mut Place, started: Instant) -> Result<String, Failure> {
     let listed = indexing::ask(&place.git, &place.root).map_err(failed)?;
-    let report = indexing::index(
-        &place.root,
-        &listed,
-        &mut place.index,
-        now(),
-        &place.languages,
-    )
-    .map_err(failed)?;
+    let report = index_listed(place, &listed)?;
     let commit = match &listed.head {
         Some(head) => format!("commit {head}"),
         None => "no commit yet".to_owned(),
@@ -724,6 +725,18 @@ fn index_syntax(place: &mut Place, started: Instant) -> Result<String, Failure> 
         shown(place.index.path()),
         started.elapsed().as_millis()
     ))
+}
+
+/// The index brought up to date with the files git `listed`.
+fn index_listed(place: &mut Place, listed: &indexing::Listed) -> Result<indexing::Report, Failure> {
+    indexing::index(
+        &place.root,
+        listed,
+        &mut place.index,
+        now(),
+        &place.languages,
+    )
+    .map_err(failed)
 }
 
 /// The code no language reads, in words: `2 Scala files, 1 Ruby files`.
@@ -820,9 +833,18 @@ fn read_attention(place: &mut Place) -> Result<String, Failure> {
 /// the index with the places their calls worked on.
 fn bring_attention(place: &mut Place) -> Result<attention::Brought, Failure> {
     let listed = indexing::ask(&place.git, &place.root).map_err(failed)?;
+    bring_attention_of(place, &listed.paths)
+}
+
+/// Every turn recorded since the index last read them, the places of
+/// their calls read against the files git `listed`.
+fn bring_attention_of(
+    place: &mut Place,
+    listed: &[RepoPath],
+) -> Result<attention::Brought, Failure> {
     attention::bring_up_to_date(
         &place.root,
-        &listed.paths,
+        listed,
         &mut place.index,
         &attention::Environment::of_this_process(),
     )

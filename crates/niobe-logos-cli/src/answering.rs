@@ -39,8 +39,12 @@ use crate::deciding::{self, Decide, Listed, Outcome, Stand};
 use crate::naming;
 use crate::origin::{Origin, Origins};
 use crate::proving::{self, Proven};
-use crate::{Failure, Place as Here, bring_attention, failed, index_syntax, place};
-use niobe_logos_core::Freshness;
+use crate::{
+    Failure, Place as Here, bring_attention_of, failed, index_listed, index_syntax, indexing,
+    languages_now, place,
+};
+use niobe_logos_core::{Freshness, Sha256};
+use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
 /// What `work` says of how it was read.
@@ -152,27 +156,6 @@ const fn place_of(private: bool) -> Place {
     }
 }
 
-/// The repository as an answer reads it: indexed again where it changed,
-/// and its graph built.
-pub(crate) struct Read {
-    pub(crate) here: Here,
-    pub(crate) loaded: Loaded,
-    pub(crate) graph: Graph,
-}
-
-pub(crate) fn read() -> Result<Read, Failure> {
-    let here = refreshed()?;
-    let loaded = graph::load(&here.index, &here.root)
-        .map_err(failed)?
-        .ok_or_else(|| failed("the repository is not indexed"))?;
-    let graph = loaded.graph(&here.languages).map_err(failed)?;
-    Ok(Read {
-        here,
-        loaded,
-        graph,
-    })
-}
-
 /// The repository here, its index brought up to date with its files.
 pub(crate) fn refreshed() -> Result<Here, Failure> {
     let mut here = place()?;
@@ -180,11 +163,241 @@ pub(crate) fn refreshed() -> Result<Here, Failure> {
     Ok(here)
 }
 
+/// What a server keeps between answers: the repository opened once, and
+/// the graph, the history and the turns read from it, each kept under what
+/// it was read from.
+///
+/// Every answer asks the disk again what moved — git for the files, the
+/// commit checked out and what is uncommitted, Niobe's store and the CLI's
+/// transcripts for turns, the records directory for decisions — before it
+/// reads a thing, and what was kept is used only where nothing it was read
+/// from moved: so an answer is never older than the disk at the moment it
+/// was asked. The graph is kept under the key the index keeps a built graph
+/// under, which moves with any file, the commit checked out, a compiler
+/// run, a language or the build of Logos it is made from; the history and
+/// the turns, put on that graph's parts, go with it, the history kept while
+/// it was read whole and the turns while no new turn was read. The records,
+/// which cost nothing to read again, are read again for every answer. An
+/// index another process wrote since the last answer, or one removed or
+/// replaced on disk, drops everything kept.
+#[derive(Default)]
+pub(crate) struct Serving {
+    opened: Option<Opened>,
+    code: Option<Built>,
+    worked: Option<KeptWorked>,
+    turns: Option<Shared>,
+}
+
+/// The repository opened, and the index as it was the last time it was
+/// looked at.
+struct Opened {
+    here: Here,
+    /// The index's file, by its device and inode.
+    file: Option<(u64, u64)>,
+    /// What [`Index::written_elsewhere`] read then.
+    elsewhere: i64,
+}
+
+/// A graph and what it was built from, under its key.
+struct Built {
+    key: Option<Sha256>,
+    loaded: Loaded,
+    graph: Graph,
+}
+
+/// The commits read, put on the graph kept.
+struct KeptWorked {
+    /// Whether the history was read whole, none of it left for later.
+    whole: bool,
+    worked: Worked,
+}
+
+/// The device and inode of the file at `path`, where it is there.
+fn identity(path: &Path) -> Option<(u64, u64)> {
+    std::fs::metadata(path)
+        .ok()
+        .map(|metadata| (metadata.dev(), metadata.ino()))
+}
+
+impl Serving {
+    /// The repository, opened again where its index's file is not the one
+    /// it opened or another process wrote it since, which drops everything
+    /// kept; and the files git lists, the index brought up to date with
+    /// them.
+    fn listed(&mut self) -> Result<indexing::Listed, Failure> {
+        let reopen = self
+            .opened
+            .as_ref()
+            .is_none_or(|opened| identity(opened.here.index.path()) != opened.file);
+        if reopen {
+            let here = place()?;
+            let elsewhere = here.index.written_elsewhere().map_err(failed)?;
+            self.forget();
+            self.opened = Some(Opened {
+                file: identity(here.index.path()),
+                here,
+                elsewhere,
+            });
+        }
+        let opened = self
+            .opened
+            .as_mut()
+            .ok_or_else(|| failed("the repository is not open"))?;
+        let elsewhere = opened.here.index.written_elsewhere().map_err(failed)?;
+        if elsewhere != opened.elsewhere {
+            opened.elsewhere = elsewhere;
+            self.forget();
+        }
+        let opened = self
+            .opened
+            .as_mut()
+            .ok_or_else(|| failed("the repository is not open"))?;
+        let (languages, refused) = languages_now();
+        opened.here.languages = languages;
+        opened.here.refused_languages = refused;
+        let listed = indexing::ask(&opened.here.git, &opened.here.root).map_err(failed)?;
+        index_listed(&mut opened.here, &listed)?;
+        Ok(listed)
+    }
+
+    /// Everything kept from the index, dropped.
+    fn forget(&mut self) {
+        self.code = None;
+        self.worked = None;
+        self.turns = None;
+    }
+
+    /// The graph's key as the index holds it now, and the graph built again
+    /// where it is not the one kept.
+    fn code(&mut self) -> Result<(), Failure> {
+        let here = &self
+            .opened
+            .as_ref()
+            .ok_or_else(|| failed("the repository is not open"))?
+            .here;
+        let key = graph::key_now(&here.index, &here.root, &here.languages).map_err(failed)?;
+        if key.is_some() && self.code.as_ref().is_some_and(|code| code.key == key) {
+            return Ok(());
+        }
+        let loaded = graph::load(&here.index, &here.root)
+            .map_err(failed)?
+            .ok_or_else(|| failed("the repository is not indexed"))?;
+        let graph = loaded.graph(&here.languages).map_err(failed)?;
+        self.code = Some(Built { key, loaded, graph });
+        self.worked = None;
+        self.turns = None;
+        Ok(())
+    }
+
+    /// The repository brought up to date and its graph, for an answer that
+    /// reads the code alone.
+    fn read(&mut self) -> Result<Read<'_>, Failure> {
+        self.listed()?;
+        self.code()?;
+        self.view()
+    }
+
+    /// The repository brought up to date, its graph, and what its parts'
+    /// figures are read from beyond its code, for an answer that reads them.
+    fn answering(&mut self) -> Result<(Read<'_>, Sources<'_>), Failure> {
+        let listed = self.listed()?;
+        self.code()?;
+        let Self {
+            opened,
+            code,
+            worked,
+            turns,
+        } = self;
+        let here = &mut opened
+            .as_mut()
+            .ok_or_else(|| failed("the repository is not open"))?
+            .here;
+        let code = code
+            .as_ref()
+            .ok_or_else(|| failed("the repository is not read"))?;
+        let tree = code.graph.tree();
+        if !worked.as_ref().is_some_and(|kept| kept.whole) {
+            let history = history::read(
+                &here.git,
+                &mut here.index,
+                &here.root,
+                history::ASKED,
+                &here.languages,
+            )
+            .map_err(failed)?;
+            *worked = Some(KeptWorked {
+                whole: history.whole,
+                worked: Worked::new(tree, &history),
+            });
+        }
+        let brought = bring_attention_of(here, &listed.paths)?;
+        if brought.sources > 0 || turns.is_none() {
+            let kept = here.index.attention(&here.root).map_err(failed)?;
+            *turns = Some(Shared::new(tree, &kept).map_err(failed)?);
+        }
+        let here = &opened
+            .as_ref()
+            .ok_or_else(|| failed("the repository is not open"))?
+            .here;
+        let shared = store::read_all(
+            &Root::open(&here.root).map_err(failed)?,
+            &deciding::shared_dir(),
+        )
+        .map_err(failed)?;
+        let sources = Sources {
+            worked: &worked
+                .as_ref()
+                .ok_or_else(|| failed("the history is not read"))?
+                .worked,
+            shared_out: turns
+                .as_ref()
+                .ok_or_else(|| failed("the turns are not read"))?,
+            unread: brought.unread,
+            origins: deciding::origins(&here.git, &here.root, &shared)?,
+            shared,
+            private: deciding::private_records(&here.root)?,
+            now: Now::new(code.loaded.files()),
+        };
+        let read = Read {
+            here,
+            loaded: &code.loaded,
+            graph: &code.graph,
+        };
+        Ok((read, sources))
+    }
+
+    /// What is kept, borrowed for one answer.
+    fn view(&self) -> Result<Read<'_>, Failure> {
+        let here = &self
+            .opened
+            .as_ref()
+            .ok_or_else(|| failed("the repository is not open"))?
+            .here;
+        let code = self
+            .code
+            .as_ref()
+            .ok_or_else(|| failed("the repository is not read"))?;
+        Ok(Read {
+            here,
+            loaded: &code.loaded,
+            graph: &code.graph,
+        })
+    }
+}
+
+/// The repository as an answer reads it: indexed again where it changed,
+/// and its graph built.
+struct Read<'k> {
+    here: &'k Here,
+    loaded: &'k Loaded,
+    graph: &'k Graph,
+}
+
 /// What a part's figures are read from beyond its code: the commits read,
 /// the turns shared out to the parts, and the decisions recorded.
-struct Sources {
-    worked: Worked,
-    shared_out: Shared,
+struct Sources<'k> {
+    worked: &'k Worked,
+    shared_out: &'k Shared,
     /// Why a source of turns was not read, where one was not.
     unread: Option<String>,
     shared: Records,
@@ -193,7 +406,7 @@ struct Sources {
     now: Now,
 }
 
-impl Sources {
+impl Sources<'_> {
     /// The decisions of both kinds, and where each shared one came from.
     const fn records(&self) -> deciding::Sources<'_> {
         deciding::Sources {
@@ -202,34 +415,6 @@ impl Sources {
             origins: &self.origins,
         }
     }
-}
-
-fn sources(read: &mut Read) -> Result<Sources, Failure> {
-    let history = history::read(
-        &read.here.git,
-        &mut read.here.index,
-        &read.here.root,
-        history::ASKED,
-        &read.here.languages,
-    )
-    .map_err(failed)?;
-    let brought = bring_attention(&mut read.here)?;
-    let kept = read.here.index.attention(&read.here.root).map_err(failed)?;
-    let tree = read.graph.tree();
-    let shared = store::read_all(
-        &Root::open(&read.here.root).map_err(failed)?,
-        &deciding::shared_dir(),
-    )
-    .map_err(failed)?;
-    Ok(Sources {
-        worked: Worked::new(tree, &history),
-        shared_out: Shared::new(tree, &kept).map_err(failed)?,
-        unread: brought.unread,
-        origins: deciding::origins(&read.here.git, &read.here.root, &shared)?,
-        shared,
-        private: deciding::private_records(&read.here.root)?,
-        now: Now::new(read.loaded.files()),
-    })
 }
 
 /// How each part a record holds stands now, by the index and, for a path
@@ -274,26 +459,28 @@ fn children(tree: &Tree, id: &NodeId, sources: &Sources, stand: &Stand<'_>) -> V
 
 /// The part `asked` names, read through each of its facets, each entry
 /// measured against the budget as `M` says the answer is written.
-pub(crate) fn node<M: Measure>(asked: &ask::Node) -> Result<NodeRead, Failure> {
-    let mut read = read()?;
-    let sources = sources(&mut read)?;
+pub(crate) fn node<M: Measure>(
+    serving: &mut Serving,
+    asked: &ask::Node,
+) -> Result<NodeRead, Failure> {
+    let (read, sources) = serving.answering()?;
     let tree = read.graph.tree();
-    let id = naming::part_named(tree, &read.loaded, asked.part.as_deref())?;
-    let attention = attention(&sources.shared_out, &id, sources.unread.clone());
+    let id = naming::part_named(tree, read.loaded, asked.part.as_deref())?;
+    let attention = attention(sources.shared_out, &id, sources.unread.clone());
     let found = tree
         .get(&id)
         .ok_or_else(|| failed("the part left the tree while it was read"))?;
     let worked = &sources.worked;
     let stand = standing(&sources.now, &read.here.root);
     let gathered = deciding::gathered(tree, &id, &sources.records(), &stand);
-    let reports = proving::read(&read.here, &read.loaded)?;
-    let proven = proving::placed(&read.here, &read.loaded, &reports)?;
+    let reports = proving::read(read.here, read.loaded)?;
+    let proven = proving::placed(read.here, read.loaded, &reports)?;
     let proofs_on: Vec<Proof> = proving::under(tree, &id, &proven)
         .into_iter()
         .map(proof)
         .collect();
     let proofs_total = proofs_on.len();
-    let mut since = Since::new(&read.here, tree, worked);
+    let mut since = Since::new(read.here, tree, worked);
     let all: Vec<Decision> = gathered
         .shown
         .iter()
@@ -308,7 +495,7 @@ pub(crate) fn node<M: Measure>(asked: &ask::Node) -> Result<NodeRead, Failure> {
 
     let total = all.len();
     let children = children(tree, &id, &sources, &stand);
-    let links = sibling_links(tree, &read.graph, &id)?;
+    let links = sibling_links(tree, read.graph, &id)?;
     // The decisions first, to half the budget, since they are what no
     // reading of the code gives back; then what the code holds and uses;
     // then more decisions with whatever is left.
@@ -329,7 +516,7 @@ pub(crate) fn node<M: Measure>(asked: &ask::Node) -> Result<NodeRead, Failure> {
         code: Code {
             children,
             links,
-            tier: tier(&read.loaded, &read.graph),
+            tier: tier(read.loaded, read.graph),
             left_out: LeftOut {
                 parts: children_left.len(),
                 links: links_left.len(),
@@ -347,7 +534,7 @@ pub(crate) fn node<M: Measure>(asked: &ask::Node) -> Result<NodeRead, Failure> {
             left_out: left.len(),
             shown,
         },
-        work: work(worked, &sources.shared_out, &id),
+        work: work(worked, sources.shared_out, &id),
         attention,
         proofs: Proofs {
             said: PROOFS_SAID.to_owned(),
@@ -364,8 +551,8 @@ pub(crate) fn node<M: Measure>(asked: &ask::Node) -> Result<NodeRead, Failure> {
 /// it, by the lines each part spans: the records alone, with none of the
 /// history or the turns a part's facets read, since an editor asks again
 /// each time a file is opened or saved.
-pub(crate) fn marks(asked: &ask::Marks) -> Result<Marked, Failure> {
-    let read = read()?;
+pub(crate) fn marks(serving: &mut Serving, asked: &ask::Marks) -> Result<Marked, Failure> {
+    let read = serving.read()?;
     let path = RepoPath::new(&asked.path).map_err(failed)?;
     let tree = read.graph.tree();
     let is_file = tree
@@ -792,12 +979,14 @@ fn tier(loaded: &Loaded, graph: &Graph) -> Tier {
 
 /// The parts directly under the part `asked` names and the links between
 /// them, each entry measured as `M` says the answer is written.
-pub(crate) fn graph<M: Measure>(asked: &ask::Graph) -> Result<GraphRead, Failure> {
-    let mut read = read()?;
-    let sources = sources(&mut read)?;
+pub(crate) fn graph<M: Measure>(
+    serving: &mut Serving,
+    asked: &ask::Graph,
+) -> Result<GraphRead, Failure> {
+    let (read, sources) = serving.answering()?;
     let stand = standing(&sources.now, &read.here.root);
     let tree = read.graph.tree();
-    let at = naming::part_named(tree, &read.loaded, asked.at.as_deref())?;
+    let at = naming::part_named(tree, read.loaded, asked.at.as_deref())?;
     let core_links = tree.links_at(&at, read.graph.uses()).map_err(failed)?;
     let mut weight: BTreeMap<&NodeId, u64> = BTreeMap::new();
     for one in &core_links {
@@ -832,7 +1021,7 @@ pub(crate) fn graph<M: Measure>(asked: &ask::Graph) -> Result<GraphRead, Failure
         },
         parts: kept_parts,
         links,
-        tier: tier(&read.loaded, &read.graph),
+        tier: tier(read.loaded, read.graph),
         budget: spend.budget(),
     })
 }

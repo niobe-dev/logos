@@ -16,6 +16,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
+use crate::answering::Serving;
 use crate::shown::{self, Shown};
 use crate::{Failure, answering, driving, failed, graph_command, sessioning};
 
@@ -66,24 +67,32 @@ const TOOLS: [(&str, &str, &str); 2] = [
 /// Serves the Model Context Protocol on standard input and output until
 /// the client closes its end.
 pub(crate) fn run_mcp() -> Result<String, Failure> {
-    lines::serve(io::stdin().lock(), io::stdout().lock(), mcp).map_err(failed)?;
+    let mut serving = Serving::default();
+    lines::serve(io::stdin().lock(), io::stdout().lock(), |method, params| {
+        mcp(&mut serving, method, params)
+    })
+    .map_err(failed)?;
     Ok(String::new())
 }
 
 /// Serves `decide`, `committed`, `node` and `graph` on standard input and
 /// output until the client closes its end.
 pub(crate) fn run_serve() -> Result<String, Failure> {
-    lines::serve(io::stdin().lock(), io::stdout().lock(), serve).map_err(failed)?;
+    let mut serving = Serving::default();
+    lines::serve(io::stdin().lock(), io::stdout().lock(), |method, params| {
+        serve(&mut serving, method, params)
+    })
+    .map_err(failed)?;
     Ok(String::new())
 }
 
 /// The answer to one MCP request.
-fn mcp(method: &str, params: Value) -> Result<Value, Refusal> {
+fn mcp(serving: &mut Serving, method: &str, params: Value) -> Result<Value, Refusal> {
     match method {
         "initialize" => Ok(initialized(&params, asks_decisions())),
         "ping" | "notifications/initialized" => Ok(json!({})),
         "tools/list" => Ok(json!({ "tools": tools(asks_decisions()) })),
-        "tools/call" => call(params),
+        "tools/call" => call(serving, params),
         _ => Err(Refusal::new(
             METHOD_NOT_FOUND,
             format!("logos answers no method `{method}`"),
@@ -134,7 +143,7 @@ pub(crate) fn tools(decisions: bool) -> Vec<Value> {
 
 /// A tool called: its answer as JSON text, or why it failed as text the
 /// agent reads, marked as an error.
-fn call(params: Value) -> Result<Value, Refusal> {
+fn call(serving: &mut Serving, params: Value) -> Result<Value, Refusal> {
     let name = params
         .get("name")
         .and_then(Value::as_str)
@@ -154,10 +163,10 @@ fn call(params: Value) -> Result<Value, Refusal> {
             })
             .and_then(written),
         "node" => argued::<ask::Node>(arguments)
-            .and_then(|asked| answering::node::<Shown>(&asked).map_err(|why| why.why))
+            .and_then(|asked| answering::node::<Shown>(serving, &asked).map_err(|why| why.why))
             .and_then(written),
         "graph" => argued::<ask::Graph>(arguments)
-            .and_then(|asked| answering::graph::<Shown>(&asked).map_err(|why| why.why))
+            .and_then(|asked| answering::graph::<Shown>(serving, &asked).map_err(|why| why.why))
             .and_then(written),
         _ => {
             return Err(Refusal::new(
@@ -196,17 +205,17 @@ fn written(answer: impl Serialize) -> Result<String, String> {
 }
 
 /// The answer to one `logos serve` request.
-fn serve(method: &str, params: Value) -> Result<Value, Refusal> {
+fn serve(serving: &mut Serving, method: &str, params: Value) -> Result<Value, Refusal> {
     let answered = match method {
         "decide" => {
             let (asked, by) = parameters::<ServeDecide>(params)?.split();
             answering::decide(asked, by).map(as_value)
         }
         "committed" => sessioning::link(&parameters(params)?).map(as_value),
-        "node" => answering::node::<Json>(&parameters(params)?).map(as_value),
-        "graph" => answering::graph::<Json>(&parameters(params)?).map(as_value),
-        "drawn" => graph_command::drawn(&parameters(params)?).map(as_value),
-        "marks" => answering::marks(&parameters(params)?).map(as_value),
+        "node" => answering::node::<Json>(serving, &parameters(params)?).map(as_value),
+        "graph" => answering::graph::<Json>(serving, &parameters(params)?).map(as_value),
+        "drawn" => graph_command::drawn(serving, &parameters(params)?).map(as_value),
+        "marks" => answering::marks(serving, &parameters(params)?).map(as_value),
         _ => {
             return Err(Refusal::new(
                 METHOD_NOT_FOUND,

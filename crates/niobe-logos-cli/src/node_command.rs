@@ -43,10 +43,13 @@ pub(crate) fn run_node(asked: Option<&OsStr>, json: bool) -> Result<String, Fail
                 .ok_or_else(|| failed("a part is named in UTF-8"))
         })
         .transpose()?;
-    let read = answering::node::<Json>(&ask::Node {
-        part,
-        budget: Some(MOST),
-    })?;
+    let read = answering::node::<Json>(
+        &mut answering::Serving::default(),
+        &ask::Node {
+            part,
+            budget: Some(MOST),
+        },
+    )?;
     if json {
         let mut text = serde_json::to_string_pretty(&read).map_err(failed)?;
         text.push('\n');

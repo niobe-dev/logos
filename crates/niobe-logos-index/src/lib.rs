@@ -583,6 +583,15 @@ impl Index {
         &self.path
     }
 
+    /// A number that moves whenever another connection commits to the
+    /// index, and never for this one's own writes: two readings of it apart
+    /// say whether another process wrote the index between them.
+    pub fn written_elsewhere(&self) -> Result<i64, IndexError> {
+        self.connection
+            .pragma_query_value(None, "data_version", |row| row.get(0))
+            .map_err(|error| self.failed("read whether another process wrote it", &error))
+    }
+
     /// What `content` was read into by `parser` at `place`, where it is
     /// kept.
     pub fn stored(

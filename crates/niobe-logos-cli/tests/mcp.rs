@@ -809,6 +809,130 @@ fn a_line_no_request_fits_in_is_refused_and_the_next_is_answered() {
     assert_eq!(wrong["result"]["isError"], true, "{wrong}");
 }
 
+/// What `server` answers for `src/lib.rs`: its parts' names, the commits
+/// read and the decisions on it.
+fn lib_served(server: &mut Server, id: u64) -> (Vec<String>, u64, u64) {
+    let reply = server.ask(&serve_request(
+        id,
+        "node",
+        &json!({ "part": "src/lib.rs", "budget": 20_000 }),
+    ));
+    let result = &reply["result"];
+    let names = result["code"]["children"]
+        .as_array()
+        .unwrap_or_else(|| panic!("a file's parts are listed: {reply}"))
+        .iter()
+        .filter_map(|child| child["name"].as_str().map(str::to_owned))
+        .collect();
+    let commits = result["work"]["commits_read"].as_u64().unwrap_or_default();
+    let decisions = result["decisions"]["total"].as_u64().unwrap_or_default();
+    (names, commits, decisions)
+}
+
+#[test]
+fn a_server_keeps_what_it_read_and_answers_as_the_disk_is_each_time_it_is_asked() {
+    let scratch = units();
+    let mut server = Server::start(&scratch, "serve");
+    let (names, commits, decisions) = lib_served(&mut server, 1);
+    assert!(!names.contains(&"added_now".to_owned()), "{names:?}");
+    assert_eq!(
+        lib_served(&mut server, 2),
+        (names.clone(), commits, decisions)
+    );
+
+    let mut lib = LIB.to_owned();
+    lib.push_str("\npub fn added_now() -> u32 {\n    1\n}\n");
+    scratch.write("src/lib.rs", lib.as_bytes());
+    let (edited, _, _) = lib_served(&mut server, 3);
+    assert!(
+        edited.contains(&"added_now".to_owned()),
+        "a file saved: {edited:?}"
+    );
+
+    scratch.commit_all();
+    let (_, committed, _) = lib_served(&mut server, 4);
+    assert_eq!(committed, commits + 1, "a commit made");
+
+    answer(
+        &scratch,
+        &["decide", "Keep added_now.", "--about", "src/lib.rs"],
+    );
+    let (_, _, decided) = lib_served(&mut server, 5);
+    assert_eq!(
+        decided,
+        decisions + 1,
+        "a decision another process recorded"
+    );
+
+    fs::remove_dir_all(scratch.cache("cache")).expect("the index is removed");
+    assert_eq!(
+        lib_served(&mut server, 6),
+        (edited, committed, decided),
+        "the index removed from under it"
+    );
+    assert!(
+        fs::read_dir(scratch.cache("cache")).is_ok_and(|mut files| files.next().is_some()),
+        "and laid out again for whatever reads it next"
+    );
+}
+
+/// More commits than one question reads, made at once by `git fast-import`,
+/// each changing `src/lib.rs`.
+const MANY: usize = 205;
+
+#[test]
+fn a_server_reads_on_through_a_history_longer_than_one_question_reads() {
+    let scratch = Scratch::new();
+    scratch.git(&["init", "-q"]);
+    let mut stream = String::new();
+    for n in 1..=MANY {
+        let lib = format!("pub fn version() -> u32 {{\n    {n}\n}}\n");
+        let message = format!("feat: version {n}");
+        stream.push_str(&format!(
+            "commit refs/heads/main\ncommitter A <a@example.com> {} +0000\ndata {}\n{message}\n",
+            1_700_000_000 + n,
+            message.len()
+        ));
+        stream.push_str(&format!(
+            "M 100644 inline src/lib.rs\ndata {}\n{lib}\n",
+            lib.len()
+        ));
+    }
+    let mut import = Command::new("git")
+        .args(["fast-import", "--quiet"])
+        .current_dir(scratch.repo())
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .stdin(Stdio::piped())
+        .spawn()
+        .expect("git fast-import starts");
+    import
+        .stdin
+        .take()
+        .expect("its input is piped")
+        .write_all(stream.as_bytes())
+        .expect("the commits are written");
+    assert!(import.wait().expect("git fast-import ends").success());
+    scratch.git(&["checkout", "-q", "-f", "main"]);
+    let mut server = Server::start(&scratch, "serve");
+    let commits_read = |server: &mut Server, id| {
+        server.ask(&serve_request(id, "node", &json!({ "budget": 20_000 })))["result"]["work"]
+            ["commits_read"]
+            .as_u64()
+    };
+
+    assert_eq!(
+        commits_read(&mut server, 1),
+        Some(200),
+        "one question's worth"
+    );
+    assert_eq!(
+        commits_read(&mut server, 2),
+        Some(MANY as u64),
+        "the rest, read by the next"
+    );
+}
+
 #[test]
 fn a_request_nested_past_what_json_is_read_to_is_refused_and_the_next_is_answered() {
     let scratch = units();

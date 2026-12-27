@@ -646,3 +646,76 @@ fn a_session_past_the_events_read_at_once_is_said_partial_and_read_on_by_the_nex
         "the next question read the rest, and nothing twice"
     );
 }
+
+/// The turns `serve`, asked for the root on `input`, says it read.
+fn turns_served(
+    input: &mut std::process::ChildStdin,
+    output: &mut impl std::io::BufRead,
+    id: u64,
+) -> u64 {
+    use std::io::Write as _;
+    let request = serde_json::json!({
+        "jsonrpc": "2.0", "id": id, "method": "node", "params": { "budget": 20_000 },
+    });
+    writeln!(input, "{request}").expect("the request is written");
+    let mut line = String::new();
+    output.read_line(&mut line).expect("an answer is read");
+    let reply: serde_json::Value = serde_json::from_str(&line).expect("an answer is JSON");
+    reply["result"]["attention"]["turns_read"]
+        .as_u64()
+        .unwrap_or_else(|| panic!("the answer counts its turns: {reply}"))
+}
+
+#[test]
+fn a_server_counts_a_turn_another_process_read_first_as_the_disk_has_it() {
+    let scratch = Scratch::new();
+    let config = laid_out(&scratch, true);
+    let mut server = logos(&scratch, &config, &["serve"])
+        .env_remove("LOGOS_SESSION_FILE")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .expect("the server starts");
+    let mut input = server.stdin.take().expect("its input is piped");
+    let mut output = std::io::BufReader::new(server.stdout.take().expect("its output is piped"));
+    let before = turns_served(&mut input, &mut output, 1);
+
+    one_more_turn(&scratch);
+    let elsewhere = logos(&scratch, &config, &["node", "--json"])
+        .env_remove("LOGOS_SESSION_FILE")
+        .output()
+        .expect("another logos runs");
+    assert!(elsewhere.status.success(), "{elsewhere:?}");
+    let after = turns_served(&mut input, &mut output, 2);
+    one_more_turn(&scratch);
+    let read_here = turns_served(&mut input, &mut output, 3);
+
+    let _ = server.kill();
+    let _ = server.wait();
+    assert_eq!(
+        after,
+        before + 1,
+        "the turn the other process read is counted"
+    );
+    assert_eq!(read_here, before + 2, "and the one it read itself");
+}
+
+/// A turn that spent tokens, added to the fixture's second session in
+/// Niobe's store.
+fn one_more_turn(scratch: &Scratch) {
+    let store =
+        rusqlite::Connection::open(scratch.repo().join(".niobe/sessions.db")).expect("opens");
+    for event in [
+        r#"{"type":"user_message"}"#.to_owned(),
+        format!(r#"{{"type":"usage","model":"{OPUS}","input":1,"output":2}}"#),
+    ] {
+        store
+            .execute(
+                "INSERT INTO events (session_id, seq, at, event) VALUES
+                 (2, (SELECT max(seq) + 1 FROM events WHERE session_id = 2), 1798059800000, ?1)",
+                [event],
+            )
+            .expect("kept");
+    }
+}
