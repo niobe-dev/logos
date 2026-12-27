@@ -67,7 +67,11 @@ impl Asked {
             }
             Some(_) | None => (written, None),
         };
-        let path = RepoPath::new(path.trim_end_matches('/')).map_err(AnchoringError::Path)?;
+        let path =
+            RepoPath::new(path.trim_end_matches('/')).map_err(|error| AnchoringError::Path {
+                given: path.to_owned(),
+                error,
+            })?;
         Ok(Self::Path { path, line })
     }
 }
@@ -297,7 +301,12 @@ fn keep(into: &mut BTreeMap<(String, &'static str), (NodeId, Part)>, found: (Nod
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AnchoringError {
     /// The path named is not one inside the repository.
-    Path(PathError),
+    Path {
+        /// The path as the decider wrote it.
+        given: String,
+        /// Why it is not one.
+        error: PathError,
+    },
     /// The line named is not a number from 1.
     Line,
     /// No part the index holds has the symbol named.
@@ -316,7 +325,9 @@ pub enum AnchoringError {
 impl fmt::Display for AnchoringError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Path(error) => write!(f, "not a path inside the repository: {error}"),
+            Self::Path { given, error } => {
+                write!(f, "`{given}` is not a path inside the repository: {error}")
+            }
             Self::Line => f.write_str("a line is counted from 1"),
             Self::NoSymbol(symbol) => write!(f, "no part the index holds is `{symbol}`"),
             Self::Nothing(path) => write!(f, "nothing is at `{}`", path.as_str()),
@@ -439,7 +450,7 @@ pub trait Declared {
         assert_eq!(named(&parts, "src/header.rs:0"), Err(AnchoringError::Line));
         assert!(matches!(
             named(&parts, "../outside"),
-            Err(AnchoringError::Path(_))
+            Err(AnchoringError::Path { .. })
         ));
     }
 

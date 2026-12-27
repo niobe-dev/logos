@@ -194,6 +194,18 @@ fn a_part_named_that_is_not_there_is_refused_and_nothing_is_written() {
 }
 
 #[test]
+fn a_part_named_by_a_path_that_climbs_out_of_the_repository_is_refused_and_nothing_is_written() {
+    let scratch = repository();
+    for about in ["../outside.rs", "src/../../outside.rs", "/etc/hosts"] {
+        let output = logos(&scratch, &["decide", "No.", "--about", about]);
+        let said = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{about}: {said}");
+        assert!(said.contains(about), "the refusal names it: {said}");
+    }
+    assert!(shared(&scratch).is_empty());
+}
+
+#[test]
 fn a_node_counts_the_decisions_on_itself_and_under_it() {
     let scratch = repository();
     for (what, about) in [

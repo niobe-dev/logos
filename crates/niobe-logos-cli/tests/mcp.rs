@@ -810,6 +810,67 @@ fn a_line_no_request_fits_in_is_refused_and_the_next_is_answered() {
 }
 
 #[test]
+fn a_request_nested_past_what_json_is_read_to_is_refused_and_the_next_is_answered() {
+    let scratch = units();
+    let mut server = Server::start(&scratch, "serve");
+    let depth = 10_000;
+    let mut deep = br#"{"jsonrpc":"2.0","id":1,"method":"node","params":{"part":"#.to_vec();
+    deep.extend(std::iter::repeat_n(b'[', depth));
+    deep.extend(std::iter::repeat_n(b']', depth));
+    deep.extend_from_slice(b"}}");
+    server.send(&deep);
+    let refused = server.reply();
+    assert_eq!(refused["error"]["code"], -32_700, "{refused}");
+    assert!(
+        refused["error"]["message"]
+            .as_str()
+            .is_some_and(|said| said.contains("recursion limit")),
+        "{refused}"
+    );
+    let read = server.ask(&serve_request(2, "node", &json!({ "part": "src/time.rs" })));
+    assert_eq!(read["result"]["part"], "src/time.rs", "{read}");
+}
+
+#[test]
+fn a_session_file_that_is_a_fifo_is_not_waited_on_and_the_server_answers_with_none() {
+    let scratch = units();
+    let pipe = scratch.cache("logos-session.fifo");
+    let made = Command::new("mkfifo")
+        .arg(&pipe)
+        .status()
+        .expect("mkfifo runs");
+    assert!(made.success());
+    let mut command = logos(&scratch, &["mcp"]);
+    command.env("LOGOS_SESSION_FILE", &pipe);
+    let mut server = Server::started(command);
+    let (send, answer) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let asked = asked_of(&mut server);
+        let decided = server.ask(&tool_call(
+            3,
+            "decide",
+            &json!({ "what": "Minutes round down.", "about": "src/time.rs" }),
+        ));
+        let _ = send.send((asked, decided));
+    });
+    let ((instructions, _), decided) = answer
+        .recv_timeout(std::time::Duration::from_secs(60))
+        .expect("the server answers without waiting on the FIFO");
+    assert!(
+        instructions.contains("call `decide`"),
+        "a session file that cannot be read asks for decisions as none does: {instructions}"
+    );
+    assert_eq!(decided["result"]["isError"], false, "{decided}");
+    let recorded = answer_of_history(&scratch);
+    assert!(!recorded.contains("(session "), "{recorded}");
+}
+
+/// What `logos history` prints of the repository.
+fn answer_of_history(scratch: &Scratch) -> String {
+    answer(scratch, &["history"])
+}
+
+#[test]
 fn init_registers_the_server_for_both_harnesses_and_leaves_what_is_there_alone() {
     let scratch = Scratch::new();
     scratch.git(&["init", "-q"]);
