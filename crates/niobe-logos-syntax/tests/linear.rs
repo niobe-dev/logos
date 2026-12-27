@@ -76,7 +76,11 @@ fn read_script_file(language: &dyn Language, file: &str, source: &str) {
     let items = language
         .read(source, &place, Reading::Whole)
         .expect("a timed source reads");
-    std::hint::black_box(items);
+    let resolution = language.resolve(&[ReadFile {
+        path: &path,
+        items: &items,
+    }]);
+    std::hint::black_box((items, resolution));
 }
 
 fn read_typescript_file(source: &str) {
@@ -964,6 +968,22 @@ fn many_swift_extensions_of_long_dotted_names_read_in_linear_time() {
     });
 }
 
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn many_swift_overloads_of_one_name_and_calls_of_them_read_and_join_in_linear_time() {
+    assert_linear_swift("swift calls", |count| {
+        let members: String = (0..count)
+            .map(|at| format!("    func f(a{at}: Int) {{}}\n"))
+            .collect();
+        let calls: String = (0..count)
+            .map(|at| {
+                format!("        f(a{at}: {at})\n        self.f({at})\n        v.f(b: 1) {{ }}\n")
+            })
+            .collect();
+        format!("struct S {{\n{members}    func g() {{\n{calls}    }}\n}}\n")
+    });
+}
+
 fn read_objc_file(source: &str) {
     read_script_file(&ObjectiveC, "M.m", source);
 }
@@ -1028,12 +1048,45 @@ fn many_objc_comments_above_one_method_and_deep_brackets_read_in_linear_time() {
     });
 }
 
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn many_objc_classes_of_one_selector_and_messages_of_it_read_and_join_in_linear_time() {
+    assert_linear_objc("objc messages", |count| {
+        let classes: String = (0..count)
+            .map(|at| {
+                format!(
+                    "@implementation C{at}\n- (int)m:(int)a by:(int)b {{\n    [self m:{at} by:1];\n    \
+                     [C{at} m:1 by:2];\n    [v m:1 by:2];\n    return f(a, b);\n}}\n@end\n"
+                )
+            })
+            .collect();
+        format!("#import \"A.h\"\nint f(int a, int b) {{ return a; }}\n{classes}")
+    });
+}
+
 fn read_php_file(source: &str) {
     read_script_file(&Php, "m.php", source);
 }
 
 fn assert_linear_php(shape: &str, write: impl Fn(usize) -> String) {
     assert_linear_in(shape, read_php_file, write);
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn many_php_classes_of_one_method_and_calls_of_it_read_and_join_in_linear_time() {
+    assert_linear_php("php calls", |count| {
+        let classes: String = (0..count)
+            .map(|at| {
+                format!(
+                    "class C{at} {{\n    public function m(int $a, int ...$b) {{\n        \
+                     $this->m(a: {at});\n        C{at}::m(1, ...$b);\n        $v->M(1, 2);\n        \
+                     new C{at}(1);\n        f(...$b);\n    }}\n}}\n"
+                )
+            })
+            .collect();
+        format!("<?php\nfunction f(int ...$a) {{}}\n{classes}")
+    });
 }
 
 #[test]

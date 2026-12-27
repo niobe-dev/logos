@@ -17,7 +17,7 @@ use std::fs;
 use std::path::Path;
 
 use niobe_logos_core::sha256::Hasher;
-use niobe_logos_core::{RepoPath, Symbol};
+use niobe_logos_core::{LinkKind, RepoPath, Symbol};
 use niobe_logos_syntax::{
     FileItems, Item, Language, Languages, PHP_PARSER, Php, Reading, Surroundings,
 };
@@ -232,8 +232,8 @@ fn a_composer_json_names_a_package_only_where_its_name_is_a_string_a_symbol_hold
 /// The SHA-256 of the fixture's files stored one after another, in the
 /// order the README lists them, under the parser version that stores them so.
 const STORED: (&str, &str) = (
-    "php/3",
-    "sha256:ea7dea382d12d0b909d9f3c34f5de1052c3df51b719891e0f4174ca768f6ffb6",
+    "php/4",
+    "sha256:49ec85211d0076c0b097cc8394945503259ab432b53b9c181a9f778875713b91",
 );
 
 #[test]
@@ -720,7 +720,35 @@ fn assert_well_formed(source: &str, items: &FileItems, origin: &str) {
             );
         }
     }
-    assert!(items.references().is_empty(), "{origin}: no use is read");
+    assert_eq!(
+        items.references().len(),
+        items.calls().len(),
+        "{origin}: each call read is one use"
+    );
+    let lines = source.lines().count().max(1);
+    for (reference, call) in items.references().iter().zip(items.calls()) {
+        assert_eq!(
+            reference.kind(),
+            LinkKind::Calls,
+            "{origin}: a use is a call"
+        );
+        assert_eq!(
+            reference.line(),
+            call.line(),
+            "{origin}: on its call's line"
+        );
+        assert!(
+            (1..=lines).contains(&reference.line()),
+            "{origin}: a call on line {} of {lines}",
+            reference.line()
+        );
+        assert!(
+            reference
+                .from()
+                .is_none_or(|from| items.items().iter().any(|item| item.symbol() == from)),
+            "{origin}: a call is made from a part the file holds"
+        );
+    }
 }
 
 #[test]

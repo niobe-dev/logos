@@ -398,7 +398,11 @@ help says too and `tests/cli.rs` holds.
   rather than its label, written from its label to its default value, which the grammar writes
   beside it, a variadic one taking the rest; read whole, each name in the body it binds — not a
   name a pattern or a closure binds, an argument's label or a member reached on a value — is a
-  best-effort use of it. It reads no other use and no call. The grammar reads an operator with no space on either side into the
+  best-effort use of it. Read whole, each call written by a name, bare or on a value, is read by
+  its name and argument labels, `move(to:by:)`, an unlabelled argument and a trailing closure `_`,
+  every argument binding by its place, and joined as `called.rs` joins it, a bare call inside a
+  type to that type's own method first; an initializer called by its type's name is not, since
+  the syntax does not tell a type's name from a function's. It reads no other use. The grammar reads an operator with no space on either side into the
   name around it (`a*b` as one name), so that respacing changes a body's hash. `objc.rs` is
   `ObjectiveC`, `.m` files read with the `tree-sitter-objc` grammar on the syntax tier alone, for
   the same want of an indexer: a `.m` file with no line opening with a preprocessor directive or an
@@ -416,8 +420,10 @@ help says too and `tests/cli.rs` holds.
   read by `cpp.rs`, which does not read an `@interface`; a `.mm` file by none. Each parameter of
   a method is a part under it, written from the keyword before it (`moveBy:(int)by`), and a C
   function's as `cpp.rs` reads C's; read whole, each name in the body it binds — not a message's
-  keyword or a member reached on a value — is a best-effort use of it. It reads no other use and
-  no call. `php.rs` is `Php`,
+  keyword or a member reached on a value — is a best-effort use of it. Read whole, each message
+  send is read by its selector, each value after a keyword or a comma an argument in its place,
+  and each call of a C function by its name, and joined as `called.rs` joins it, a message to
+  `self` to its own class's method first. It reads no other use. `php.rs` is `Php`,
   `.php` files but Blade templates (`.blade.php`, counted unread as `Blade`) read with the
   `tree-sitter-php` grammar on the syntax tier alone, since `scip-php`
   needs Composer's `vendor/` and loads the repository's classes through its autoloader, which
@@ -434,8 +440,12 @@ help says too and `tests/cli.rs` holds.
   modifiers to its default value, a constructor's promoted ones among them and a variadic one
   taking the rest; read whole, each of its variables in the body is a best-effort use of it, but
   not inside a closure, which sees only what its `use` clause names, nor in the members of a class
-  declared there, an anonymous class's arguments being the body's. It reads no other use and no
-  call. The
+  declared there, an anonymous class's arguments being the body's. Read whole, each call by a
+  name — `f()`, `$value->f()`, `Type::f()` and `new Type()`, which calls `__construct` — is read
+  by its name, `name: value` binding by its parameter's name, `$` and all, nothing by place after
+  `...$values`, and `f(...)`, which makes a closure, no call; each is joined as `called.rs` joins
+  it, case ignored, a call on `$this`, `self::` or `static::` to its own type's method first, a
+  `new` to its type's constructor alone. It reads no other use. The
   text around `?>` … `<?php` is the file's own and no declaration. `proto.rs` is `Protobuf`,
   `.proto` schemas read with the `tree-sitter-proto` grammar on the syntax tier alone, no SCIP
   indexer reading a schema: the manager `protobuf`, the package `.`, the namespaces of the file's
@@ -688,7 +698,16 @@ help says too and `tests/cli.rs` holds.
   `http-path`, a request joined to a handler by its route, `jni-name`, a Java or Kotlin
   method joined to the function implementing it by the name JNI finds it by, and
   `generated-from`, a use of generated code joined to the schema part it was written from, and
-  `parameter-name`, a parameter its function's body names. `resolve.rs` joins the uses of a set of
+  `parameter-name`, a parameter its function's body names, and `called-name`, a call joined to the
+  one function of its language's files called as it is written. `called.rs` joins the calls of
+  Swift, Objective-C and PHP, whose files say nothing of where a name comes from: each looked
+  for by what its language calls a function by — Swift's name and labels, Objective-C's
+  selector, PHP's name with case ignored — on `self` or `$this`, or in Swift bare inside a type,
+  among its own type's methods first (`self-attribute`), on a name among the methods of the types
+  of that name (`type-and-method`, a PHP `new` there alone), then among every function of the
+  files (`called-name`); a Swift argument without a label taken for a parameter with none, then
+  for any, as a trailing closure is written; one reaching several left out as ambiguous; the part
+  a call is made from the narrowest function or type holding its line. `resolve.rs` joins the uses of a set of
   Rust files to the
   parts they reach by name — a call among functions, a type among types and modules, an import
   among both, a path opening with another crate's library name in that package, and

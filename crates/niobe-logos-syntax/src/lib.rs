@@ -29,6 +29,7 @@
 //! requested, are read with its parts as [`Endpoint`]s, for a request to be
 //! joined to the handler another language serves it with.
 
+mod called;
 mod components;
 mod cpp;
 mod csharp;

@@ -122,7 +122,10 @@ pub enum Rule {
     /// A path whose first name is another crate's.
     OtherCrate,
     /// `Type::method` reaching the method of an impl block of a type of
-    /// that name, an inherent one before a trait's, as Rust's lookup does.
+    /// that name, an inherent one before a trait's, as Rust's lookup does;
+    /// in Swift, Objective-C and PHP a call written on a name reaching a
+    /// method of the type of that name, as a PHP `new` reaches its
+    /// constructor.
     TypeAndMethod,
     /// What a Python `import` or `from … import` statement names.
     ImportStatement,
@@ -130,7 +133,9 @@ pub enum Rule {
     /// the use is written in, as Python looks a name up.
     EnclosingScope,
     /// `self.name` in a method, reaching what the method's class defines
-    /// by that name.
+    /// by that name, as Swift's `self.name(…)`, Objective-C's
+    /// `[self name]` and PHP's `$this->name(…)` reach a method of their
+    /// own type.
     SelfAttribute,
     /// A name a module imports under its own name, reached through that
     /// module as a Python `__init__.py` re-exports it.
@@ -164,11 +169,16 @@ pub enum Rule {
     /// A name a function's body writes that its parameter of that name
     /// binds, read without the scopes a `let` or a closure opens inside it.
     ParameterName,
+    /// A call reaching the one function of the language's files that is
+    /// called as it is written, whatever value it is called on: by its
+    /// name and argument labels in Swift, its selector in Objective-C and
+    /// its name with case ignored in PHP.
+    CalledName,
 }
 
 impl Rule {
     /// Every rule, for a test to hold each label to [`Label::new`].
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 20] = [
         Self::UseDeclaration,
         Self::ImportedName,
         Self::GlobImport,
@@ -188,6 +198,7 @@ impl Rule {
         Self::ImportAlias,
         Self::WorkspacePackage,
         Self::ParameterName,
+        Self::CalledName,
     ];
 
     /// The words the rule is shown by.
@@ -213,6 +224,7 @@ impl Rule {
             Self::ImportAlias => "import-alias",
             Self::WorkspacePackage => "workspace-package",
             Self::ParameterName => "parameter-name",
+            Self::CalledName => "called-name",
         }
     }
 

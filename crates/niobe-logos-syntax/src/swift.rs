@@ -40,8 +40,17 @@
 //! Each parameter of a function is a part under it, named by the name its
 //! body knows it by rather than its label, and written from its label to
 //! its default value; read whole, the names in the body it binds are its
-//! uses, best effort. Swift's other uses are not read, nor its calls: its
-//! links are left to a language built in beside it.
+//! uses, best effort.
+//!
+//! Each call written by a name, `area()` or `shape.move(to: p, by: 2)`, is
+//! read by its name and argument labels, `move(to:by:)`, and joined, best
+//! effort, to the one function of the repository's Swift files it can name
+//! as `called.rs` finds it, a bare call inside a type to that type's own
+//! method first, as Swift looks it up; its arguments bind by their places,
+//! as Swift writes them in the order of the parameters. An initializer
+//! called by its type's name, `Square(side: 2)`, is not joined: the syntax
+//! does not tell a type's name from a function's. Swift's other uses are
+//! not read: its other links are left to a language built in beside it.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -50,15 +59,19 @@ use niobe_logos_core::symbol::{DEEPEST, Descriptor, Name};
 use niobe_logos_core::{NodeKind, NonEmpty, RepoPath, Sha256, Symbol};
 use tree_sitter::{Node, Parser};
 
+use crate::called::{self, Called, Naming, On};
 use crate::grammar::SWIFT;
 use crate::language::{Language, Reading};
-use crate::parameter::{self, NamePlace, Parameter};
+use crate::parameter::{self, Argument, Call, NamePlace, Parameter};
 use crate::tokens::{comments_above, feed, last_row};
-use crate::{FileItems, Item, LARGEST, Manifest, Place, Span, Surroundings, SyntaxError};
+use crate::{
+    FileItems, Item, LARGEST, Manifest, Place, ReadFile, Resolution, Span, Surroundings,
+    SyntaxError,
+};
 
 /// The version of what [`Swift`] reads a file into: an index keys every
 /// Swift store by it, so raising it has every Swift file read again.
-pub const SWIFT_PARSER: &str = "swift/3";
+pub const SWIFT_PARSER: &str = "swift/4";
 
 /// The manager every Swift symbol is named under.
 const MANAGER: &str = "swift";
@@ -123,6 +136,65 @@ impl Language for Swift {
     ) -> Result<FileItems, SyntaxError> {
         read(source, place, reading)
     }
+
+    /// Each call joined to the one function of `files` its name and labels
+    /// reach.
+    fn resolve(&self, files: &[ReadFile<'_>]) -> Resolution {
+        called::resolve(files, NAMING)
+    }
+}
+
+/// How Swift calls a function: by its name and labels, `move(to:by:)`.
+const NAMING: Naming = Naming {
+    key: function_key,
+    bucket: |key| format!("{}/{}", key_base(key), key_labels(key).len()),
+    loose: loosely,
+};
+
+/// A function's name and labels as a call writes them, `move(to:by:)` of
+/// `move(to-by).`, `area()` of `area().`.
+fn function_key(descriptor: &Descriptor) -> Option<String> {
+    let Descriptor::Method {
+        name,
+        disambiguator,
+    } = descriptor
+    else {
+        return None;
+    };
+    let labels: String = disambiguator
+        .iter()
+        .flat_map(|labels| labels.as_str().split('-'))
+        .map(|label| format!("{label}:"))
+        .collect();
+    Some(format!("{}({labels})", name.as_str()))
+}
+
+/// A key's name without its labels.
+fn key_base(key: &str) -> &str {
+    key.split('(').next().unwrap_or(key)
+}
+
+/// The labels of a key, in order: `["to", "by"]` of `move(to:by:)`.
+fn key_labels(key: &str) -> Vec<&str> {
+    key.split_once('(')
+        .map(|(_, labels)| labels.trim_end_matches(')'))
+        .unwrap_or_default()
+        .split(':')
+        .filter(|label| !label.is_empty())
+        .collect()
+}
+
+/// Whether a call written as `call` may reach the function `function` of
+/// its name: as many labels, each written one the function's or none, as
+/// a trailing closure is written without its parameter's label.
+fn loosely(call: &str, function: &str) -> bool {
+    let (written, declared) = (key_labels(call), key_labels(function));
+    key_base(call) == key_base(function)
+        && written.len() == declared.len()
+        && written
+            .iter()
+            .zip(&declared)
+            .all(|(written, declared)| *written == "_" || written == declared)
 }
 
 /// The Swift Package Manager target a file is in: the folder directly under
@@ -184,7 +256,7 @@ fn read(source: &str, place: &Place, reading: Reading) -> Result<FileItems, Synt
     } = reader;
     items.sort_by_key(|item| item.span.bytes.start);
     parameters.sort_by_key(|parameter| parameter.span.bytes.start);
-    Ok(FileItems {
+    let mut file = FileItems {
         package: PACKAGE.to_owned(),
         module,
         items,
@@ -195,7 +267,90 @@ fn read(source: &str, place: &Place, reading: Reading) -> Result<FileItems, Synt
         endpoints: Vec::new(),
         parameters: Some(parameters),
         calls: Vec::new(),
-    })
+    };
+    if reading == Reading::Whole {
+        let found = parameter::calls_in(root, source.as_bytes(), call);
+        (file.references, file.calls) = called::split(&file, found, true);
+    }
+    Ok(file)
+}
+
+/// The call `node` makes, where it is one written by a name: `f(…)`,
+/// `value.f(…)`, with what it is written on and the name and labels it
+/// calls by, `move(to:by:)`, an argument without a label `_`, a trailing
+/// closure's among them. Every argument binds by its place, since Swift
+/// writes them in the order of the parameters whatever their labels.
+fn call(node: Node<'_>, source: &[u8]) -> Option<(usize, Called)> {
+    if node.kind() != "call_expression" {
+        return None;
+    }
+    let callee = node.named_child(0)?;
+    let suffix = child_of(node, "call_suffix")?;
+    let text = |node: Node<'_>| {
+        std::str::from_utf8(source.get(node.byte_range())?)
+            .ok()
+            .map(|text| unquoted(text).to_owned())
+    };
+    let (name, on) = match callee.kind() {
+        "simple_identifier" => (callee, On::Nothing),
+        "navigation_expression" => {
+            let name = callee
+                .child_by_field_name("suffix")?
+                .child_by_field_name("suffix")
+                .filter(|name| name.kind() == "simple_identifier")?;
+            let on = match callee.child_by_field_name("target") {
+                Some(target) if target.kind() == "self_expression" => On::Myself,
+                Some(target) if target.kind() == "simple_identifier" => {
+                    text(target).map_or(On::Value, On::Named)
+                }
+                _ => On::Value,
+            };
+            (name, on)
+        }
+        _ => return None,
+    };
+    let mut labels = Vec::new();
+    let mut cursor = suffix.walk();
+    for part in suffix.named_children(&mut cursor) {
+        match part.kind() {
+            "value_arguments" => {
+                let mut inner = part.walk();
+                labels.extend(
+                    part.named_children(&mut inner)
+                        .filter(|argument| argument.kind() == "value_argument")
+                        .map(|argument| {
+                            argument
+                                .child_by_field_name("name")
+                                .and_then(text)
+                                .unwrap_or_else(|| "_".to_owned())
+                        }),
+                );
+            }
+            "lambda_literal" => labels.push("_".to_owned()),
+            _ => {}
+        }
+    }
+    let name_text = text(name)?;
+    let key = format!(
+        "{name_text}({})",
+        labels
+            .iter()
+            .map(|label| format!("{label}:"))
+            .collect::<String>()
+    );
+    Some((
+        name.start_byte(),
+        Called {
+            call: Call {
+                line: name.start_position().row.saturating_add(1),
+                name: name_text,
+                receiver: !matches!(on, On::Nothing),
+                arguments: vec![Argument::Positional; labels.len()],
+            },
+            on,
+            key,
+        },
+    ))
 }
 
 /// The declarations written directly in `node`, the top of a file or a

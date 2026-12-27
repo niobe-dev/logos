@@ -17,7 +17,7 @@ use std::fs;
 use std::path::Path;
 
 use niobe_logos_core::sha256::Hasher;
-use niobe_logos_core::{NodeKind, RepoPath, Symbol};
+use niobe_logos_core::{LinkKind, NodeKind, RepoPath, Symbol};
 use niobe_logos_syntax::{
     FileItems, Item, Language, Languages, Reading, SWIFT_PARSER, Surroundings, Swift,
 };
@@ -183,8 +183,8 @@ fn a_target_is_the_folder_under_sources_or_tests_and_nothing_else_claims_a_swift
 /// The SHA-256 of the fixture's files stored one after another, in the
 /// order the README lists them, under the parser version that stores them so.
 const STORED: (&str, &str) = (
-    "swift/3",
-    "sha256:c05bbee1f0022e91c40e5e011e7071e1b21e99d8ac247b731c7b2e19ecda8456",
+    "swift/4",
+    "sha256:46bc8f96913fdfbabeed97f0638ffcf02abdc34fcf6af90e56f6ff469f61cf9b",
 );
 
 #[test]
@@ -730,7 +730,35 @@ fn assert_well_formed(source: &str, items: &FileItems, origin: &str) {
             );
         }
     }
-    assert!(items.references().is_empty(), "{origin}: no use is read");
+    assert_eq!(
+        items.references().len(),
+        items.calls().len(),
+        "{origin}: each call read is one use"
+    );
+    let lines = source.lines().count().max(1);
+    for (reference, call) in items.references().iter().zip(items.calls()) {
+        assert_eq!(
+            reference.kind(),
+            LinkKind::Calls,
+            "{origin}: a use is a call"
+        );
+        assert_eq!(
+            reference.line(),
+            call.line(),
+            "{origin}: on its call's line"
+        );
+        assert!(
+            (1..=lines).contains(&reference.line()),
+            "{origin}: a call on line {} of {lines}",
+            reference.line()
+        );
+        assert!(
+            reference
+                .from()
+                .is_none_or(|from| items.items().iter().any(|item| item.symbol() == from)),
+            "{origin}: a call is made from a part the file holds"
+        );
+    }
 }
 
 #[test]

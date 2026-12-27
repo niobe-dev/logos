@@ -39,9 +39,15 @@
 //!
 //! Each parameter of a method is a part under it, written from the keyword
 //! before it, and a C function's as C's are read; read whole, the names in
-//! the body it binds are its uses, best effort. Objective-C's other uses
-//! are not read, nor its calls: its links are left to a language built in
-//! beside it.
+//! the body it binds are its uses, best effort.
+//!
+//! Each message send, `[shape moveTo:p by:2]`, is read by its selector,
+//! `moveTo:by:`, and each call of a C function by the function's name, and
+//! joined, best effort, to the one method or function of the repository's
+//! Objective-C files it can name as `called.rs` finds it, a message to
+//! `self` to its own class's method first; its arguments bind by their
+//! places. Objective-C's other uses are not read: its other links are left
+//! to a language built in beside it.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -50,17 +56,21 @@ use niobe_logos_core::symbol::{DEEPEST, Descriptor, Name};
 use niobe_logos_core::{NodeKind, NonEmpty, RepoPath, Sha256, Symbol};
 use tree_sitter::{Node, Parser};
 
+use crate::called::{self, Called, Naming, On};
 use crate::cpp::{self, function_name};
 use crate::grammar::OBJC;
 use crate::language::{Language, Reading};
-use crate::parameter::{self, NamePlace, Parameter};
+use crate::parameter::{self, Argument, Call, NamePlace, Parameter};
 use crate::tokens::{comments_above, feed, last_row};
-use crate::{FileItems, Item, LARGEST, Manifest, Place, Span, Surroundings, SyntaxError};
+use crate::{
+    FileItems, Item, LARGEST, Manifest, Place, ReadFile, Resolution, Span, Surroundings,
+    SyntaxError,
+};
 
 /// The version of what [`ObjectiveC`] reads a file into: an index keys
 /// every Objective-C store by it, so raising it has every such file read
 /// again.
-pub const OBJC_PARSER: &str = "objc/3";
+pub const OBJC_PARSER: &str = "objc/4";
 
 /// The kind of code a `.m` file holds where it is not Objective-C.
 pub const MATLAB: &str = "MATLAB";
@@ -136,7 +146,24 @@ impl Language for ObjectiveC {
         let path = place.module().first().map_or("", String::as_str);
         read(source, path, reading)
     }
+
+    /// Each message and call joined to the one method or function of
+    /// `files` its selector or name reaches.
+    fn resolve(&self, files: &[ReadFile<'_>]) -> Resolution {
+        called::resolve(files, NAMING)
+    }
 }
+
+/// How Objective-C calls a method or a function: by its selector or name,
+/// which is the whole of what its symbol's last descriptor is called.
+const NAMING: Naming = Naming {
+    key: |descriptor| match descriptor {
+        Descriptor::Method { name, .. } => Some(name.as_str().to_owned()),
+        _ => None,
+    },
+    bucket: str::to_owned,
+    loose: |_, _| false,
+};
 
 /// Whether `source` is Objective-C rather than MATLAB: whether a line of it
 /// opens, after any spacing, with what [`OPENINGS`] names, followed by no
@@ -187,7 +214,7 @@ fn read(source: &str, path: &str, reading: Reading) -> Result<FileItems, SyntaxE
     } = reader;
     items.sort_by_key(|item| item.span.bytes.start);
     parameters.sort_by_key(|parameter| parameter.span.bytes.start);
-    Ok(FileItems {
+    let mut file = FileItems {
         package: PACKAGE.to_owned(),
         module: vec![path.to_owned()],
         items,
@@ -198,7 +225,103 @@ fn read(source: &str, path: &str, reading: Reading) -> Result<FileItems, SyntaxE
         endpoints: Vec::new(),
         parameters: Some(parameters),
         calls: Vec::new(),
-    })
+    };
+    if reading == Reading::Whole {
+        let found = parameter::calls_in(root, source.as_bytes(), call);
+        (file.references, file.calls) = called::split(&file, found, false);
+    }
+    Ok(file)
+}
+
+/// The call `node` makes, where it calls by a name: a message send,
+/// `[value moveTo:p by:2]`, by its selector, `moveTo:by:`, each value after
+/// a keyword or a comma an argument in its place, and a C function's call,
+/// `area(s)`, by the function's name, with what each is written on.
+fn call(node: Node<'_>, source: &[u8]) -> Option<(usize, Called)> {
+    let text = |node: Node<'_>| {
+        std::str::from_utf8(source.get(node.byte_range())?)
+            .ok()
+            .map(str::to_owned)
+    };
+    match node.kind() {
+        "message_expression" => {
+            let mut keywords = Vec::new();
+            let mut receiver = None;
+            let mut arguments = 0_usize;
+            let mut cursor = node.walk();
+            if cursor.goto_first_child() {
+                loop {
+                    let child = cursor.node();
+                    match cursor.field_name() {
+                        Some("receiver") => receiver = Some(child),
+                        Some("method") => keywords.push(child),
+                        _ if child.is_named() && !OBJC.comments.contains(&child.kind()) => {
+                            arguments = arguments.saturating_add(1);
+                        }
+                        _ => {}
+                    }
+                    if !cursor.goto_next_sibling() {
+                        break;
+                    }
+                }
+            }
+            let first = *keywords.first()?;
+            let words: Vec<String> = keywords.iter().filter_map(|word| text(*word)).collect();
+            let selector = match arguments {
+                0 => words.concat(),
+                _ => words.iter().map(|word| format!("{word}:")).collect(),
+            };
+            let on = match receiver {
+                Some(receiver) if receiver.kind() == "identifier" => {
+                    match text(receiver).as_deref() {
+                        Some("self") => On::Myself,
+                        Some("super") | None => On::Value,
+                        Some(name) => On::Named(name.to_owned()),
+                    }
+                }
+                _ => On::Value,
+            };
+            Some((
+                first.start_byte(),
+                Called {
+                    call: Call {
+                        line: first.start_position().row.saturating_add(1),
+                        name: selector.clone(),
+                        receiver: true,
+                        arguments: vec![Argument::Positional; arguments],
+                    },
+                    on,
+                    key: selector,
+                },
+            ))
+        }
+        "call_expression" => {
+            let function = node
+                .child_by_field_name("function")
+                .filter(|function| function.kind() == "identifier")?;
+            let list = node.child_by_field_name("arguments")?;
+            let arguments = parameter::arguments_in(
+                list,
+                |kind| OBJC.comments.contains(&kind),
+                |_| Argument::Positional,
+            );
+            let name = text(function)?;
+            Some((
+                function.start_byte(),
+                Called {
+                    call: Call {
+                        line: function.start_position().row.saturating_add(1),
+                        name: name.clone(),
+                        receiver: false,
+                        arguments,
+                    },
+                    on: On::Nothing,
+                    key: name,
+                },
+            ))
+        }
+        _ => None,
+    }
 }
 
 /// The children of `node`, with those the grammar wrapped in an error

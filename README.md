@@ -39,10 +39,15 @@ JavaScript client writes, `fetch("/api/shapes")` or `api.get(…)`, is joined, b
 Python, JavaScript, Go, Rust, Java or Kotlin handler that serves its method and path, and that a
 Java or Kotlin `native` method is joined, best effort, to the C, C++ or Rust function JNI finds by
 its name, which no compiler follows; Swift's and Objective-C's parts are read and
-hashed, but no indexer for either runs without Xcode and the repository's build, so their files make
-no links, and a `.m` file of MATLAB is told from Objective-C by its text; PHP's parts are read and
-hashed too, named as `scip-php` would name them, which Logos does not run, since it loads the
-repository's code through Composer's autoloader, so PHP files make no links either; a schema's messages, services and RPCs, or its types and fields,
+hashed, but no indexer for either runs without Xcode and the repository's build, so their files'
+only links are their calls, each joined best effort to the one function its name and argument
+labels, or its selector, name, a call on `self` to its own type's method first, and a `.m` file of
+MATLAB is told from Objective-C by its text; PHP's parts are read and hashed too, named as
+`scip-php` would name them, which Logos does not run, since it loads the repository's code through
+Composer's autoloader, so PHP's only links are its calls too, each joined by its name with case
+ignored, `new` to the type's constructor; a call whose value's type would decide which method it
+reaches is joined only where one function of the files has its name, and each link says by which
+rule it was found; a schema's messages, services and RPCs, or its types and fields,
 are read and hashed as parts of their own, the one place two services in different languages both
 write down what passes between them, and make no links of their own — a use the compiler resolves
 into code protoc's plugins generated from a Protobuf schema the repository holds is joined, best

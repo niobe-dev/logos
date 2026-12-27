@@ -310,12 +310,12 @@ pub(crate) fn uses_in(
 
 /// A language's reading of one node as a call: the call, beside the byte
 /// the name it calls starts at; `None` where the node is none.
-pub(crate) type ReadCall = fn(Node<'_>, &[u8]) -> Option<(usize, Call)>;
+pub(crate) type ReadCall<T> = fn(Node<'_>, &[u8]) -> Option<(usize, T)>;
 
 /// Each call under `root` that `call` reads, in the order the names they
 /// call are written.
-pub(crate) fn calls_in(root: Node<'_>, source: &[u8], call: ReadCall) -> Vec<Call> {
-    let mut found: Vec<(usize, Call)> = Vec::new();
+pub(crate) fn calls_in<T>(root: Node<'_>, source: &[u8], call: ReadCall<T>) -> Vec<T> {
+    let mut found: Vec<(usize, T)> = Vec::new();
     let mut stack = vec![root];
     while let Some(node) = stack.pop() {
         if let Some(one) = call(node, source) {

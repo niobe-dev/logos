@@ -18,7 +18,7 @@ use std::fs;
 use std::path::Path;
 
 use niobe_logos_core::sha256::Hasher;
-use niobe_logos_core::{NodeKind, RepoPath, Symbol};
+use niobe_logos_core::{LinkKind, NodeKind, RepoPath, Symbol};
 use niobe_logos_syntax::{
     FileItems, Item, Language, Languages, MATLAB, OBJC_PARSER, ObjectiveC, Reading, Surroundings,
     SyntaxError, objective_c,
@@ -215,8 +215,8 @@ fn a_dot_m_file_of_matlab_is_refused_as_matlab_and_one_of_objective_c_is_read() 
 /// The SHA-256 of the fixture's files stored one after another, in the
 /// order the README lists them, under the parser version that stores them so.
 const STORED: (&str, &str) = (
-    "objc/3",
-    "sha256:b9b6252e83040d15377d66818b70229e0604dacec4f95f86a2d88ccb5a6d5e44",
+    "objc/4",
+    "sha256:070268b642a3e39b4b87a232af6873c440930dae4e8636a1e4cdc706e3e43cea",
 );
 
 #[test]
@@ -630,7 +630,35 @@ fn assert_well_formed(source: &str, items: &FileItems, origin: &str) {
             );
         }
     }
-    assert!(items.references().is_empty(), "{origin}: no use is read");
+    assert_eq!(
+        items.references().len(),
+        items.calls().len(),
+        "{origin}: each call read is one use"
+    );
+    let lines = source.lines().count().max(1);
+    for (reference, call) in items.references().iter().zip(items.calls()) {
+        assert_eq!(
+            reference.kind(),
+            LinkKind::Calls,
+            "{origin}: a use is a call"
+        );
+        assert_eq!(
+            reference.line(),
+            call.line(),
+            "{origin}: on its call's line"
+        );
+        assert!(
+            (1..=lines).contains(&reference.line()),
+            "{origin}: a call on line {} of {lines}",
+            reference.line()
+        );
+        assert!(
+            reference
+                .from()
+                .is_none_or(|from| items.items().iter().any(|item| item.symbol() == from)),
+            "{origin}: a call is made from a part the file holds"
+        );
+    }
 }
 
 #[test]

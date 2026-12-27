@@ -803,9 +803,10 @@ fn read_as(language: &dyn Language, path: &str, source: &str) -> Vec<String> {
     let items = language
         .read(source, &place, Reading::Whole)
         .expect("a small source reads");
-    assert!(
-        items.calls().is_empty(),
-        "no call is read on the syntax tier alone"
+    assert_eq!(
+        items.calls().len(),
+        items.references().len(),
+        "each call read on the syntax tier alone is a use to join by name"
     );
     listed(&items)
 }

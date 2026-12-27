@@ -601,6 +601,7 @@ const fn rule(rule: Rule) -> u8 {
         Rule::ImportAlias => 16,
         Rule::WorkspacePackage => 17,
         Rule::ParameterName => 18,
+        Rule::CalledName => 19,
     }
 }
 

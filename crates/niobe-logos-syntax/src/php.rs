@@ -32,8 +32,18 @@
 //! Each parameter of a function or method is a part under it, named as it
 //! is written, `$` and all; read whole, its variables in the body are its
 //! uses, best effort, but not in a closure, which sees only what its `use`
-//! clause names. PHP's other uses are not read, nor its calls: its links
-//! are left to a language built in beside it.
+//! clause names.
+//!
+//! Each call by a name — `area($s)`, `$shape->scale(by: 2)`,
+//! `Shape::make()` and `new Shape(2)`, which calls the type's
+//! `__construct` — is read by its name, and joined, best effort, to the one
+//! function or method of the repository's PHP files it can name as
+//! `called.rs` finds it, with case ignored, as PHP ignores it: a call on
+//! `$this`, `self::` or `static::` to its own type's method first, one on a
+//! type's name to that type's method, a `new` to that type's constructor
+//! alone. An argument binds by its place, `name: value` to the parameter
+//! of that name and none by place after `...$values`. PHP's other uses are
+//! not read: its other links are left to a language built in beside it.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -42,16 +52,20 @@ use niobe_logos_core::symbol::{DEEPEST, Descriptor, Name};
 use niobe_logos_core::{NodeKind, NonEmpty, RepoPath, Sha256, Symbol};
 use tree_sitter::{Node, Parser};
 
+use crate::called::{self, Called, Naming, On};
 use crate::grammar::PHP;
 use crate::language::{Language, Reading};
-use crate::parameter::{self, NamePlace, Parameter};
+use crate::parameter::{self, Argument, Call, NamePlace, Parameter};
 use crate::surroundings::is_field;
 use crate::tokens::{comments_above, feed, last_row};
-use crate::{FileItems, Item, LARGEST, Manifest, Place, Span, Surroundings, SyntaxError};
+use crate::{
+    FileItems, Item, LARGEST, Manifest, Place, ReadFile, Resolution, Span, Surroundings,
+    SyntaxError,
+};
 
 /// The version of what [`Php`] reads a file into: an index keys every PHP
 /// store by it, so raising it has every PHP file read again.
-pub const PHP_PARSER: &str = "php/3";
+pub const PHP_PARSER: &str = "php/4";
 
 /// The manager every PHP symbol is named under, as scip-php names it.
 const MANAGER: &str = "composer";
@@ -132,7 +146,26 @@ impl Language for Php {
     ) -> Result<FileItems, SyntaxError> {
         read(source, place.package(), reading)
     }
+
+    /// Each call joined to the one function or method of `files` its name
+    /// reaches, case ignored.
+    fn resolve(&self, files: &[ReadFile<'_>]) -> Resolution {
+        called::resolve(files, NAMING)
+    }
 }
+
+/// The name PHP gives every class's constructor, which `new` calls.
+const CONSTRUCTOR: &str = "__construct";
+
+/// How PHP calls a function or a method: by its name, case ignored.
+const NAMING: Naming = Naming {
+    key: |descriptor| match descriptor {
+        Descriptor::Method { name, .. } => Some(name.as_str().to_lowercase()),
+        _ => None,
+    },
+    bucket: str::to_owned,
+    loose: |_, _| false,
+};
 
 /// The package a `composer.json` names: its `name`, where that is a string
 /// a symbol's field can hold.
@@ -174,7 +207,7 @@ fn read(source: &str, package: &str, reading: Reading) -> Result<FileItems, Synt
     } = reader;
     items.sort_by_key(|item| item.span.bytes.start);
     parameters.sort_by_key(|parameter| parameter.span.bytes.start);
-    Ok(FileItems {
+    let mut file = FileItems {
         package: package.to_owned(),
         module: Vec::new(),
         items,
@@ -185,7 +218,144 @@ fn read(source: &str, package: &str, reading: Reading) -> Result<FileItems, Synt
         endpoints: Vec::new(),
         parameters: Some(parameters),
         calls: Vec::new(),
-    })
+    };
+    if reading == Reading::Whole {
+        let found = parameter::calls_in(root, source.as_bytes(), call);
+        (file.references, file.calls) = called::split(&file, found, false);
+    }
+    Ok(file)
+}
+
+/// The call `node` makes, where it calls a function or method by its name:
+/// `f(…)`, `$value->f(…)`, `Type::f(…)` and `new Type(…)`, which calls the
+/// type's `__construct`, with what it is written on and its name with case
+/// ignored. A call written `f(...)`, which makes a closure of the function
+/// rather than call it, is none.
+fn call(node: Node<'_>, source: &[u8]) -> Option<(usize, Called)> {
+    let text = |node: Node<'_>| {
+        std::str::from_utf8(source.get(node.byte_range())?)
+            .ok()
+            .map(str::to_owned)
+    };
+    let (name, written, on, arguments) = match node.kind() {
+        "function_call_expression" => {
+            let name = last_name(node.child_by_field_name("function")?)?;
+            (
+                name,
+                text(name)?,
+                On::Nothing,
+                node.child_by_field_name("arguments")?,
+            )
+        }
+        "member_call_expression" | "nullsafe_member_call_expression" => {
+            let name = node
+                .child_by_field_name("name")
+                .filter(|name| name.kind() == "name")?;
+            let on = match node.child_by_field_name("object") {
+                Some(object) if text(object).as_deref() == Some("$this") => On::Myself,
+                _ => On::Value,
+            };
+            (
+                name,
+                text(name)?,
+                on,
+                node.child_by_field_name("arguments")?,
+            )
+        }
+        "scoped_call_expression" => {
+            let name = node
+                .child_by_field_name("name")
+                .filter(|name| name.kind() == "name")?;
+            let scope = node.child_by_field_name("scope")?;
+            let on = match scope.kind() {
+                "relative_scope" => match text(scope)?.to_ascii_lowercase().as_str() {
+                    "self" | "static" => On::Myself,
+                    _ => On::Value,
+                },
+                _ => last_name(scope).and_then(text).map_or(On::Value, On::Named),
+            };
+            (
+                name,
+                text(name)?,
+                on,
+                node.child_by_field_name("arguments")?,
+            )
+        }
+        "object_creation_expression" => {
+            let mut cursor = node.walk();
+            let children: Vec<Node<'_>> = node.named_children(&mut cursor).collect();
+            let class = children.iter().copied().find_map(last_name)?;
+            let arguments = children
+                .iter()
+                .copied()
+                .find(|child| child.kind() == "arguments")?;
+            (
+                class,
+                CONSTRUCTOR.to_owned(),
+                On::Constructed(text(class)?),
+                arguments,
+            )
+        }
+        _ => return None,
+    };
+    let mut cursor = arguments.walk();
+    let mut passed = Vec::new();
+    for argument in arguments.named_children(&mut cursor) {
+        match argument.kind() {
+            "argument" => passed.push(argument_of(argument, source)),
+            "variadic_placeholder" => return None,
+            _ => {}
+        }
+    }
+    let key = written.to_lowercase();
+    Some((
+        name.start_byte(),
+        Called {
+            call: Call {
+                line: name.start_position().row.saturating_add(1),
+                name: written,
+                receiver: matches!(
+                    node.kind(),
+                    "member_call_expression" | "nullsafe_member_call_expression"
+                ),
+                arguments: passed,
+            },
+            on,
+            key,
+        },
+    ))
+}
+
+/// The name `node` ends with: itself where it is a plain name, the last of
+/// a qualified one, `Square` of `\App\Square`; `None` where it is no name.
+fn last_name(node: Node<'_>) -> Option<Node<'_>> {
+    match node.kind() {
+        "name" => Some(node),
+        "qualified_name" | "relative_name" => node.child_by_field_name("name").or_else(|| {
+            let mut cursor = node.walk();
+            node.named_children(&mut cursor)
+                .filter(|child| child.kind() == "name")
+                .last()
+        }),
+        _ => None,
+    }
+}
+
+/// How `argument` binds: by its parameter's name, `$` and all, where it is
+/// written `name: value`, as every argument after it from its spread on
+/// where it is `...$values`, and by its place otherwise.
+fn argument_of(argument: Node<'_>, source: &[u8]) -> Argument {
+    if let Some(name) = argument.child_by_field_name("name") {
+        let written = source
+            .get(name.byte_range())
+            .map(String::from_utf8_lossy)
+            .unwrap_or_default();
+        return Argument::Keyword(format!("${written}"));
+    }
+    match child_of(argument, "variadic_unpacking") {
+        Some(_) => Argument::Spread,
+        None => Argument::Positional,
+    }
 }
 
 /// What a function's parameter list holds a parameter as: a plain one, a
