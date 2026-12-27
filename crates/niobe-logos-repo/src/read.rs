@@ -127,16 +127,59 @@ fn look(dir: &OwnedFd, name: &str, at: &RepoPath) -> Result<Stat, Refusal> {
 
 /// Refuses whatever `found` is but a regular file.
 fn regular(found: &Stat, at: &RepoPath) -> Result<(), Refusal> {
-    let kind = match FileType::from_raw_mode(found.st_mode) {
-        FileType::RegularFile => return Ok(()),
-        FileType::Symlink => return Err(Refusal::Link { at: at.clone() }),
+    match FileType::from_raw_mode(found.st_mode) {
+        FileType::RegularFile => Ok(()),
+        FileType::Symlink => Err(Refusal::Link { at: at.clone() }),
+        other => Err(Refusal::NotRegular { kind: kind(other) }),
+    }
+}
+
+/// What a file of `kind` is, in a word, where it is not a regular file.
+const fn kind(kind: FileType) -> &'static str {
+    match kind {
+        FileType::RegularFile => "a regular file",
+        FileType::Symlink => "a symbolic link",
         FileType::Directory => "a directory",
         FileType::Fifo => "a FIFO",
         FileType::Socket => "a socket",
         FileType::CharacterDevice | FileType::BlockDevice => "a device",
         FileType::Unknown => "something of no known kind",
+    }
+}
+
+/// Whether [`open_regular`] follows a link where the path's last name is
+/// one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Links {
+    /// The link is followed: the path was named by whoever runs Logos.
+    Followed,
+    /// The link is refused: the path is one a program run on the
+    /// repository wrote.
+    Refused,
+}
+
+/// The regular file at `path`, a path outside any repository's root,
+/// opened for reading.
+///
+/// It is opened first, without waiting — a FIFO or a device opened so
+/// answers at once — and what was opened is then held to be a regular
+/// file, so nothing put at the name between a look and the open is waited
+/// on or read. A refusal for what is there is `InvalidInput`, saying what
+/// it is.
+pub fn open_regular(path: &Path, links: Links) -> io::Result<File> {
+    let flags = OFlags::RDONLY | OFlags::NONBLOCK | OFlags::NOCTTY | OFlags::CLOEXEC;
+    let flags = match links {
+        Links::Followed => flags,
+        Links::Refused => flags | OFlags::NOFOLLOW,
     };
-    Err(Refusal::NotRegular { kind })
+    let opened = rustix::fs::open(path, flags, Mode::empty())?;
+    match FileType::from_raw_mode(rustix::fs::fstat(&opened)?.st_mode) {
+        FileType::RegularFile => Ok(File::from(opened)),
+        other => Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("{}, not a regular file", kind(other)),
+        )),
+    }
 }
 
 /// The refusal an error the system gave at `at` stands for.

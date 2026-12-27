@@ -26,4 +26,4 @@ pub use add::{Access, Added, Listed, Replaced, Unwritable, WriteError};
 pub use git::{Brought, Change, Git, GitError, Listing, Unlistable, Unlisted};
 pub use history::{BlobId, Commit, FileChange, Hunk, Version};
 pub use program::{DEADLINE, Limits, OUTPUT, Program, Ran, RunError};
-pub use read::{ReadError, Refusal, Root};
+pub use read::{Links, ReadError, Refusal, Root, open_regular};

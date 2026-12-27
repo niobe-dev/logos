@@ -16,7 +16,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use niobe_logos_core::RepoPath;
-use niobe_logos_repo::{Refusal, Root};
+use niobe_logos_repo::{Links, Refusal, Root, open_regular};
 
 /// A directory of its own under the system's temporary directory, taken
 /// away when the test ends.
@@ -222,4 +222,61 @@ fn a_root_that_is_no_directory_does_not_open() {
     scratch.write("file", b"x");
     assert!(Root::open(&scratch.repo().join("file")).is_err());
     assert!(Root::open(Path::new("/nonexistent/logos/root")).is_err());
+}
+
+/// `open_regular` of `path`, failed where it has not answered within ten
+/// seconds, which a FIFO opened to wait on never does.
+fn opened_within(path: PathBuf, links: Links) -> std::io::Result<String> {
+    let (send, answer) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let read = open_regular(&path, links).and_then(|mut file| {
+            let mut text = String::new();
+            std::io::Read::read_to_string(&mut file, &mut text).map(|_| text)
+        });
+        let _ = send.send(read);
+    });
+    answer
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the open answers without waiting on what is there")
+}
+
+#[test]
+fn a_file_opened_by_its_path_is_checked_once_open_and_a_fifo_is_refused_unwaited() {
+    let scratch = Scratch::new();
+    let pipe = scratch.0.join("pipe");
+    let status = Command::new("mkfifo")
+        .arg(&pipe)
+        .status()
+        .expect("mkfifo runs");
+    assert!(status.success());
+    for links in [Links::Followed, Links::Refused] {
+        let refused = opened_within(pipe.clone(), links).expect_err("a FIFO is no file");
+        assert_eq!(refused.kind(), std::io::ErrorKind::InvalidInput);
+        assert_eq!(refused.to_string(), "a FIFO, not a regular file");
+    }
+    let dir = opened_within(scratch.repo(), Links::Followed).expect_err("nor a directory");
+    assert_eq!(dir.to_string(), "a directory, not a regular file");
+
+    let file = scratch.0.join("said.json");
+    fs::write(&file, b"{}").expect("a file is written");
+    assert_eq!(
+        opened_within(file.clone(), Links::Refused).expect("read"),
+        "{}"
+    );
+    let link = scratch.0.join("link.json");
+    symlink(&file, &link).expect("a link is made");
+    assert_eq!(
+        opened_within(link.clone(), Links::Followed).expect("read"),
+        "{}"
+    );
+    assert!(
+        opened_within(link, Links::Refused).is_err(),
+        "a link is not followed where links are refused"
+    );
+    let to_pipe = scratch.0.join("to-pipe");
+    symlink(&pipe, &to_pipe).expect("a link is made");
+    assert!(
+        opened_within(to_pipe, Links::Followed).is_err(),
+        "nor a FIFO behind a link"
+    );
 }

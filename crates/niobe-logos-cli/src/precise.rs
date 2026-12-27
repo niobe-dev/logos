@@ -14,15 +14,15 @@
 //! cache directory rather than the repository's `target`.
 
 use std::fmt;
-use std::fs::{self, DirBuilder, File};
+use std::fs::{self, DirBuilder};
 use std::io::{self, Read};
-use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use niobe_logos_core::{CommitId, RepoPath, Sha256, Symbol};
 use niobe_logos_index::{Precise, PreciseFile, Snapshot};
-use niobe_logos_repo::{Limits, Program, RunError};
+use niobe_logos_repo::{Limits, Links, Program, RunError, open_regular};
 use niobe_logos_scip::{LARGEST, Role, Scip, ScipError};
 use niobe_logos_syntax::{Before, Directory, Indexer, Invocation, Surroundings};
 
@@ -313,16 +313,10 @@ fn round(
 }
 
 /// What a program wrote to `file`, as far as [`SAID`], and only where it is
-/// a regular file; nothing otherwise.
+/// a regular file and no link ([`open_regular`]); nothing otherwise.
 fn read_said(file: &Path) -> String {
-    let Ok(looked) = fs::symlink_metadata(file) else {
-        return String::new();
-    };
-    if !looked.is_file() {
-        return String::new();
-    }
     let mut bytes = Vec::new();
-    match File::open(file) {
+    match open_regular(file, Links::Refused) {
         Ok(opened) => {
             let _ = opened.take(SAID).read_to_end(&mut bytes);
         }
@@ -332,23 +326,15 @@ fn read_said(file: &Path) -> String {
 }
 
 /// The file the indexer wrote, no larger than a SCIP index is read, and
-/// only where it is a regular file — looked at before it is opened, so a
-/// FIFO is never waited on, and held to be what was looked at.
+/// only where it is a regular file and no link — opened without waiting
+/// and then looked at ([`open_regular`]), so a FIFO is never waited on.
 fn read_written(written: &Path, program: &str) -> Result<Vec<u8>, PreciseError> {
-    let unwritten = |kind| PreciseError::Unwritten {
+    let missing = |error: io::Error| PreciseError::Unwritten {
         program: program.to_owned(),
-        kind,
+        kind: error.kind(),
     };
-    let missing = |error: io::Error| unwritten(error.kind());
-    let looked = fs::symlink_metadata(written).map_err(missing)?;
-    if !looked.is_file() {
-        return Err(unwritten(io::ErrorKind::InvalidInput));
-    }
-    let file = File::open(written).map_err(missing)?;
+    let file = open_regular(written, Links::Refused).map_err(missing)?;
     let found = file.metadata().map_err(missing)?;
-    if !found.is_file() || (found.dev(), found.ino()) != (looked.dev(), looked.ino()) {
-        return Err(unwritten(io::ErrorKind::InvalidInput));
-    }
     let most = u64::try_from(LARGEST).unwrap_or(u64::MAX);
     if found.len() > most {
         return Err(PreciseError::Unreadable {
@@ -500,3 +486,42 @@ impl fmt::Display for PreciseError {
 }
 
 impl std::error::Error for PreciseError {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_an_indexer_wrote_is_read_only_where_it_opens_as_a_regular_file() {
+        let dir = std::env::temp_dir().join(format!("logos-precise-{}", std::process::id()));
+        fs::create_dir_all(&dir).expect("the temporary directory is writable");
+        let written = dir.join("index.scip");
+        fs::write(&written, b"\x0a\x00").expect("the file is written");
+        assert_eq!(
+            read_written(&written, "scip-x").ok(),
+            Some(b"\x0a\x00".to_vec())
+        );
+        assert_eq!(read_said(&written), "\n\0");
+
+        let pipe = dir.join("pipe.scip");
+        let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+        assert!(made.is_ok_and(|made| made.success()), "mkfifo makes a FIFO");
+        assert!(matches!(
+            read_written(&pipe, "scip-x"),
+            Err(PreciseError::Unwritten {
+                kind: io::ErrorKind::InvalidInput,
+                ..
+            })
+        ));
+        assert_eq!(read_said(&pipe), "");
+
+        let link = dir.join("link.scip");
+        std::os::unix::fs::symlink(&written, &link).expect("a link is made");
+        assert!(
+            read_written(&link, "scip-x").is_err(),
+            "a link is not followed"
+        );
+        assert_eq!(read_said(&link), "");
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

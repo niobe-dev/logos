@@ -800,7 +800,11 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   no symbolic link followed, inside the repository or out, since git lists a link's target where
   it is in the repository — the file looked at before it is opened, so a FIFO or a device is
   refused unopened, and what is opened held to be what was looked at; each refusal a
-  `ReadError` naming the path and what was found there, never a panic or a wait.
+  `ReadError` naming the path and what was found there, never a panic or a wait; and
+  `open_regular`, the one way a file outside any repository is opened — what an indexer wrote,
+  the file a driving program names — opened first without waiting, a link at its name followed
+  or refused as the caller says, and then held to be a regular file, so a FIFO put at the name
+  is refused unwaited.
   `add.rs` is how a file is added under the root and a directory listed, by the same directories
   and none followed where it is a link: `Root::add` makes each directory missing on the way with
   the mode `Access` names — the owner's alone for what is kept private — writes the bytes to a new
@@ -1337,7 +1341,7 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   `LOGOS_SESSION_FILE` names — the session and model a decision over MCP is by, read again at each
   `decide`, a value that is no id left unknown rather than refusing the decision, and whether the
   session asks for decisions, without which the instructions and `decide`'s description ask for
-  none — read only as a regular file to 4 KiB.
+  none — read only where it opens as a regular file (`open_regular`), to 4 KiB.
   `hooking.rs` is `logos hooks install` and `logos hooks remove`: the `post-checkout`,
   `post-merge`, `post-commit` and `post-rewrite` hooks, in the directory `git rev-parse --git-path
   hooks` names (`core.hooksPath` where it is set), written only on the operator's word, since

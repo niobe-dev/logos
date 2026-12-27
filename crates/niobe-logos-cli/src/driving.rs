@@ -18,6 +18,7 @@ use std::path::Path;
 
 use niobe_logos_core::{ModelId, SessionId};
 use niobe_logos_proto::ask::By;
+use niobe_logos_repo::{Links, open_regular};
 use serde::Deserialize;
 
 /// The variable that names the file.
@@ -72,14 +73,13 @@ pub(crate) fn driven() -> Option<Driven> {
     read(Path::new(&path))
 }
 
-/// The file at `path` read, only where it is a regular file, so that a FIFO
-/// planted at the name is not waited on, and only to [`MOST_BYTES`].
+/// The file at `path` read, only where what was opened is a regular file
+/// ([`open_regular`]), so that a FIFO planted at the name is not waited
+/// on, and only to [`MOST_BYTES`]. The program driving the session named
+/// the path, so a link there is followed.
 fn read(path: &Path) -> Option<Driven> {
-    if !std::fs::metadata(path).ok()?.is_file() {
-        return None;
-    }
     let mut text = Vec::new();
-    std::fs::File::open(path)
+    open_regular(path, Links::Followed)
         .ok()?
         .take(MOST_BYTES.saturating_add(1))
         .read_to_end(&mut text)
@@ -147,7 +147,7 @@ mod tests {
     }
 
     #[test]
-    fn a_directory_and_a_file_past_the_bound_say_nothing() {
+    fn a_directory_a_fifo_and_a_file_past_the_bound_say_nothing() {
         let dir = std::env::temp_dir().join(format!("logos-driving-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("the temporary directory is writable");
         assert_eq!(read(&dir), None, "a directory is no file");
@@ -161,6 +161,14 @@ mod tests {
         let small = dir.join("small.json");
         std::fs::write(&small, r#"{"session":"s"}"#).expect("the file is written");
         assert!(read(&small).is_some());
+        let pipe = dir.join("pipe.json");
+        let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+        assert!(made.is_ok_and(|made| made.success()), "mkfifo makes a FIFO");
+        assert_eq!(
+            read(&pipe),
+            None,
+            "a FIFO is opened unwaited and says nothing"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
