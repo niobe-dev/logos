@@ -161,8 +161,7 @@ pub(crate) struct Read {
 }
 
 pub(crate) fn read() -> Result<Read, Failure> {
-    let mut here = place()?;
-    index_syntax(&mut here, Instant::now())?;
+    let here = refreshed()?;
     let loaded = graph::load(&here.index, &here.root)
         .map_err(failed)?
         .ok_or_else(|| failed("the repository is not indexed"))?;
@@ -172,6 +171,13 @@ pub(crate) fn read() -> Result<Read, Failure> {
         loaded,
         graph,
     })
+}
+
+/// The repository here, its index brought up to date with its files.
+pub(crate) fn refreshed() -> Result<Here, Failure> {
+    let mut here = place()?;
+    index_syntax(&mut here, Instant::now())?;
+    Ok(here)
 }
 
 /// What a part's figures are read from beyond its code: the commits read,

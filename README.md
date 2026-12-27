@@ -71,7 +71,9 @@ them — in box characters, a part above the parts it uses wherever the links al
 the matrix of its uses where it holds more than 40 parts or no picture keeps every line clear of
 the others and of the boxes. `logos card <part>` says what a part is — its kind, where it is
 written, its signature — and who uses it, the most first; `logos find <text>` lists the parts
-whose names hold a text; `logos refs <part>` lists every use of a part by path and line. Every
+whose names hold a text; `logos refs <part>` lists every use of a part by path and line. The
+three keep the graph they built in the index and read it back while no file it was built from has
+changed, rather than read every file's parts and build it again for each question. Every
 line of the three ends in where its fact came from, and each says whether a compiler read it all
 as it is now or why it is a best effort. A Rust, Python, TypeScript, JavaScript, Go, Java, Kotlin, C, C++, C#, Swift, Objective-C or PHP function's parameters are parts under it, its
 card lists them as written, and `logos refs` on one lists where its function names it and every

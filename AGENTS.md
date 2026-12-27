@@ -874,7 +874,10 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   the commit and when it ran, and each file it read by the content it read, with its document in
   the reader's own form — one indexer's replaced whole in one transaction, every other's left,
   kept across snapshots, and refused
-  for a repository never indexed; an index of the layout that kept one answer a repository, which
+  for a repository never indexed, and listed without their files (`PreciseRun`); and the one graph
+  built of each repository last (`kept_graph`, `keep_graph`), under a key that names everything it
+  was built from, read back only under that key and replaced whole by the next, refused for a
+  repository never indexed; an index of the layout that kept one answer a repository, which
   only rust-analyzer wrote, carries it over as rust-analyzer's and keeps its stores and history. `history.rs` keeps what was read of each commit — its author,
   time and subject, the lines it added and removed on each part with the file the part was in,
   and the parts it renamed or moved, or why it could not be read — by the reader that read it and
@@ -1264,8 +1267,21 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   file as it is now, every use is one a compiler resolved and no file's uses are the syntax
   tier's, and a best effort otherwise with each reason said; as `--json` in the shapes
   `schema/answers.schema.json` publishes, or as text whose every line ends in where its fact came
-  from, every text from the repository defused. `reading.rs` takes the part's id and a graph
-  already loaded, so a program holding the graph answers without reading the repository again.
+  from, every text from the repository defused. `reading.rs` takes the part's id, a graph
+  already loaded and the files it was built from (`graph::Files`), so a program holding the graph
+  answers without reading the repository again; the commands read the graph through
+  `graph::warm`, which reads back the graph the index kept for the files as they are and builds and
+  keeps it where it kept none for them, and read a file's parts from its store only once an answer
+  asks for them. `graph/kept.rs` is a built graph as bytes, each part named once in a table, and
+  the key it is kept under: the SHA-256 of each file's content with the reader that read it and
+  where it lies, the manifests, generated files and aliases, each compiler run with when it ran,
+  the languages, and this program's length, modification time and inode — so a graph is read back
+  only by the build that made it, from the files it was made from, and a file changed, a compiler
+  run or another build of Logos has it built again; where the program cannot be named nothing is
+  kept. A graph that cannot be kept, or does not read back whole, is built again and answers all
+  the same. `tests/warm.rs` reads a graph built, kept and read back, a file changed since, a
+  compiler run since and a kept graph cut short, each answering as the graph built from every
+  file read back whole does.
   `tests/reading.rs` reads the compiler tier's `calls` fixture through a stand-in
   `rust-analyzer` — a type's users and every use of it, counted by hand from the source by file
   and line, a signature over several lines, a file edited since the compiler read it, a name two
@@ -1448,8 +1464,11 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   times a cold index of a tree of 227 Rust files and 10.9 MB, as large as Niobe's, against 2 s,
   and an index after one file saved against 50 ms (§6); `tests/card_budget.rs` times a card from
   a warm index — the graph built from a copy of this repository's Rust files — of the part most
-  used and of a file against 10 ms, the median of 31, and reports beside it what loading the
-  index and building the graph took, which `logos card` run as a command pays each time;
+  used and of a file against 10 ms, the median of 31, and a card as `logos card` reads it from a
+  warm index — the index opened and brought up to date with the files, the graph it kept read back
+  and the card — against 100 ms, the median of 31, and reports beside them what loading the index
+  and building the graph took, and building and keeping it, which a command pays once after any
+  file changed;
   `tests/serve_budget.rs` times `logos serve` answering on a warm index of a copy of this
   repository's Rust files, from the request written to the answer read — `node` and `drawn` of
   the root and of a crate against 500 ms, and `decide`, its record on disk, against 250 ms, each
@@ -1721,7 +1740,8 @@ Where tests live:
   fastest of five, where a join going over every part for each occurrence or every alias for
   each import took 14 and 18 times as long. `niobe-logos-cli/tests/index_budget.rs` holds indexing to absolute
   budgets, the fastest of three cold runs and the median of eleven after a save, and
-  `tests/card_budget.rs` a card from a warm index to 10 ms, the median of 31, and
+  `tests/card_budget.rs` a card from a warm index to 10 ms and one read as the command reads it to
+  100 ms, each the median of 31, and
   `tests/serve_budget.rs`, `tests/history_budget.rs` and `tests/attention_budget.rs` what
   `logos serve` answers, the history after a commit and attention over Niobe's store to theirs;
   `tests/index_linear.rs` holds a million-line index to a ratio of 8 against a quarter of it.

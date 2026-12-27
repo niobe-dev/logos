@@ -21,7 +21,7 @@ use niobe_logos_core::{CommitId, RepoPath, Sha256};
 use niobe_logos_index::{
     AttentionChange, AttentionPlace, AttentionRead, AttentionTurn, Generated, GeneratedFile,
     HistoryCommit, HistoryPart, ImportAlias, Index, IndexError, Indexed, KeptTurn, PackageFile,
-    Precise, PreciseFile, Skipped, Snapshot, Spent, Stat, Store, Unread,
+    Precise, PreciseFile, PreciseRun, Skipped, Snapshot, Spent, Stat, Store, Unread,
 };
 
 /// A directory of its own under the system's temporary directory, taken
@@ -1150,5 +1150,157 @@ fn a_source_read_again_from_a_turn_replaces_that_turn_and_every_one_after_it() {
     assert_eq!(
         index.attention_marks(Path::new(ROOT)).expect("reads")["claude:s"],
         "2"
+    );
+}
+
+#[test]
+fn each_compiler_run_is_listed_without_its_files() {
+    let scratch = Scratch::new();
+    let files = [("a.rs", "fn a() {}"), ("b.py", "def b(): pass")];
+    let mut index = scratch.open();
+    index
+        .save(Path::new(ROOT), &snapshot(&files), &stores(&files))
+        .expect("saves");
+    assert_eq!(index.precise_runs(Path::new(ROOT)).expect("reads"), []);
+    let python = precise_by("scip-python", &files[1..]);
+    let rust = precise_by("rust-analyzer", &files[..1]);
+    index.save_precise(Path::new(ROOT), &python).expect("saves");
+    index.save_precise(Path::new(ROOT), &rust).expect("saves");
+
+    let runs = index.precise_runs(Path::new(ROOT)).expect("reads");
+
+    let run = |precise: &Precise| PreciseRun {
+        indexer: precise.indexer.clone(),
+        tool: precise.tool.clone(),
+        head: precise.head.clone(),
+        taken: precise.taken,
+    };
+    assert_eq!(runs, [run(&rust), run(&python)], "by the indexer's name");
+}
+
+#[test]
+fn a_graph_kept_reads_back_under_its_key_and_under_no_other() {
+    let scratch = Scratch::new();
+    let files = [("a.rs", "fn a() {}")];
+    let mut index = scratch.open();
+    index
+        .save(Path::new(ROOT), &snapshot(&files), &stores(&files))
+        .expect("saves");
+    let key = hash("the files as read");
+    assert_eq!(
+        index.kept_graph(Path::new(ROOT), &key).expect("reads"),
+        None
+    );
+
+    index
+        .keep_graph(Path::new(ROOT), &key, b"a graph")
+        .expect("kept");
+
+    assert_eq!(
+        index.kept_graph(Path::new(ROOT), &key).expect("reads"),
+        Some(b"a graph".to_vec())
+    );
+    assert_eq!(
+        index
+            .kept_graph(Path::new(ROOT), &hash("the files as they are now"))
+            .expect("reads"),
+        None,
+        "a graph of other files is never read back"
+    );
+    assert_eq!(
+        index
+            .kept_graph(Path::new("/elsewhere"), &key)
+            .expect("reads"),
+        None
+    );
+}
+
+#[test]
+fn a_graph_kept_again_replaces_the_one_before_and_a_new_snapshot_keeps_it() {
+    let scratch = Scratch::new();
+    let files = [("a.rs", "fn a() {}")];
+    let mut index = scratch.open();
+    index
+        .save(Path::new(ROOT), &snapshot(&files), &stores(&files))
+        .expect("saves");
+    let before = hash("before");
+    let after = hash("after");
+    index
+        .keep_graph(Path::new(ROOT), &before, b"one")
+        .expect("kept");
+
+    index
+        .keep_graph(Path::new(ROOT), &after, b"two")
+        .expect("kept");
+    index
+        .save(Path::new(ROOT), &snapshot(&files), &stores(&files))
+        .expect("saves");
+
+    assert_eq!(
+        index.kept_graph(Path::new(ROOT), &before).expect("reads"),
+        None
+    );
+    assert_eq!(
+        index.kept_graph(Path::new(ROOT), &after).expect("reads"),
+        Some(b"two".to_vec())
+    );
+    let graphs: i64 = rusqlite::Connection::open(scratch.cache().join("index.sqlite"))
+        .expect("opens")
+        .query_row("SELECT count(*) FROM graphs", [], |row| row.get(0))
+        .expect("counts");
+    assert_eq!(graphs, 1, "one graph is kept for a repository");
+}
+
+#[test]
+fn a_graph_of_a_repository_never_indexed_is_refused_and_nothing_kept() {
+    let scratch = Scratch::new();
+    let index = scratch.open();
+    let key = hash("files");
+
+    let refused = index.keep_graph(Path::new(ROOT), &key, b"a graph");
+
+    assert!(
+        matches!(refused, Err(IndexError::Unindexed { ref root }) if root == Path::new(ROOT)),
+        "{refused:?}"
+    );
+    assert_eq!(
+        index.kept_graph(Path::new(ROOT), &key).expect("reads"),
+        None
+    );
+}
+
+#[test]
+fn an_index_laid_out_before_graphs_were_kept_keeps_the_rest_and_keeps_one_after() {
+    let scratch = Scratch::new();
+    let mut index = scratch.open();
+    let files = [("a.rs", "fn a() {}")];
+    let saved = snapshot(&files);
+    index
+        .save(Path::new(ROOT), &saved, &stores(&files))
+        .expect("saves");
+    drop(index);
+    let file = scratch.cache().join("index.sqlite");
+    rusqlite::Connection::open(&file)
+        .expect("opens")
+        .execute_batch(
+            "DROP TABLE graphs;
+             PRAGMA user_version = 10;",
+        )
+        .expect("laid out as before graphs were kept");
+
+    let index = scratch.open();
+
+    let read = index
+        .snapshot(Path::new(ROOT))
+        .expect("reads")
+        .expect("the snapshot is kept");
+    assert_eq!(read.files, saved.files);
+    let key = hash("files");
+    index
+        .keep_graph(Path::new(ROOT), &key, b"a graph")
+        .expect("kept in the table laid out");
+    assert_eq!(
+        index.kept_graph(Path::new(ROOT), &key).expect("reads"),
+        Some(b"a graph".to_vec())
     );
 }

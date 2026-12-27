@@ -17,12 +17,13 @@ use niobe_logos_proto::answer::{
 };
 use serde::Serialize;
 
+use niobe_logos_cli::graph::{self, Graph, Warm};
 use niobe_logos_cli::reading;
 use niobe_logos_core::NodeId;
 
-use crate::answering::{self, Read};
+use crate::answering;
 use crate::attention_command::grouped;
-use crate::{Failure, PATH_SHOWN, failed, naming};
+use crate::{Failure, PATH_SHOWN, Place, failed, naming};
 
 /// The most characters of a signature shown.
 const SIGNATURE_SHOWN: usize = 2_000;
@@ -30,9 +31,10 @@ const SIGNATURE_SHOWN: usize = 2_000;
 /// `logos card <part>`, as JSON where `json` says, else as text.
 pub(crate) fn run_card(asked: &OsStr, json: bool) -> Result<String, Failure> {
     let asked = utf8(asked)?;
-    let read = answering::read()?;
-    let id = named(&read, asked)?;
-    let card = reading::card(&read.loaded, &read.graph, &id).ok_or_else(left)?;
+    let here = answering::refreshed()?;
+    let (files, graph) = warm(&here)?;
+    let id = named(&files, &graph, asked)?;
+    let card = reading::card(&files, &graph, &id).ok_or_else(left)?;
     match json {
         true => as_json(&card),
         false => Ok(card_written(&card)),
@@ -42,8 +44,9 @@ pub(crate) fn run_card(asked: &OsStr, json: bool) -> Result<String, Failure> {
 /// `logos find <text>`, as JSON where `json` says, else as text.
 pub(crate) fn run_find(asked: &OsStr, json: bool) -> Result<String, Failure> {
     let asked = utf8(asked)?;
-    let read = answering::read()?;
-    let found = reading::find(&read.loaded, &read.graph, asked);
+    let here = answering::refreshed()?;
+    let (files, graph) = warm(&here)?;
+    let found = reading::find(&files, &graph, asked);
     match json {
         true => as_json(&found),
         false => Ok(find_written(&found)),
@@ -53,19 +56,28 @@ pub(crate) fn run_find(asked: &OsStr, json: bool) -> Result<String, Failure> {
 /// `logos refs <part>`, as JSON where `json` says, else as text.
 pub(crate) fn run_refs(asked: &OsStr, json: bool) -> Result<String, Failure> {
     let asked = utf8(asked)?;
-    let read = answering::read()?;
-    let id = named(&read, asked)?;
-    let refs = reading::refs(&read.loaded, &read.graph, &id).ok_or_else(left)?;
+    let here = answering::refreshed()?;
+    let (files, graph) = warm(&here)?;
+    let id = named(&files, &graph, asked)?;
+    let refs = reading::refs(&files, &graph, &id).ok_or_else(left)?;
     match json {
         true => as_json(&refs),
         false => Ok(refs_written(&refs)),
     }
 }
 
+/// The graph of the repository `here`, read back where the index kept it
+/// for these files and built where not, and the files it was built from.
+fn warm(here: &Place) -> Result<(Warm<'_>, Graph), Failure> {
+    graph::warm(&here.index, &here.root, &here.languages)
+        .map_err(failed)?
+        .ok_or_else(|| failed("the repository is not indexed"))
+}
+
 /// The part `asked` names, or why none is: a name several parts carry is
 /// refused with them listed rather than one picked.
-fn named(read: &Read, asked: &str) -> Result<NodeId, Failure> {
-    naming::part_named(read.graph.tree(), &read.loaded, Some(asked))
+fn named(files: &Warm<'_>, graph: &Graph, asked: &str) -> Result<NodeId, Failure> {
+    naming::part_named(graph.tree(), files, Some(asked))
 }
 
 fn left() -> Failure {

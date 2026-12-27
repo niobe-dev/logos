@@ -47,7 +47,34 @@ use niobe_logos_syntax::{
 mod aliased;
 mod generated;
 mod jni;
+mod kept;
 mod passed;
+mod warm;
+
+pub use warm::{Came, Warm, WarmError, warm};
+
+/// What the reading answers take of the files a graph was built from.
+pub trait Files {
+    /// What the syntax tier read of the file at `path`, where it read it.
+    fn items(&self, path: &RepoPath) -> Option<&FileItems>;
+
+    /// Whether a compiler read the file at `path` as it is now: `None`
+    /// where none read it, and `Some(false)` where one read it and it has
+    /// changed since.
+    fn compiled_now(&self, path: &RepoPath) -> Option<bool>;
+}
+
+impl Files for Loaded {
+    fn items(&self, path: &RepoPath) -> Option<&FileItems> {
+        self.files()
+            .find(|(held, _)| *held == path)
+            .map(|(_, items)| items)
+    }
+
+    fn compiled_now(&self, path: &RepoPath) -> Option<bool> {
+        Self::compiled_now(self, path)
+    }
+}
 
 /// What the index holds of a repository, read back to build its graph from.
 #[derive(Debug, Clone)]
@@ -72,6 +99,8 @@ pub struct Run {
     pub files: usize,
     /// Of those, the files whose content is still what it read.
     pub still: usize,
+    /// When it started, in nanoseconds since the epoch.
+    pub taken: i64,
 }
 
 impl Loaded {
@@ -170,8 +199,8 @@ pub fn load(index: &Index, root: &Path) -> Result<Option<Loaded>, IndexError> {
             indexer,
             tool,
             head,
+            taken,
             files,
-            ..
         } = precise;
         let count = files.len();
         let mut still = 0_usize;
@@ -190,6 +219,7 @@ pub fn load(index: &Index, root: &Path) -> Result<Option<Loaded>, IndexError> {
             head,
             files: count,
             still,
+            taken,
         });
     }
     Ok(Some(Loaded {

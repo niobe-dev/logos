@@ -240,6 +240,12 @@ impl Tree {
         false
     }
 
+    /// Every node, in the order the tree was built from, so that the
+    /// nodes it yields build the same tree again.
+    pub fn iter(&self) -> impl Iterator<Item = &Node> {
+        self.nodes.iter()
+    }
+
     /// The node `id` names, where the tree holds one.
     #[must_use]
     pub fn get(&self, id: &NodeId) -> Option<&Node> {

@@ -202,6 +202,20 @@ pub struct Precise {
 }
 
 /// One file as a compiler-grade indexer read it.
+/// A compiler-grade indexer's last run, without what it found: what names
+/// that answer, since a later run of the indexer replaces it whole.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PreciseRun {
+    /// The program that ran.
+    pub indexer: String,
+    /// The indexer and its version, as it named itself.
+    pub tool: String,
+    /// The commit checked out when it ran, or `None` before the first.
+    pub head: Option<CommitId>,
+    /// When it started, in nanoseconds since the epoch.
+    pub taken: i64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PreciseFile {
     /// Where it is.
@@ -218,7 +232,7 @@ pub const FILE: &str = "index.sqlite";
 
 /// The version of the tables below. An index of another version is
 /// emptied and laid out again, since it is a cache.
-const SCHEMA: i64 = 10;
+const SCHEMA: i64 = 11;
 
 /// How long a writer waits for another to finish before giving up.
 const BUSY: Duration = Duration::from_secs(30);
@@ -364,6 +378,11 @@ const TABLES: &str = "
         new TEXT NOT NULL,
         PRIMARY KEY (reader, commit_id, place)
     ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS graphs (
+        repository INTEGER PRIMARY KEY REFERENCES repositories (id) ON DELETE CASCADE,
+        key BLOB NOT NULL,
+        graph BLOB NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS precise_files (
         repository INTEGER NOT NULL,
         indexer TEXT NOT NULL,
@@ -415,6 +434,10 @@ const BEFORE_ATTENTION: i64 = 8;
 /// its changes, and the rest is kept.
 const BEFORE_CHANGES: i64 = 9;
 
+/// The layout before a repository's graph was kept: everything is kept,
+/// and the table is laid out beside the rest.
+const BEFORE_GRAPHS: i64 = 10;
+
 const FROM_BEFORE_CHANGES: &str = "
     DELETE FROM attention_places;
     DELETE FROM attention_spent;
@@ -436,6 +459,7 @@ const CARRIED_OVER: &str = "
 ";
 
 const DROP: &str = "
+    DROP TABLE IF EXISTS graphs;
     DROP TABLE IF EXISTS history_moves;
     DROP TABLE IF EXISTS history_parts;
     DROP TABLE IF EXISTS history_commits;
@@ -528,6 +552,7 @@ impl Index {
             || version == BEFORE_ALIASES
             || version == BEFORE_ATTENTION
             || version == BEFORE_CHANGES
+            || version == BEFORE_GRAPHS
             || version == SCHEMA;
         if carried {
             transaction.execute_batch(FROM_BEFORE_INDEXERS)?;
@@ -913,6 +938,81 @@ impl Index {
                 })
             })
             .collect()
+    }
+
+    /// Each compiler-grade indexer's last run over the repository at
+    /// `root`, by the indexer's name, without its files: none where no
+    /// indexer has run.
+    pub fn precise_runs(&self, root: &Path) -> Result<Vec<PreciseRun>, IndexError> {
+        let key = root.as_os_str().as_encoded_bytes();
+        let read = |what: &dyn fmt::Display| self.failed("read the compiler tier", what);
+        let mut statement = self
+            .connection
+            .prepare(
+                "SELECT indexer, tool, precise.head, precise.taken
+                 FROM precise JOIN repositories ON repositories.id = precise.repository
+                 WHERE root = ?1 ORDER BY indexer",
+            )
+            .map_err(|error| read(&error))?;
+        let found: Vec<(String, String, Option<String>, i64)> = statement
+            .query_map(params![key], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+            })
+            .and_then(Iterator::collect)
+            .map_err(|error| read(&error))?;
+        found
+            .into_iter()
+            .map(|(indexer, tool, head, taken)| {
+                let head = head
+                    .map(|head| CommitId::new(&head).map_err(|_| self.corrupt("a commit's name")))
+                    .transpose()?;
+                Ok(PreciseRun {
+                    indexer,
+                    tool,
+                    head,
+                    taken,
+                })
+            })
+            .collect()
+    }
+
+    /// The graph kept for the repository at `root` under `key`, which
+    /// names everything it was built from; `None` where the graph kept was
+    /// built from anything else, or none is.
+    pub fn kept_graph(&self, root: &Path, key: &Sha256) -> Result<Option<Vec<u8>>, IndexError> {
+        self.connection
+            .query_row(
+                "SELECT graph FROM graphs JOIN repositories ON repositories.id = graphs.repository
+                 WHERE root = ?1 AND key = ?2",
+                params![root.as_os_str().as_encoded_bytes(), key.bytes().as_slice()],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|error| self.failed("read a kept graph", &error))
+    }
+
+    /// Keeps `graph`, built from what `key` names, as the repository at
+    /// `root`'s one graph, replacing any kept before. A repository never
+    /// indexed is refused.
+    pub fn keep_graph(&self, root: &Path, key: &Sha256, graph: &[u8]) -> Result<(), IndexError> {
+        let kept = self
+            .connection
+            .execute(
+                "INSERT OR REPLACE INTO graphs (repository, key, graph)
+                 SELECT id, ?2, ?3 FROM repositories WHERE root = ?1",
+                params![
+                    root.as_os_str().as_encoded_bytes(),
+                    key.bytes().as_slice(),
+                    graph
+                ],
+            )
+            .map_err(|error| self.failed("keep a graph", &error))?;
+        match kept {
+            0 => Err(IndexError::Unindexed {
+                root: root.to_path_buf(),
+            }),
+            _ => Ok(()),
+        }
     }
 
     fn precise_files(&self, id: i64, indexer: &str) -> Result<Vec<PreciseFile>, IndexError> {
@@ -1310,8 +1410,8 @@ pub enum IndexError {
         /// The file.
         path: String,
     },
-    /// What a compiler-grade indexer found was handed in for a repository
-    /// the index holds no snapshot of.
+    /// What a compiler-grade indexer found, or a graph built, was handed in
+    /// for a repository the index holds no snapshot of.
     Unindexed {
         /// The repository's root.
         root: PathBuf,
@@ -1344,7 +1444,7 @@ impl fmt::Display for IndexError {
             }
             Self::Unindexed { root } => write!(
                 f,
-                "{}: not indexed yet, so what the compiler found has nothing to be read against",
+                "{}: not indexed yet, so what was handed in has nothing to be read against",
                 root.display()
             ),
         }

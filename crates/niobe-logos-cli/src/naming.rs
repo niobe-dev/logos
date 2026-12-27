@@ -9,7 +9,7 @@
 //! mean.
 
 use niobe_logos_cli::anchoring::Asked;
-use niobe_logos_cli::graph::Loaded;
+use niobe_logos_cli::graph::Files;
 use niobe_logos_core::node::Tree;
 use niobe_logos_core::printable::{Shape, defuse};
 use niobe_logos_core::{NodeId, RepoPath};
@@ -20,10 +20,10 @@ use crate::{Failure, PATH_SHOWN, failed};
 const MOST_LISTED: usize = 20;
 
 /// The part `written` names in `tree`, the root where none is named; the
-/// parts the syntax tier read of each file in `loaded` place a line.
+/// parts the syntax tier read of each of `files` place a line.
 pub(crate) fn part_named(
     tree: &Tree,
-    loaded: &Loaded,
+    files: &impl Files,
     written: Option<&str>,
 ) -> Result<NodeId, Failure> {
     let Some(written) = written.map(|written| written.trim_end_matches('/')) else {
@@ -45,7 +45,7 @@ pub(crate) fn part_named(
         Ok(Asked::Path {
             path,
             line: Some(line),
-        }) => return at_line(tree, loaded, path, line),
+        }) => return at_line(tree, files, path, line),
         Err(_) => {}
     }
     let carrying = carrying(tree, written);
@@ -66,7 +66,12 @@ pub(crate) fn part_named(
 
 /// The narrowest part of the file at `path` holding `line`, the file where
 /// no part does.
-fn at_line(tree: &Tree, loaded: &Loaded, path: RepoPath, line: usize) -> Result<NodeId, Failure> {
+fn at_line(
+    tree: &Tree,
+    files: &impl Files,
+    path: RepoPath,
+    line: usize,
+) -> Result<NodeId, Failure> {
     let file = NodeId::Path(path);
     if tree.get(&file).is_none() {
         return Err(failed(format!(
@@ -77,10 +82,9 @@ fn at_line(tree: &Tree, loaded: &Loaded, path: RepoPath, line: usize) -> Result<
     let NodeId::Path(path) = &file else {
         return Ok(file);
     };
-    let narrowest = loaded
-        .files()
-        .find(|(read, _)| *read == path)
-        .and_then(|(_, items)| items.narrowest(line, line))
+    let narrowest = files
+        .items(path)
+        .and_then(|items| items.narrowest(line, line))
         .map(|item| NodeId::from(item.symbol().clone()))
         .filter(|id| tree.get(id).is_some());
     Ok(narrowest.unwrap_or(file))

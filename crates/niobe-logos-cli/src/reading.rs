@@ -12,9 +12,11 @@
 //! text alone did not reach, so the answer says so rather than call the
 //! count complete.
 //!
-//! Each takes the part's id and the graph already loaded, so a program
-//! holding the graph answers without reading the repository again; naming
-//! a part, and refusing a name several parts carry, is the caller's.
+//! Each takes the part's id, the graph already loaded and the files it was
+//! built from — every file read back whole, or a kept graph's files each
+//! read back as an answer asks for it — so a program holding the graph
+//! answers without reading the repository again; naming a part, and
+//! refusing a name several parts carry, is the caller's.
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -27,7 +29,7 @@ use niobe_logos_proto::answer::{
 };
 use niobe_logos_syntax::{FileItems, Item, Parameter, Span};
 
-use crate::graph::{Graph, Loaded};
+use crate::graph::{Files, Graph};
 
 /// The most parts a card names among those using it.
 pub const USERS_SHOWN: usize = 5;
@@ -62,17 +64,17 @@ pub const fn kind(kind: NodeKind) -> &'static str {
     }
 }
 
-/// The card of the part `id` in `graph`, built from `loaded`; `None` where
-/// the graph holds no such part.
+/// The card of the part `id` in `graph`, built from the `files` it was
+/// built from; `None` where the graph holds no such part.
 #[must_use]
-pub fn card(loaded: &Loaded, graph: &Graph, id: &NodeId) -> Option<CardRead> {
+pub fn card(files: &impl Files, graph: &Graph, id: &NodeId) -> Option<CardRead> {
     let tree = graph.tree();
     let node = tree.get(id)?;
     let file = file_of(tree, id);
-    let read = file.as_ref().and_then(|path| read_in(loaded, path));
+    let read = file.as_ref().and_then(|path| read_in(files, path));
     let held = read.and_then(|(path, items)| held(items, id).map(|held| (path, held)));
     let uses = uses_into(tree, graph.uses(), id);
-    let grade = Grade::of(loaded, graph, file.as_ref(), &uses);
+    let grade = Grade::of(files, graph, file.as_ref(), &uses);
     let parameters_read = read.and_then(|(_, items)| items.parameters());
     let unread = match node.kind() {
         NodeKind::Folder | NodeKind::File | NodeKind::Parameter => Vec::new(),
@@ -124,7 +126,7 @@ pub fn card(loaded: &Loaded, graph: &Graph, id: &NodeId) -> Option<CardRead> {
 /// a name that is the text first, then one starting with it, then the
 /// rest, each in the order the parts' ids sort.
 #[must_use]
-pub fn find(loaded: &Loaded, graph: &Graph, text: &str) -> FindRead {
+pub fn find(files: &impl Files, graph: &Graph, text: &str) -> FindRead {
     let tree = graph.tree();
     let wanted = text.to_lowercase();
     let mut matched: Vec<(u8, &NodeId)> = Vec::new();
@@ -145,7 +147,7 @@ pub fn find(loaded: &Loaded, graph: &Graph, text: &str) -> FindRead {
         .filter_map(|(_, id)| {
             let node = tree.get(id)?;
             let at = file_of(tree, id).and_then(|path| {
-                let (path, items) = read_in(loaded, &path)?;
+                let (path, items) = read_in(files, &path)?;
                 held(items, id).map(|held| span_lines(path, held.span()))
             });
             Some(Found {
@@ -182,11 +184,11 @@ fn rank(name: &str, wanted: &str) -> Option<u8> {
 /// the files and lines they are written on; `None` where the graph holds
 /// no such part.
 #[must_use]
-pub fn refs(loaded: &Loaded, graph: &Graph, id: &NodeId) -> Option<RefsRead> {
+pub fn refs(files: &impl Files, graph: &Graph, id: &NodeId) -> Option<RefsRead> {
     let tree = graph.tree();
     let node = tree.get(id)?;
     let uses = uses_into(tree, graph.uses(), id);
-    let grade = Grade::of(loaded, graph, file_of(tree, id).as_ref(), &uses);
+    let grade = Grade::of(files, graph, file_of(tree, id).as_ref(), &uses);
     let mut all: Vec<Ref> = uses.iter().map(|one| written(tree, one)).collect();
     all.sort_by(|one, other| {
         (&one.path, one.line, &one.from).cmp(&(&other.path, other.line, &other.from))
@@ -350,10 +352,10 @@ impl Grade {
     /// `uses`: a best effort where the compiler did not read that file as
     /// it is now, where a use was read from the text alone, or where any
     /// file's uses were, since a use written there may have been missed.
-    fn of(loaded: &Loaded, graph: &Graph, file: Option<&RepoPath>, uses: &[&Use]) -> Self {
+    fn of(files: &impl Files, graph: &Graph, file: Option<&RepoPath>, uses: &[&Use]) -> Self {
         let mut because = Vec::new();
         if let Some(file) = file {
-            match loaded.compiled_now(file) {
+            match files.compiled_now(file) {
                 Some(true) => {}
                 Some(false) => because.push(format!(
                     "{} has changed since a compiler read it, so what it holds is read from the text alone",
@@ -401,8 +403,8 @@ impl Grade {
 }
 
 /// What the syntax read of the file at `path`.
-fn read_in<'a>(loaded: &'a Loaded, path: &RepoPath) -> Option<(&'a RepoPath, &'a FileItems)> {
-    loaded.files().find(|(held, _)| *held == path)
+fn read_in<'a>(files: &'a impl Files, path: &'a RepoPath) -> Option<(&'a RepoPath, &'a FileItems)> {
+    files.items(path).map(|items| (path, items))
 }
 
 /// A part of a file as the syntax read it: an item, or a function's
