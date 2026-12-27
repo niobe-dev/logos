@@ -18,7 +18,10 @@
 //! a namespace as a namespace, a type as a type and a function as a method,
 //! by the text of the node's name field. A part's span runs from the
 //! comments directly above it to its last line; its signature is what is
-//! written before its body field. Such a language reads no uses of names
+//! written before its body field. Where the description says where a
+//! function's parameters are written, each is a part under it, named by
+//! its name and written whole; their uses are not read, the description
+//! saying nothing of the language's scopes. Such a language reads no uses of names
 //! from its text; what it links is what the compiler-grade indexer its
 //! description names writes, where it names one, run as a language built in
 //! runs its own, and otherwise left to a language built in.
@@ -35,10 +38,11 @@ use niobe_logos_core::{NodeKind, NonEmpty, RepoPath, Sha256, Symbol};
 use tree_sitter::wasmtime::Engine;
 use tree_sitter::{Node, Parser, WasmStore};
 
-pub use description::{Description, DescriptionError, Indexing, Joins, Module};
+pub use description::{Description, DescriptionError, Indexing, Joins, Module, ParameterKinds};
 
 use crate::grammar::{Grammar, Shape};
 use crate::language::{Arguments, Indexer, Language, Reading};
+use crate::parameter::{self, NamePlace, Parameter};
 use crate::tokens::{comments_above, feed, last_row};
 use crate::{FileItems, Item, LARGEST, Place, Span, Surroundings, SyntaxError};
 
@@ -273,6 +277,7 @@ impl Language for Described {
             seen: BTreeSet::new(),
             duplicates: Vec::new(),
             unnamed: 0,
+            parameters: Vec::new(),
         };
         let root = tree.root_node();
         let surface = reader.walk(root, prefix);
@@ -280,9 +285,11 @@ impl Language for Described {
             mut items,
             duplicates,
             unnamed,
+            mut parameters,
             ..
         } = reader;
         items.sort_by_key(|item| item.span.bytes.start);
+        parameters.sort_by_key(|parameter| parameter.span.bytes.start);
         Ok(FileItems {
             package: place.package().to_owned(),
             module: place.module().to_vec(),
@@ -292,7 +299,7 @@ impl Language for Described {
             duplicates,
             unnamed,
             endpoints: Vec::new(),
-            parameters: None,
+            parameters: self.description.parameters().map(|_| parameters),
             calls: Vec::new(),
         })
     }
@@ -314,6 +321,7 @@ struct Reader<'a> {
     seen: BTreeSet<Symbol>,
     duplicates: Vec<Symbol>,
     unnamed: usize,
+    parameters: Vec<Parameter>,
 }
 
 /// A node to read, the first of the comments directly above it where it is
@@ -405,6 +413,9 @@ impl Reader<'_> {
         }
         let item = self.item(node, first, symbol.clone(), kind, scope.parent.clone());
         self.items.push(item);
+        if kind == NodeKind::Function {
+            self.read_parameters(node, &symbol);
+        }
         Some(Scope {
             prefix: descriptors,
             parent: Some(symbol),
@@ -454,6 +465,59 @@ impl Reader<'_> {
             signature_hash: hasher.finish(),
             body_hash,
             surface_hash: None,
+        }
+    }
+
+    /// Each parameter of the function `node`, where the description says
+    /// where they are written: every node of one of its kinds directly in
+    /// the list its field holds, in its place.
+    fn read_parameters(&mut self, node: Node<'_>, function: &Symbol) {
+        let Some(kinds) = self.description.parameters() else {
+            return;
+        };
+        let Some(list) = node.child_by_field_name(kinds.field()) else {
+            return;
+        };
+        let mut cursor = list.walk();
+        let declared: Vec<Node<'_>> = list
+            .named_children(&mut cursor)
+            .filter(|child| kinds.is_parameter(child.kind()))
+            .collect();
+        for (position, declared) in declared.into_iter().enumerate() {
+            let name = declared
+                .child_by_field_name(kinds.name_field())
+                .unwrap_or(declared);
+            let Some(symbol) = self
+                .source
+                .get(name.byte_range())
+                .and_then(|text| std::str::from_utf8(text).ok())
+                .and_then(|text| Name::new(text).ok())
+                .and_then(|name| function.child(Descriptor::Parameter(name)).ok())
+            else {
+                continue;
+            };
+            let written = self
+                .source
+                .get(declared.byte_range())
+                .map(String::from_utf8_lossy)
+                .unwrap_or_default();
+            self.parameters.push(Parameter {
+                symbol,
+                function: function.clone(),
+                position,
+                receiver: false,
+                rest: kinds.is_rest(declared.kind()),
+                span: Span {
+                    first_line: declared.start_position().row.saturating_add(1),
+                    last_line: last_row(declared).saturating_add(1),
+                    bytes: declared.byte_range(),
+                },
+                written: parameter::bounded(
+                    &written.split_whitespace().collect::<Vec<_>>().join(" "),
+                ),
+                name: NamePlace::of(name, self.source),
+                uses: Vec::new(),
+            });
         }
     }
 

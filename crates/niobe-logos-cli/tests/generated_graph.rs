@@ -204,12 +204,13 @@ const REQUEST: &str = "protobuf . . shapes/v1/AreaRequest#";
 const RESPONSE: &str = "protobuf . . shapes/v1/AreaResponse#";
 const SERVICE: &str = "protobuf . . shapes/v1/ShapeService#";
 const RPC: &str = "protobuf . . shapes/v1/ShapeService#Area().";
+const REQUEST_PARAMETER: &str = "protobuf . . shapes/v1/ShapeService#Area().(request)";
 const NOTE: &str = "protobuf . . plain/Note#";
 const SCHEMA: &str = "proto/shapes/v1/shapes.proto";
 
 #[test]
 fn a_use_of_generated_code_reaches_the_schema_part_the_generator_named_it_after() {
-    use LinkKind::{Calls, References};
+    use LinkKind::{Calls, Passes, References};
     let expected: BTreeSet<(NodeId, NodeId, LinkKind)> = [
         (SERVER_AREA, REQUEST, References),
         (SERVER_AREA, REQUEST, Calls),
@@ -219,6 +220,7 @@ fn a_use_of_generated_code_reaches_the_schema_part_the_generator_named_it_after(
         (SERVER_AREA, KIND, References),
         (MEASURE, SERVICE, Calls),
         (MEASURE, RPC, Calls),
+        (MEASURE, REQUEST_PARAMETER, Passes),
         (MEASURE, REQUEST, References),
         (MEASURE, SHAPE, References),
         (MEASURE, RESPONSE, References),

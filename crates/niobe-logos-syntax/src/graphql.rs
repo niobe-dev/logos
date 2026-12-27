@@ -26,6 +26,12 @@
 //! declaration in a schema is public, so a file's surface is the whole file
 //! but its comments and descriptions.
 //!
+//! A field's arguments are its parameters, each a part under it named as
+//! written, `Query#shape().(id)`, and written from its name to its default
+//! value and directives, its description left out; a field that takes none
+//! has none. A schema has no bodies, so no parameter has a use, and calls
+//! are written by clients, in their own languages, so none is read.
+//!
 //! A schema's uses are not read: the types its fields name are left to a
 //! later reading.
 
@@ -38,12 +44,13 @@ use tree_sitter::{Node, Parser};
 
 use crate::grammar::GRAPHQL;
 use crate::language::{Language, Reading};
+use crate::parameter::{self, NamePlace, Parameter};
 use crate::tokens::{comments_above, feed, last_row};
 use crate::{FileItems, Item, LARGEST, Manifest, Place, Span, Surroundings, SyntaxError};
 
 /// The version of what [`GraphQl`] reads a file into: an index keys every
 /// GraphQL store by it, so raising it has every schema read again.
-pub const GRAPHQL_PARSER: &str = "graphql/2";
+pub const GRAPHQL_PARSER: &str = "graphql/3";
 
 /// The manager every GraphQL symbol is named under.
 const MANAGER: &str = "graphql";
@@ -128,6 +135,7 @@ fn read(source: &str) -> Result<FileItems, SyntaxError> {
         seen: BTreeSet::new(),
         duplicates: Vec::new(),
         unnamed: 0,
+        parameters: Vec::new(),
     };
     reader.definitions(&definitions);
     let surface = reader.surface(&definitions);
@@ -135,9 +143,11 @@ fn read(source: &str) -> Result<FileItems, SyntaxError> {
         mut items,
         duplicates,
         unnamed,
+        mut parameters,
         ..
     } = reader;
     items.sort_by_key(|item| item.span.bytes.start);
+    parameters.sort_by_key(|parameter| parameter.span.bytes.start);
     Ok(FileItems {
         package: PACKAGE.to_owned(),
         module: Vec::new(),
@@ -147,7 +157,7 @@ fn read(source: &str) -> Result<FileItems, SyntaxError> {
         duplicates,
         unnamed,
         endpoints: Vec::new(),
-        parameters: None,
+        parameters: Some(parameters),
         calls: Vec::new(),
     })
 }
@@ -226,6 +236,7 @@ struct Reader<'a> {
     seen: BTreeSet<Symbol>,
     duplicates: Vec<Symbol>,
     unnamed: usize,
+    parameters: Vec<Parameter>,
 }
 
 impl Reader<'_> {
@@ -307,7 +318,7 @@ impl Reader<'_> {
                 name: field_name,
                 disambiguator: None,
             };
-            self.add(
+            let added = self.add(
                 owner,
                 Some(method),
                 field,
@@ -317,6 +328,54 @@ impl Reader<'_> {
                 NodeKind::Function,
                 parent,
             );
+            if let (Some(symbol), Some(arguments)) =
+                (added, child_of(field, "arguments_definition"))
+            {
+                self.arguments(arguments, &symbol);
+            }
+        }
+    }
+
+    /// Each argument the field `field` declares in `arguments`, a parameter
+    /// in its place, one whose name cannot be read keeping its place.
+    fn arguments(&mut self, arguments: Node<'_>, field: &Symbol) {
+        let declared: Vec<Node<'_>> = members_of(arguments)
+            .into_iter()
+            .filter(|child| child.kind() == "input_value_definition")
+            .collect();
+        for (position, declared) in declared.into_iter().enumerate() {
+            let Some(name) = child_of(declared, "name") else {
+                continue;
+            };
+            let Some(symbol) = self
+                .name(name)
+                .and_then(|name| field.child(Descriptor::Parameter(name)).ok())
+            else {
+                continue;
+            };
+            let start = after_description(declared);
+            let written = self
+                .source
+                .get(start..declared.end_byte())
+                .map(String::from_utf8_lossy)
+                .unwrap_or_default();
+            self.parameters.push(Parameter {
+                symbol,
+                function: field.clone(),
+                position,
+                receiver: false,
+                rest: false,
+                span: Span {
+                    first_line: name.start_position().row.saturating_add(1),
+                    last_line: last_row(declared).saturating_add(1),
+                    bytes: start..declared.end_byte(),
+                },
+                written: parameter::bounded(
+                    &written.split_whitespace().collect::<Vec<_>>().join(" "),
+                ),
+                name: NamePlace::of(name, self.source),
+                uses: Vec::new(),
+            });
         }
     }
 

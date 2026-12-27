@@ -42,6 +42,16 @@
 //!   `marked`, the node kinds whose bounds are hashed as well as their
 //!   tokens, where the language writes them with indentation, none by
 //!   default.
+//! - `[parameters]` (optional): where a function's parameters are written,
+//!   each a part under it. `kinds`, the node kinds that are each one
+//!   parameter; `field`, the field of a function's node holding the list
+//!   they are written in, `parameters` by default; `name_field`, the field
+//!   of a parameter's node holding its name, `name` by default, a
+//!   parameter's node with no such field being its name itself, as an
+//!   identifier is; and `rest`, those of `kinds` that take every argument
+//!   from their place on, none by default. A parameter whose name cannot be
+//!   read keeps its place without being a part. Without the table, the
+//!   language's parameters are not read, which its parts' cards say.
 //! - `[indexer]` (optional): its compiler-grade indexer, which writes a
 //!   SCIP index of its files, run by `logos index --precise`. `program`,
 //!   a program's name, found on the absolute entries of `PATH`, or an
@@ -83,6 +93,7 @@ pub struct Description {
     manager: String,
     package: Option<String>,
     indexer: Option<Indexing>,
+    parameters: Option<ParameterKinds>,
     name_field: String,
     body_field: String,
     parts: Vec<(String, Shape)>,
@@ -125,6 +136,42 @@ impl Indexing {
     #[must_use]
     pub const fn joins(&self) -> Joins {
         self.joins
+    }
+}
+
+/// Where an added language's description says a function's parameters
+/// are written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParameterKinds {
+    field: String,
+    kinds: Vec<String>,
+    name_field: String,
+    rest: Vec<String>,
+}
+
+impl ParameterKinds {
+    /// The field of a function's node that holds its parameter list.
+    #[must_use]
+    pub fn field(&self) -> &str {
+        &self.field
+    }
+
+    /// Whether a node of `kind` in that list is one parameter.
+    #[must_use]
+    pub fn is_parameter(&self, kind: &str) -> bool {
+        self.kinds.iter().any(|one| one == kind)
+    }
+
+    /// The field of a parameter's node that holds its name.
+    #[must_use]
+    pub fn name_field(&self) -> &str {
+        &self.name_field
+    }
+
+    /// Whether a parameter of `kind` takes every argument from its place on.
+    #[must_use]
+    pub fn is_rest(&self, kind: &str) -> bool {
+        self.rest.iter().any(|one| one == kind)
     }
 }
 
@@ -176,6 +223,7 @@ impl Description {
         let parts = top.table("parts")?;
         let syntax = top.table("syntax")?;
         let indexer = top.table("indexer")?;
+        let parameters = top.table("parameters")?;
         let at = top.line_of("module");
         top.finish()?;
         let module = match module.as_str() {
@@ -205,6 +253,9 @@ impl Description {
         let indexer = indexer
             .map(|indexer| read_indexer(text, indexer))
             .transpose()?;
+        let parameters = parameters
+            .map(|parameters| read_parameters(text, parameters))
+            .transpose()?;
         let description = Self {
             digest: Sha256::of(text.as_bytes()),
             grammar_name: match grammar_name.is_empty() {
@@ -218,6 +269,7 @@ impl Description {
             manager,
             package: (!package.is_empty()).then_some(package),
             indexer,
+            parameters,
             name_field,
             body_field,
             parts,
@@ -345,6 +397,12 @@ impl Description {
     #[must_use]
     pub const fn indexer(&self) -> Option<&Indexing> {
         self.indexer.as_ref()
+    }
+
+    /// Where a function's parameters are written, where it says.
+    #[must_use]
+    pub const fn parameters(&self) -> Option<&ParameterKinds> {
+        self.parameters.as_ref()
     }
 
     /// The field of a part's node that holds its name.
@@ -560,6 +618,33 @@ fn is_program(program: &str) -> bool {
             .all(|part| !part.is_empty() && part != "." && part != ".."),
         None => !program.contains('/') && program != "." && program != "..",
     }
+}
+
+fn read_parameters(
+    text: &str,
+    parameters: &DeTable<'_>,
+) -> Result<ParameterKinds, DescriptionError> {
+    let mut fields = Fields::new(text, parameters, "parameters");
+    let kinds = fields.strings("kinds", None)?;
+    let field = fields.string("field", Some("parameters"))?;
+    let name_field = fields.string("name_field", Some("name"))?;
+    let rest = fields.strings("rest", Some(&[]))?;
+    if kinds.is_empty() {
+        return Err(fields.wrong("kinds", "names none"));
+    }
+    if let Some(stray) = rest.iter().find(|one| !kinds.contains(one)) {
+        return Err(fields.wrong(
+            "rest",
+            &format!("`{stray}` is not one of `kinds`, which a rest parameter is"),
+        ));
+    }
+    fields.finish()?;
+    Ok(ParameterKinds {
+        field,
+        kinds,
+        name_field,
+        rest,
+    })
 }
 
 type Syntax = (Vec<String>, String, Vec<String>, Vec<String>);

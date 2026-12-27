@@ -23,6 +23,12 @@
 //! file but its comments and its `import`s, which change nothing the file
 //! declares.
 //!
+//! An RPC takes one parameter, the message it is sent, which the schema
+//! writes no name for: it is named `request`, as gRPC's generated code
+//! names it, `Shapes#Area().(request)`, and written as the parentheses hold
+//! it, `stream` and all. A schema has no bodies, so it has no use, and calls
+//! are made by the services' own code, so none is read.
+//!
 //! A schema's uses are not read: the types its fields and RPCs name are
 //! left to a later reading.
 
@@ -35,12 +41,13 @@ use tree_sitter::{Node, Parser};
 
 use crate::grammar::PROTO;
 use crate::language::{Language, Reading};
+use crate::parameter::{self, NamePlace, Parameter};
 use crate::tokens::{comments_above, feed, last_row};
 use crate::{FileItems, Item, LARGEST, Manifest, Place, Span, Surroundings, SyntaxError};
 
 /// The version of what [`Protobuf`] reads a file into: an index keys every
 /// Protobuf store by it, so raising it has every schema read again.
-pub const PROTO_PARSER: &str = "proto/2";
+pub const PROTO_PARSER: &str = "proto/3";
 
 /// The manager every Protobuf symbol is named under.
 const MANAGER: &str = "protobuf";
@@ -101,6 +108,7 @@ fn read(source: &str) -> Result<FileItems, SyntaxError> {
         seen: BTreeSet::new(),
         duplicates: Vec::new(),
         unnamed: 0,
+        parameters: Vec::new(),
     };
     let namespace = reader.namespace(&statements);
     reader.declarations(&statements, &namespace, None);
@@ -109,9 +117,11 @@ fn read(source: &str) -> Result<FileItems, SyntaxError> {
         mut items,
         duplicates,
         unnamed,
+        mut parameters,
         ..
     } = reader;
     items.sort_by_key(|item| item.span.bytes.start);
+    parameters.sort_by_key(|parameter| parameter.span.bytes.start);
     Ok(FileItems {
         package: PACKAGE.to_owned(),
         module: Vec::new(),
@@ -121,7 +131,7 @@ fn read(source: &str) -> Result<FileItems, SyntaxError> {
         duplicates,
         unnamed,
         endpoints: Vec::new(),
-        parameters: None,
+        parameters: Some(parameters),
         calls: Vec::new(),
     })
 }
@@ -181,7 +191,11 @@ struct Reader<'a> {
     seen: BTreeSet<Symbol>,
     duplicates: Vec<Symbol>,
     unnamed: usize,
+    parameters: Vec<Parameter>,
 }
+
+/// The name an RPC's one parameter is given, the schema writing none.
+const REQUEST: &str = "request";
 
 impl Reader<'_> {
     /// The namespaces the file's first `package` statement names, one
@@ -276,8 +290,62 @@ impl Reader<'_> {
                 name,
                 disambiguator: None,
             };
-            self.add(owner, &written, method, NodeKind::Function, Some(service));
+            if let Some((symbol, _)) =
+                self.add(owner, &written, method, NodeKind::Function, Some(service))
+            {
+                self.request(node, &symbol);
+            }
         }
+    }
+
+    /// The parameter of the RPC `node`: what its first parentheses hold,
+    /// where they hold a message.
+    fn request(&mut self, node: Node<'_>, rpc: &Symbol) {
+        let mut cursor = node.walk();
+        let children: Vec<Node<'_>> = node.children(&mut cursor).collect();
+        let Some(open) = children.iter().position(|child| child.kind() == "(") else {
+            return;
+        };
+        let held: Vec<Node<'_>> = children
+            .iter()
+            .skip(open.saturating_add(1))
+            .take_while(|child| child.kind() != ")")
+            .copied()
+            .collect();
+        let (Some(first), Some(last), Some(message)) = (
+            held.first(),
+            held.last(),
+            held.iter()
+                .find(|child| child.kind() == "message_or_enum_type"),
+        ) else {
+            return;
+        };
+        let Some(symbol) = Name::new(REQUEST)
+            .ok()
+            .and_then(|name| rpc.child(Descriptor::Parameter(name)).ok())
+        else {
+            return;
+        };
+        let written = self
+            .source
+            .get(first.start_byte()..last.end_byte())
+            .map(String::from_utf8_lossy)
+            .unwrap_or_default();
+        self.parameters.push(Parameter {
+            symbol,
+            function: rpc.clone(),
+            position: 0,
+            receiver: false,
+            rest: false,
+            span: Span {
+                first_line: first.start_position().row.saturating_add(1),
+                last_line: last_row(*last).saturating_add(1),
+                bytes: first.start_byte()..last.end_byte(),
+            },
+            written: parameter::bounded(&written.split_whitespace().collect::<Vec<_>>().join(" ")),
+            name: NamePlace::of(*message, self.source),
+            uses: Vec::new(),
+        });
     }
 
     /// Keeps the part `written` declares under `owner`, its name made a

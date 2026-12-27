@@ -29,6 +29,18 @@
 //! in every token but comments, each unquoted word in lower case, so a
 //! keyword's case changes no hash. A migration's `ALTER TABLE` is no part:
 //! a table it changes keeps the hashes of its `CREATE`.
+//!
+//! A function's or a procedure's parameters are parts under it, each read
+//! from the list in parentheses after its name or, for a T-SQL procedure
+//! written without them, from the `@` names up to its `AS`: an argument
+//! mode before the name (`IN`, `OUT`, `INOUT`, `VARIADIC`) is passed over, a
+//! `VARIADIC` one takes every argument from its place on, and a T-SQL name
+//! keeps its `@`. PostgreSQL lets a parameter go unnamed, `f(integer)`, so
+//! an entry whose only word before its default is a type, or whose first
+//! word opens a type of several (`double precision`), is no part, though it
+//! keeps its place. A routine's body is often a string only the database
+//! parses, so a parameter's uses are not read, nor the calls a body makes.
+//! A column, an index and a trigger take no parameters.
 
 use std::collections::BTreeSet;
 
@@ -37,10 +49,11 @@ use niobe_logos_core::symbol::{Descriptor, Name};
 use niobe_logos_core::{NodeKind, NonEmpty, RepoPath, Sha256, Symbol};
 
 use crate::language::{Language, Reading};
+use crate::parameter::{self, NamePlace, Parameter};
 use crate::{FileItems, Item, LARGEST, Manifest, Place, Span, Surroundings, SyntaxError};
 
 /// The SQL reader's version and the form a file is kept in.
-pub const SQL_PARSER: &str = "sql/2";
+pub const SQL_PARSER: &str = "sql/3";
 
 /// The manager every SQL part is named under.
 const MANAGER: &str = "sql";
@@ -97,15 +110,18 @@ fn read(source: &str) -> Result<FileItems, SyntaxError> {
         seen: BTreeSet::new(),
         duplicates: Vec::new(),
         unnamed: 0,
+        parameters: Vec::new(),
     };
     let surface = reader.statements(Lexer::new(bytes));
     let Reader {
         mut items,
         duplicates,
         unnamed,
+        mut parameters,
         ..
     } = reader;
     items.sort_by_key(|item| item.span.bytes.start);
+    parameters.sort_by_key(|parameter| parameter.span.bytes.start);
     Ok(FileItems {
         package: PACKAGE.to_owned(),
         module: Vec::new(),
@@ -115,7 +131,7 @@ fn read(source: &str) -> Result<FileItems, SyntaxError> {
         duplicates,
         unnamed,
         endpoints: Vec::new(),
-        parameters: None,
+        parameters: Some(parameters),
         calls: Vec::new(),
     })
 }
@@ -622,7 +638,26 @@ struct Reader<'a> {
     seen: BTreeSet<Symbol>,
     duplicates: Vec<Symbol>,
     unnamed: usize,
+    parameters: Vec<Parameter>,
 }
+
+/// The argument modes that may be written before a routine's parameter.
+const MODES: &[&str] = &["in", "out", "inout", "variadic"];
+
+/// The words that open a type of several words, so that a parameter list's
+/// entry opening with one is a type written alone rather than a name and a
+/// type.
+const SEVERAL_WORD_TYPES: &[&str] = &[
+    "double",
+    "character",
+    "char",
+    "national",
+    "nchar",
+    "bit",
+    "timestamp",
+    "time",
+    "interval",
+];
 
 impl Reader<'_> {
     /// Reads each statement `lexer` yields, keeping the tokens of one only
@@ -747,7 +782,7 @@ impl Reader<'_> {
                     name: last,
                     disambiguator: None,
                 });
-                self.add(Part {
+                let added = self.add(Part {
                     statement,
                     code: &code,
                     name: &name,
@@ -756,6 +791,9 @@ impl Reader<'_> {
                     kind: NodeKind::Function,
                     parent: None,
                 });
+                if let Some(routine) = added {
+                    self.routine_parameters(after_name, &routine);
+                }
             }
             Object::Index | Object::Trigger => {
                 self.on_table(statement, &code, &name, object, after_name);
@@ -925,6 +963,16 @@ impl Reader<'_> {
     /// The entries of a table's list that are columns: each written between
     /// the list's commas, opening with a name rather than a constraint.
     fn columns(&self, body: &[usize]) -> Vec<Vec<usize>> {
+        self.entries(body)
+            .into_iter()
+            .filter(|entry| self.is_column(entry))
+            .collect()
+    }
+
+    /// The entries of the list in parentheses `body` opens with, each
+    /// written between its commas outside inner brackets; none where it
+    /// opens no list.
+    fn entries(&self, body: &[usize]) -> Vec<Vec<usize>> {
         if !body
             .first()
             .is_some_and(|&index| self.is_punct(index, b'('))
@@ -950,9 +998,154 @@ impl Reader<'_> {
             entry.push(index);
         }
         entries
+    }
+
+    /// The entries of a T-SQL procedure's parameters written without
+    /// parentheses, from the first `@` in `after` up to its `AS`, `WITH` or
+    /// `FOR`, each written between commas outside brackets.
+    fn bare_entries(&self, after: &[usize]) -> Vec<Vec<usize>> {
+        let mut entries = Vec::new();
+        let mut entry = Vec::new();
+        let mut depth: usize = 0;
+        for &index in after {
+            if self.is_punct(index, b'(') {
+                depth = depth.saturating_add(1);
+            } else if self.is_punct(index, b')') {
+                depth = depth.saturating_sub(1);
+            } else if depth == 0 {
+                if self.is_punct(index, b',') {
+                    entries.push(std::mem::take(&mut entry));
+                    continue;
+                }
+                if self
+                    .word(index)
+                    .is_some_and(|word| matches!(word.as_str(), "as" | "with" | "for"))
+                {
+                    break;
+                }
+            }
+            entry.push(index);
+        }
+        entries.push(entry);
+        entries
+    }
+
+    /// The parameters of the routine `routine`, read from the tokens after
+    /// its name.
+    fn routine_parameters(&mut self, after_name: &[usize], routine: &Symbol) {
+        let entries = if after_name
+            .first()
+            .is_some_and(|&index| self.is_punct(index, b'@'))
+        {
+            self.bare_entries(after_name)
+        } else {
+            self.entries(after_name)
+        };
+        let entries: Vec<Vec<usize>> = entries
             .into_iter()
-            .filter(|entry| self.is_column(entry))
-            .collect()
+            .filter(|entry| !entry.is_empty())
+            .collect();
+        for (position, entry) in entries.iter().enumerate() {
+            self.routine_parameter(entry, routine, position);
+        }
+    }
+
+    /// The parameter `entry` declares in `position`, where it names one.
+    fn routine_parameter(&mut self, entry: &[usize], routine: &Symbol, position: usize) {
+        let mode = self
+            .word_at(entry, 0)
+            .filter(|word| MODES.contains(&word.as_str()));
+        let declared = entry.get(usize::from(mode.is_some())..).unwrap_or_default();
+        let Some((name, at)) = self.parameter_name(declared) else {
+            return;
+        };
+        let Some(symbol) = routine.child(Descriptor::Parameter(name)).ok() else {
+            return;
+        };
+        let (Some(first), Some(last), Some(named)) = (
+            entry.first().and_then(|&index| self.token(index)),
+            entry.last().and_then(|&index| self.token(index)),
+            self.token(at),
+        ) else {
+            return;
+        };
+        let written = self.written(first.start, last.end);
+        self.parameters.push(Parameter {
+            symbol,
+            function: routine.clone(),
+            position,
+            receiver: false,
+            rest: mode.as_deref() == Some("variadic"),
+            span: Span {
+                first_line: first.line.saturating_add(1),
+                last_line: self.last_line(last).saturating_add(1),
+                bytes: first.start..last.end,
+            },
+            written: parameter::bounded(&written.split_whitespace().collect::<Vec<_>>().join(" ")),
+            name: NamePlace::at(self.source, named.start, named.line),
+            uses: Vec::new(),
+        });
+    }
+
+    /// The name a parameter list's entry `declared`, its mode passed over,
+    /// gives its parameter, beside the token it starts at: a T-SQL `@` name,
+    /// or a word or a quoted name with a type written after it before any
+    /// default; `None` where the entry is a type alone.
+    fn parameter_name(&self, declared: &[usize]) -> Option<(Name, usize)> {
+        let &first = declared.first()?;
+        let token = self.token(first)?;
+        let named = self.names_before_default(declared) >= 2;
+        match token.kind {
+            Kind::Punct if text(self.source, token) == b"@" => {
+                let word = self.word_at(declared, 1)?;
+                Some((Name::new(&format!("@{word}")).ok()?, first))
+            }
+            Kind::Quoted if named => {
+                Some((Name::new(&unquoted(text(self.source, token))).ok()?, first))
+            }
+            Kind::Word if named => {
+                let word = lower(text(self.source, token));
+                if SEVERAL_WORD_TYPES.contains(&word.as_str()) {
+                    return None;
+                }
+                Some((Name::new(&word).ok()?, first))
+            }
+            Kind::Word
+            | Kind::Quoted
+            | Kind::Text
+            | Kind::Punct
+            | Kind::Comment
+            | Kind::End
+            | Kind::Delimiter => None,
+        }
+    }
+
+    /// How many names `declared` writes before its default, outside
+    /// brackets, a name qualified with dots counted once: two where it
+    /// names a parameter and its type, one where it writes a type alone.
+    fn names_before_default(&self, declared: &[usize]) -> usize {
+        let mut depth: usize = 0;
+        let mut names: usize = 0;
+        let mut after_dot = false;
+        for &index in declared {
+            if self.is_punct(index, b'=') || self.word(index).as_deref() == Some("default") {
+                break;
+            }
+            if self.is_punct(index, b'(') {
+                depth = depth.saturating_add(1);
+            } else if self.is_punct(index, b')') {
+                depth = depth.saturating_sub(1);
+            } else if depth == 0
+                && !after_dot
+                && self
+                    .token(index)
+                    .is_some_and(|token| matches!(token.kind, Kind::Word | Kind::Quoted))
+            {
+                names = names.saturating_add(1);
+            }
+            after_dot = self.is_punct(index, b'.');
+        }
+        names
     }
 
     /// Whether an entry of a table's list is a column: it opens with a

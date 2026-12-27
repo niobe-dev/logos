@@ -35,6 +35,10 @@ description names.
 - **Hashes.** Each part gets a hash of its signature and a hash of its body, with comments and
   spacing left out. These hashes are what anchors, freshness and history follow.
 
+Where the description says where a function's parameters are written, each is a part under its
+function too, listed on the function's card as written. Without that, the card says its
+parameters were not read.
+
 An added language reads no uses of names from its text. Its files make links in `logos links`
 only where its description names a compiler-grade indexer, a program that writes a
 [SCIP](https://github.com/scip-code/scip) index of them, which `logos index --precise` runs. See
@@ -95,6 +99,7 @@ reported instead of silently taking its default.
 | `name_field`, `body_field` | optional | The fields of a part's node that hold its name and its body. `name` and `body` by default. |
 | `[parts]` | required | Each node kind that is a part, and what it is: `"namespace"`, `"type"` or `"function"`. |
 | `[syntax]` | optional | What the hashes leave out. See the table below. |
+| `[parameters]` | optional | Where a function's parameters are written. See the table below. |
 | `[indexer]` | optional | The language's compiler-grade indexer. See [The indexer](#the-indexer). |
 
 The keys of `[syntax]`:
@@ -105,6 +110,27 @@ The keys of `[syntax]`:
 | `separator` | The separator a formatter adds or takes away before a closer. `","` by default. |
 | `quiet_before` | Those closers. `["}", "]"]` by default. |
 | `marked` | The node kinds whose bounds are hashed as well as their tokens, for a language that writes blocks with indentation. None by default. |
+
+The keys of `[parameters]`:
+
+| Key | | What it says |
+| --- | --- | --- |
+| `kinds` | required | The node kinds that are each one parameter, found directly in the list. |
+| `field` | optional | The field of a function's node that holds the list. `parameters` by default. |
+| `name_field` | optional | The field of a parameter's node that holds its name. `name` by default. A parameter's node with no such field is its own name, as an identifier is. |
+| `rest` | optional | Those of `kinds` that take every argument from their place on. None by default. |
+
+For Lua:
+
+```toml
+[parameters]
+kinds = ["identifier", "vararg_expression"]
+rest = ["vararg_expression"]
+```
+
+A parameter keeps its place among its function's parameters even where its name cannot be read,
+so the ones after it are still counted where they are. Its uses are not read: a description says
+nothing of the language's scopes.
 
 ### How a part is named and hashed
 

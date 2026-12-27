@@ -77,7 +77,10 @@ changed, rather than read every file's parts and build it again for each questio
 line of the three ends in where its fact came from, and each says whether a compiler read it all
 as it is now or why it is a best effort. A Rust, Python, TypeScript, JavaScript, Go, Java, Kotlin, C, C++, C#, Swift, Objective-C or PHP function's parameters are parts under it, its
 card lists them as written, and `logos refs` on one lists where its function names it and every
-call passing it a value; in other languages they are not read, which the card says. And it
+call passing it a value. So are a GraphQL field's arguments, a Protocol Buffers RPC's request, a
+SQL function's or procedure's parameters, and an added language's where its description says
+where they are written; a Prisma schema declares no function, so takes none. In a language whose
+parameters are not read, the card says so. And it
 reads the reports [code-proof](https://github.com/facebookresearch/code-proof) leaves in a
 repository onto the functions they checked, saying whether each function still reads as the run
 read it and what holds a decision's rule, a report being its agent's check of its own encoding of

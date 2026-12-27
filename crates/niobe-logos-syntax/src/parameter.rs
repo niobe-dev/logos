@@ -126,6 +126,24 @@ impl NamePlace {
         }
     }
 
+    /// The place the byte `at` of `source` starts at, on the line `row`
+    /// counted from 0, for a reader that keeps no tree: the line's bytes
+    /// before it are found by looking back to the line's start.
+    pub(crate) fn at(source: &[u8], at: usize, row: usize) -> Self {
+        let before = source.get(..at).unwrap_or_default();
+        let start = before
+            .iter()
+            .rposition(|&byte| byte == b'\n')
+            .map_or(0, |newline| newline.saturating_add(1));
+        let before = String::from_utf8_lossy(before.get(start..).unwrap_or_default());
+        Self {
+            line: row.saturating_add(1),
+            utf8: at.saturating_sub(start),
+            utf16: before.encode_utf16().count(),
+            utf32: before.chars().count(),
+        }
+    }
+
     /// Its line, counted from 1.
     #[must_use]
     pub const fn line(&self) -> usize {
@@ -371,6 +389,28 @@ mod tests {
             .iter()
             .map(|one| one.symbol.name().as_str().to_owned())
             .collect()
+    }
+
+    #[test]
+    fn a_place_found_from_a_byte_counts_its_line_from_one_and_its_column_in_each_unit() {
+        let source = "-- one\nf(é𝄞 int, side int)".as_bytes();
+        let side = source
+            .windows(4)
+            .position(|window| window == b"side")
+            .expect("the source holds the name");
+
+        let place = NamePlace::at(source, side, 1);
+
+        assert_eq!(
+            (place.line, place.utf8, place.utf16, place.utf32),
+            (2, 14, 11, 10),
+            "`f(é𝄞 int, ` is 14 bytes, 11 UTF-16 units and 10 characters"
+        );
+        assert_eq!(
+            NamePlace::at(source, 0, 0).utf8,
+            0,
+            "the first line starts at 0"
+        );
     }
 
     #[test]

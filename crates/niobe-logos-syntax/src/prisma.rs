@@ -14,6 +14,11 @@
 //! brace inside an attribute's arguments ends no block. A name is kept as
 //! written, since Prisma's are case-sensitive. Hashes take in every token
 //! but comments, so spacing within a line and comments change none.
+//!
+//! A schema declares no function: a field is data a model holds, read and
+//! written through the client Prisma generates, so no part takes a
+//! parameter, and a file's parameters are read as none rather than left
+//! unread.
 
 use std::collections::BTreeSet;
 
@@ -25,7 +30,7 @@ use crate::language::{Language, Reading};
 use crate::{FileItems, Item, LARGEST, Manifest, Place, Span, Surroundings, SyntaxError};
 
 /// The Prisma reader's version and the form a file is kept in.
-pub const PRISMA_PARSER: &str = "prisma/2";
+pub const PRISMA_PARSER: &str = "prisma/3";
 
 /// The manager every Prisma part is named under.
 const MANAGER: &str = "prisma";
@@ -110,7 +115,7 @@ fn read(source: &str) -> Result<FileItems, SyntaxError> {
         duplicates,
         unnamed,
         endpoints: Vec::new(),
-        parameters: None,
+        parameters: Some(Vec::new()),
         calls: Vec::new(),
     })
 }

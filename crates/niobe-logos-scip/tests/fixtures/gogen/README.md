@@ -72,7 +72,7 @@ module, and its three namings are counted as unjoined.
 
 ## Joins
 
-Each use is from the narrowest part holding it, as `(from, to, kind)`, the fifteen the test
+Each use is from the narrowest part holding it, as `(from, to, kind)`, the sixteen the test
 asserts:
 
 | From | To | Kind |
@@ -83,6 +83,7 @@ asserts:
 | `server/Server#Area().` | `Kind#` | references |
 | `client/Measure().` | `ShapeService#` | calls |
 | `client/Measure().` | `ShapeService#Area().` | calls |
+| `client/Measure().` | `ShapeService#Area().(request)` | passes |
 | `client/Measure().` | `AreaRequest#` | references |
 | `client/Measure().` | `Shape#` | references |
 | `client/Measure().` | `AreaResponse#` | references |
@@ -90,3 +91,10 @@ asserts:
 | `client/Schema().` | `proto/shapes/v1/shapes.proto` | references |
 | `client/Parts().` | `Shape#Corner#` | references |
 | `client/Parts().` | `plain/Note#` | references |
+
+The call on line 19 that reaches `ShapeService#Area().` passes two arguments, and the RPC's one
+parameter, the message it is sent, which Logos names `request`, takes the first, in its place. In
+Go's generated clients that is the context, which they take before the message; a use records
+which parameter an argument reached, not which argument it was, so the join says what is true of
+every generated client — that `Measure` sends the RPC its request — and the second argument binds
+nowhere.

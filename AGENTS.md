@@ -192,7 +192,12 @@ help says too and `tests/cli.rs` holds.
   parsing with a store of its own kept for its next file; a part is named under its file's path
   as one namespace, or none (`Module`), and under the parts holding it, by its name field's
   text, under the `package` the description names or else the root directory's, with spans and
-  hashes as Python's; it reads no uses from the text, and its indexer is the one its `[indexer]`
+  hashes as Python's; where its `[parameters]` table names the node kinds that are each a
+  parameter (`ParameterKinds`) — and the field of a function's node holding them, the field of
+  one holding its name, its node itself where it has none, and those taking every argument from
+  their place on — each in that list is a part under its function, written whole, a name that
+  cannot be one keeping its place, and without the table its parameters are not read; it reads no
+  uses from the text, and its indexer is the one its `[indexer]`
   table names (`Indexing`) — a program by its name on `PATH`'s absolute entries or by an absolute
   path, a relative one refused at its line, its arguments, the directory it runs in and whether a
   use joins a part by its name or by where the indexer defines it (`Joins`), the second naming
@@ -438,16 +443,20 @@ help says too and `tests/cli.rs` holds.
   written in, a service a type and each RPC a method under it, an RPC's types its signature and its
   options its body, a service's body its children between its braces; fields, `oneof`s, values,
   options, `extend` blocks and proto2 `group`s no parts; a symbol deeper than one can be unnamed
-  and not looked into. Its surface is the whole file but its comments and imports. `graphql.rs` is
+  and not looked into. An RPC's one parameter is the message it is sent, named `request` as gRPC's
+  generated code names it, the schema writing no name, and written as its parentheses hold it,
+  `stream` and all. Its surface is the whole file but its comments and imports. `graphql.rs` is
   `GraphQl`, `.graphql` and `.gql` read with the `tree-sitter-graphql` grammar the same way: the
   manager `graphql`, the package `.`, no namespace; object types, interfaces, unions, enums, input
   types and scalars types, an object type's or an interface's fields methods under it, those an
   `extend type` or `extend interface` adds named under the type it extends and held by the file;
-  input fields, enum values, directives, the schema definition, operations and fragments no parts.
+  input fields, enum values, directives, the schema definition, operations and fragments no parts;
+  a field's arguments are its parameters, written from the name to the default and directives,
+  the description left out.
   A description is left out of every hash and of a signature as written, and so is every comma,
   which GraphQL reads as spacing; a comment above the first definition is read though the grammar
   keeps it outside the document. Its surface is the whole file but its comments and descriptions.
-  Neither reads uses. `sql.rs` is `Sql`, `.sql` read with no grammar, since no one grammar reads
+  Neither reads uses, nor a parameter's, a schema having no body. `sql.rs` is `Sql`, `.sql` read with no grammar, since no one grammar reads
   every dialect and tree-sitter's SQL grammar alone would add 13 MB to the binary: a lexer of the
   tokens the common dialects share — single-quoted strings, doubled or backslash-escaped,
   identifiers in double quotes, backticks or square brackets on one line, PostgreSQL's dollar
@@ -466,7 +475,14 @@ help says too and `tests/cli.rs` holds.
   `RETURN` or dollar body, a trigger's `EXECUTE`, `BEGIN` or `AS`; an index has none — its name
   left out of the hash, which takes every token but comments, each unquoted word in lower case.
   Any other statement — `ALTER`, `INSERT`, `CREATE SCHEMA` — is no part, so a migration's `ALTER
-  TABLE` leaves the table's hashes as its `CREATE` wrote them. Its surface is every statement.
+  TABLE` leaves the table's hashes as its `CREATE` wrote them. A routine's parameters are parts
+  under it, read from its list in parentheses or a T-SQL procedure's `@` names up to its `AS`, an
+  argument mode before the name passed over and `VARIADIC` taking the rest, a T-SQL name keeping
+  its `@`; an entry writing one name before its default — a type alone, as PostgreSQL allows — or
+  opening with a word that starts a type of several (`double precision`) keeps its place and is no
+  part, and a parameter's place is found from its byte (`NamePlace::at`), the reader keeping no
+  tree; no use of one is read, a body often being a string only the database parses. Its surface
+  is every statement.
   `prisma.rs` is `Prisma`, `.prisma` read with no grammar as SQL is, since a schema is a sequence
   of blocks, `keyword Name { … }`, each field one line of its body: a lexer of double-quoted
   strings with backslash escapes and `//` comments, `///` documentation among them, and the
@@ -478,7 +494,8 @@ help says too and `tests/cli.rs` holds.
   line directly above a block or a field is in its span, and one after code on its line is that
   code's. A signature is the block's head or the field's line, its name left out of the hash, which
   takes every token but comments; a block's body its braces and all in them. Its surface is the
-  whole file but its comments.
+  whole file but its comments. A schema declares no function, so its parameters are read as none,
+  which the card does not call unread.
   `mdx.rs` is `Mdx`, `.mdx` read by its lines with no Markdown grammar: each heading, ATX or setext,
   a namespace under the file's module, as script files are placed, named by its text with the marks
   that only style it left out, and held by the nearest heading above it of a higher level; a section

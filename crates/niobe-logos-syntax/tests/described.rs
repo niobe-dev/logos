@@ -423,3 +423,84 @@ fn an_indexer_named_by_a_relative_path_or_with_a_bad_value_is_refused_at_its_lin
         "line 8: `package` holds a space or a control character"
     );
 }
+
+/// Each parameter as `function.name @place written`.
+fn parameters_of(file: &FileItems) -> Option<Vec<String>> {
+    file.parameters().map(|parameters| {
+        parameters
+            .iter()
+            .map(|one| {
+                let function = one.function().to_string();
+                let function = function.rsplit(' ').next().unwrap_or_default().to_owned();
+                format!(
+                    "{function}{} @{}{} `{}`",
+                    one.symbol().name(),
+                    one.position(),
+                    if one.rest() { " rest" } else { "" },
+                    one.written()
+                )
+            })
+            .collect()
+    })
+}
+
+#[test]
+fn a_description_that_says_where_parameters_are_written_has_each_read_as_a_part() {
+    let language = lua_described(&format!(
+        "{DESCRIPTION}\n[parameters]\nkinds = [\"identifier\", \"vararg_expression\"]\nrest = [\"vararg_expression\"]\n"
+    ));
+    let source = "function M.area(side, ...)\n  return side\nend\n\nlocal function none() end\n";
+
+    let file = read(&language, "geo/shapes.lua", source);
+
+    assert_eq!(
+        parameters_of(&file),
+        Some(vec![
+            "`geo/shapes`/`M.area`().side @0 `side`".to_owned(),
+            "`geo/shapes`/`M.area`().`...` @1 rest `...`".to_owned(),
+        ]),
+        "a node with no name field is its own name, `...` as Lua's body calls it, and a \
+         function that takes nothing has nothing read"
+    );
+}
+
+#[test]
+fn a_description_that_says_nothing_of_parameters_leaves_them_unread() {
+    let file = read(&lua(), "geo/shapes.lua", SHAPES);
+
+    assert_eq!(parameters_of(&file), None);
+}
+
+#[test]
+fn a_parameters_table_is_refused_at_the_key_that_cannot_be_read() {
+    let refused = |table: &str| {
+        Description::parse(&format!("{DESCRIPTION}\n[parameters]\n{table}"))
+            .map(|_| ())
+            .expect_err("the description is refused")
+            .to_string()
+    };
+    assert!(
+        refused("field = \"parameters\"\n")
+            .ends_with("`parameters.kinds` is missing: it is a list of strings"),
+        "{}",
+        refused("field = \"parameters\"\n")
+    );
+    assert!(
+        refused("kinds = []\n").ends_with("`parameters.kinds` names none"),
+        "{}",
+        refused("kinds = []\n")
+    );
+    assert!(
+        refused("kinds = [\"identifier\"]\nrest = [\"spread\"]\n").ends_with(
+            "`parameters.rest` `spread` is not one of `kinds`, which a rest parameter is"
+        ),
+        "{}",
+        refused("kinds = [\"identifier\"]\nrest = [\"spread\"]\n")
+    );
+    assert!(
+        refused("kinds = [\"identifier\"]\nnames = \"n\"\n")
+            .ends_with("`parameters.names` is no key of a description"),
+        "{}",
+        refused("kinds = [\"identifier\"]\nnames = \"n\"\n")
+    );
+}

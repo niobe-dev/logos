@@ -144,8 +144,8 @@ fn a_dot_prisma_file_is_claimed_by_prisma() {
 /// The SHA-256 of the fixture's files stored one after another, in the
 /// order the README lists them, under the parser version that stores them so.
 const STORED: (&str, &str) = (
-    "prisma/2",
-    "sha256:847d141ec0c43c47880ecc295cecc4c01ca9bc1d4c0da37ca8248d9bc7639034",
+    "prisma/3",
+    "sha256:2c3fc02c85947d6fb7866b9b33ca7a448bd09dfefa69b7d2e4dc6155fdcf7601",
 );
 
 #[test]

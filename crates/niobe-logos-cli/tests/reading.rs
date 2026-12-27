@@ -438,3 +438,53 @@ fn a_part_no_compiler_read_is_a_best_effort_and_its_signature_is_shown_defused()
     );
     assert!(facts[1].contains("calls it, best effort by "), "{refs}");
 }
+
+/// A repository of schemas alone, indexed on the syntax tier.
+fn schemas(scratch: &Scratch) -> PathBuf {
+    scratch.write(
+        "schema.graphql",
+        b"type Query {\n  shape(id: ID!, first: Int = 10): Shape\n}\n\ntype Shape { name: String }\n",
+    );
+    scratch.write(
+        "schema.prisma",
+        b"model Shape {\n  id   Int    @id\n  name String\n}\n",
+    );
+    scratch.write(
+        "area.sql",
+        b"CREATE FUNCTION area(side integer) RETURNS integer AS $$ SELECT side * side $$ LANGUAGE sql;\n",
+    );
+    scratch.git(&["init", "-q"]);
+    scratch.commit_all();
+    let bin = scratch.cache("bin");
+    fs::create_dir_all(&bin).expect("a directory is made");
+    let indexed = logos(scratch, &bin, &["index"]);
+    assert!(indexed.status.success(), "{indexed:?}");
+    bin
+}
+
+#[test]
+fn a_schema_parts_card_lists_the_parameters_its_language_reads_and_calls_none_unread() {
+    let scratch = Scratch::new();
+    let bin = schemas(&scratch);
+    let card = |part: &str| json(&printed(&scratch, &bin, &["card", part, "--json"]));
+
+    let field = card("graphql . . Query#shape().");
+    let routine = card("sql . . area().");
+    let column = card("prisma . . Shape#name.");
+
+    let written = |card: &serde_json::Value| -> Vec<String> {
+        card["parameters"]
+            .as_array()
+            .map(|all| {
+                all.iter()
+                    .map(|one| one["written"].as_str().unwrap_or_default().to_owned())
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    assert_eq!(written(&field), ["id: ID!", "first: Int = 10"], "{field}");
+    assert_eq!(written(&routine), ["side integer"], "{routine}");
+    for card in [&field, &routine, &column] {
+        assert!(card.get("unread").is_none(), "{card}");
+    }
+}

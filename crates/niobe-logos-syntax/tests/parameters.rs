@@ -3,7 +3,9 @@
 
 //! A function's parameters, the calls a file makes and the arguments they
 //! bind, as the Rust, Python, TypeScript, Go, Java, Kotlin, C and C++, C#,
-//! Swift, Objective-C and PHP readers read them.
+//! Swift, Objective-C and PHP readers read them, and the parameters the
+//! schema languages' readers — GraphQL, Protocol Buffers, SQL and Prisma —
+//! read, which make no calls.
 
 #![allow(
     clippy::expect_used,
@@ -12,8 +14,9 @@
 
 use niobe_logos_core::RepoPath;
 use niobe_logos_syntax::{
-    Argument, CSharp, Cpp, FileItems, Go, Java, JavaScript, Kotlin, Language, ObjectiveC,
-    Parameter, Php, Python, Reading, Surroundings, Swift, TypeScript, bound, read_rust,
+    Argument, CSharp, Cpp, FileItems, Go, GraphQl, Java, JavaScript, Kotlin, Language, ObjectiveC,
+    Parameter, Php, Prisma, Protobuf, Python, Reading, Sql, Surroundings, Swift, TypeScript, bound,
+    read_rust,
 };
 
 const SOURCE: &str = "\
@@ -905,5 +908,111 @@ fn a_php_functions_parameters_are_its_variables_and_a_closure_sees_only_what_it_
         ],
         "a closure's body and a class's members declared in the body see none of its \
          variables, but a closure's `use` clause and an anonymous class's arguments do"
+    );
+}
+
+const GRAPHQL: &str = "\
+type Query {
+  \"A shape by its id.\"
+  shape(
+    \"The shape's id.\"
+    id: ID!,
+    first: Int = 10 @deprecated
+  ): Shape
+  count: Int
+}
+
+interface Named { name(locale: String): String }
+
+extend type Query { shapes(ids: [ID!]!): [Shape] }
+";
+
+#[test]
+fn a_graphql_fields_arguments_are_its_parameters_written_without_their_descriptions() {
+    assert_eq!(
+        read_as(&GraphQl, "schema.graphql", GRAPHQL),
+        [
+            "Query#shape().id @0 `id: ID!` []",
+            "Query#shape().first @1 `first: Int = 10 @deprecated` []",
+            "Named#name().locale @0 `locale: String` []",
+            "Query#shapes().ids @0 `ids: [ID!]!` []",
+        ],
+        "a field with no arguments takes none, an extension's field takes its own, and a \
+         schema has no body for a parameter to be used in"
+    );
+}
+
+const PROTO: &str = "\
+syntax = \"proto3\";
+package acme.shapes;
+
+service Shapes {
+  rpc Area (AreaRequest) returns (AreaReply);
+  rpc Watch (stream .acme.shapes.Tick) returns (stream Tick) {}
+}
+";
+
+#[test]
+fn a_protobuf_rpcs_one_parameter_is_the_message_it_is_sent_named_request() {
+    assert_eq!(
+        read_as(&Protobuf, "shapes.proto", PROTO),
+        [
+            "acme/shapes/Shapes#Area().request @0 `AreaRequest` []",
+            "acme/shapes/Shapes#Watch().request @0 `stream .acme.shapes.Tick` []",
+        ],
+        "the schema names no parameter, so the one an RPC is sent is named as gRPC's \
+         generated code names it, and a stream of messages is written as one"
+    );
+}
+
+const SQL: &str = "\
+CREATE FUNCTION shapes.area(side numeric(10, 2), \"Scale\" integer DEFAULT 2, integer)
+RETURNS numeric AS $$ SELECT side * side $$ LANGUAGE sql;
+
+CREATE OR REPLACE FUNCTION total(VARIADIC sides double precision[], double precision)
+RETURNS double precision AS $$ SELECT 0 $$ LANGUAGE sql;
+
+CREATE PROCEDURE grow(IN by_much INT, OUT grown public.shape) BEGIN SELECT 1; END;
+
+CREATE FUNCTION wrap(public.shape, side int) RETURNS int AS $$ SELECT 1 $$ LANGUAGE sql;
+
+CREATE PROCEDURE dbo.Resize @Side INT, @Into NVARCHAR(20) = NULL OUTPUT AS SELECT 1;
+
+CREATE TABLE shape (side integer, name text);
+";
+
+#[test]
+fn a_sql_routines_parameters_are_its_named_entries_in_each_dialect() {
+    assert_eq!(
+        read_as(&Sql, "schema.sql", SQL),
+        [
+            "shapes/area().side @0 `side numeric(10, 2)` []",
+            "shapes/area().Scale @1 `\"Scale\" integer DEFAULT 2` []",
+            "total().sides @0 rest `VARIADIC sides double precision[]` []",
+            "grow().by_much @0 `IN by_much INT` []",
+            "grow().grown @1 `OUT grown public.shape` []",
+            "wrap().side @1 `side int` []",
+            "dbo/resize().`@side` @0 `@Side INT` []",
+            "dbo/resize().`@into` @1 `@Into NVARCHAR(20) = NULL OUTPUT` []",
+        ],
+        "a type written alone, of one word or several or qualified by its schema, is no part but keeps its place, a \
+         quoted name keeps its case where an unquoted one is folded, T-SQL's keeps its `@`, and \
+         a table's columns are no parameters"
+    );
+}
+
+#[test]
+fn a_prisma_schema_is_read_as_declaring_no_parameters_rather_than_left_unread() {
+    let source = "model Shape {\n  id   Int    @id\n  name String @default(\"square\")\n}\n";
+    let path = RepoPath::new("schema.prisma").expect("a path inside the repository");
+    let place = Prisma.place(&path, &Surroundings::new("probe"));
+    let items = Prisma
+        .read(source, &place, Reading::Whole)
+        .expect("a small schema reads");
+
+    assert_eq!(
+        items.parameters(),
+        Some(&[][..]),
+        "a field is data a model holds and takes no arguments"
     );
 }
