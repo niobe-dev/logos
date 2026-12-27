@@ -1573,8 +1573,9 @@ help says too and `tests/cli.rs` holds.
   disk.
 - **`.github/workflows/release.yml`** — a tag `v<version>` runs the gate on macOS and Linux,
   builds macOS (arm64, x86_64) and static musl Linux (x86_64, arm64) binaries and publishes them,
-  with their checksums and `install.sh`, as a GitHub Release, then commits the Homebrew formula
-  for it to the tap and fails red where it cannot. The tag must equal the workspace version, and
+  with their checksums and `install.sh`, as a GitHub Release, then, where the repository variable
+  `HOMEBREW_TAP` is `on`, commits the Homebrew formula for it to the tap and fails red where it
+  cannot. The tag must equal the workspace version, and
   an annotated tag's own message is what the release page says. Run by hand it builds the
   archives and publishes nothing. No crate is published.
 
