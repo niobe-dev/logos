@@ -1022,7 +1022,9 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   directory under the cache that holds any file it names (`Invocation`), run in the repository,
   or in that directory where it says so (`Indexer::directory`), with its build there
   (`CARGO_TARGET_DIR`), nothing on its standard input, a mebibyte of its output read and fifteen
-  minutes waited — and only when the operator types it, since rust-analyzer builds the code and
+  minutes waited, every indexer and every round built before one held to thirty minutes for the
+  whole run (`Ceiling`), past which none is started and those left unrun are named — and only
+  when the operator types it, since rust-analyzer builds the code and
   runs its build scripts and macros: nothing a repository holds asks for it, and nothing on the
   way to an answer runs it. What it wrote is read as a regular file to the SCIP reader's bound;
   each document is kept, with only the symbols of the packages its definitions are in, for a file

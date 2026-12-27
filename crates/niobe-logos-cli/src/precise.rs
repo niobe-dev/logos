@@ -18,7 +18,7 @@ use std::fs::{self, DirBuilder};
 use std::io::{self, Read};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use niobe_logos_core::{CommitId, RepoPath, Sha256, Symbol};
 use niobe_logos_index::{Precise, PreciseFile, Snapshot};
@@ -29,6 +29,55 @@ use niobe_logos_syntax::{Before, Directory, Indexer, Invocation, Surroundings};
 /// How long the indexer is waited for. It took 60 s on a workspace of 1,600
 /// Rust files and 90 s on one of 230 with heavier dependencies.
 pub const DEADLINE: Duration = Duration::from_secs(15 * 60);
+
+/// How long a whole `--precise` run is given: every indexer and every
+/// round of what is built before one, together. Each is waited for
+/// [`DEADLINE`] at most, and rounds and indexers add up — a mixed
+/// repository's to hours — so the run has a ceiling of its own, twice one
+/// indexer's.
+pub const CEILING: Duration = Duration::from_secs(30 * 60);
+
+/// What is left of the time a whole run is given, from when it started.
+#[derive(Debug, Clone, Copy)]
+pub struct Ceiling {
+    ends: Instant,
+    whole: Duration,
+}
+
+impl Ceiling {
+    /// A run given `whole`, starting now.
+    #[must_use]
+    pub fn new(whole: Duration) -> Self {
+        let now = Instant::now();
+        Self {
+            ends: now.checked_add(whole).unwrap_or(now),
+            whole,
+        }
+    }
+
+    /// How long a program started now is waited for: `deadline`, or what
+    /// is left of the run where that is less; `None` once nothing is.
+    #[must_use]
+    pub fn limit(&self, deadline: Duration) -> Option<Duration> {
+        let left = self.ends.saturating_duration_since(Instant::now());
+        (!left.is_zero()).then(|| deadline.min(left))
+    }
+
+    /// That the run's time was spent, in words.
+    #[must_use]
+    pub fn reached(&self) -> String {
+        format!(
+            "the {} minutes a precise run is given were spent",
+            self.whole.as_secs() / 60
+        )
+    }
+
+    /// That the run's time was spent, naming each indexer left unrun.
+    #[must_use]
+    pub fn unrun(&self, names: &[String]) -> String {
+        format!("{}; not run: {}", self.reached(), names.join(", "))
+    }
+}
 
 /// The most of the indexer's standard output read; it writes its index to a
 /// file and says little else.
@@ -74,6 +123,9 @@ pub struct Run<'a> {
     pub indexed: &'a [RepoPath],
     /// The `PATH` a program run before it is found on.
     pub path: Option<&'a std::ffi::OsStr>,
+    /// What is left of the whole run's time, which every program run here
+    /// is held to.
+    pub ceiling: &'a Ceiling,
 }
 
 /// What was built before an indexer ran.
@@ -112,7 +164,13 @@ pub fn run(indexer: &Indexer, program: &Program, at: Run<'_>) -> Result<Indexed,
         sources,
         indexed,
         path,
+        ceiling,
     } = at;
+    let spent = || PreciseError::Ceiling {
+        program: indexer.name.to_string(),
+        reached: ceiling.reached(),
+    };
+    ceiling.limit(DEADLINE).ok_or_else(spent)?;
     DirBuilder::new()
         .recursive(true)
         .mode(0o700)
@@ -132,7 +190,7 @@ pub fn run(indexer: &Indexer, program: &Program, at: Run<'_>) -> Result<Indexed,
         sources,
     };
     let built = match indexer.before {
-        Some(before) => Some(build(&before, &invocation, indexed, path)?),
+        Some(before) => Some(build(&before, &invocation, indexed, path, ceiling)?),
         None => None,
     };
     for (name, text) in (indexer.files)(&invocation) {
@@ -149,6 +207,7 @@ pub fn run(indexer: &Indexer, program: &Program, at: Run<'_>) -> Result<Indexed,
         Directory::Root => root,
         Directory::Work => work,
     };
+    let deadline = ceiling.limit(DEADLINE).ok_or_else(spent)?;
     let ran = program
         .run(
             directory,
@@ -156,7 +215,7 @@ pub fn run(indexer: &Indexer, program: &Program, at: Run<'_>) -> Result<Indexed,
             &environment,
             Limits {
                 output: OUTPUT,
-                deadline: DEADLINE,
+                deadline,
             },
         )
         .map_err(PreciseError::Run)?;
@@ -181,14 +240,17 @@ pub fn run(indexer: &Indexer, program: &Program, at: Run<'_>) -> Result<Indexed,
 
 /// Runs `before` at the repository's root on the files of `indexed` it
 /// claims, again without each it refused, into its own directory under the
-/// work directory, emptied first. Only that directory failing to be made
-/// stops the indexer; a program that is not found or builds nothing leaves
-/// it to run on nothing built, which [`Built::failed`] says.
+/// work directory, emptied first, each round within what is left of the
+/// `ceiling`. Only that directory failing to be made stops the indexer; a
+/// program that is not found or builds nothing, or a round the ceiling
+/// leaves no time for, leaves it to run on nothing built, which
+/// [`Built::failed`] says.
 fn build(
     before: &Before,
     invocation: &Invocation<'_>,
     indexed: &[RepoPath],
     path: Option<&std::ffi::OsStr>,
+    ceiling: &Ceiling,
 ) -> Result<Built, PreciseError> {
     let output = invocation.work.join(before.output);
     match fs::remove_dir_all(&output) {
@@ -223,8 +285,16 @@ fn build(
         return Ok(built);
     };
     while built.rounds < before.rounds {
+        let Some(deadline) = ceiling.limit(DEADLINE) else {
+            built.failed = Some(format!(
+                "{} before {} could run again",
+                ceiling.reached(),
+                before.program
+            ));
+            return Ok(built);
+        };
         built.rounds = built.rounds.saturating_add(1);
-        let said = match round(before, &program, invocation, &compiling)? {
+        let said = match round(before, &program, invocation, &compiling, deadline)? {
             Round::Compiled => {
                 built.compiled = compiling.len();
                 return Ok(built);
@@ -270,12 +340,13 @@ enum Round {
     Stopped(String),
 }
 
-/// One round of `before` on `compiling`.
+/// One round of `before` on `compiling`, waited for `deadline`.
 fn round(
     before: &Before,
     program: &Program,
     invocation: &Invocation<'_>,
     compiling: &[RepoPath],
+    deadline: Duration,
 ) -> Result<Round, PreciseError> {
     let work = invocation.work;
     if let Some(said_to) = before.said_to {
@@ -296,7 +367,7 @@ fn round(
         &[],
         Limits {
             output: OUTPUT,
-            deadline: DEADLINE,
+            deadline,
         },
     ) {
         Ok(ran) => ran,
@@ -462,6 +533,13 @@ pub enum PreciseError {
         /// Why.
         error: ScipError,
     },
+    /// The whole run's time was spent before it could run.
+    Ceiling {
+        /// The indexer.
+        program: String,
+        /// That the time was spent, in words.
+        reached: String,
+    },
 }
 
 impl fmt::Display for PreciseError {
@@ -478,6 +556,7 @@ impl fmt::Display for PreciseError {
                 None => write!(f, "{program} failed ({status})"),
             },
             Self::Unwritten { program, kind } => write!(f, "{program} wrote no index: {kind}"),
+            Self::Ceiling { program, reached } => write!(f, "{reached}; {program} was not run"),
             Self::Unreadable { program, error } => {
                 write!(f, "what {program} wrote cannot be read: {error}")
             }
@@ -490,6 +569,69 @@ impl std::error::Error for PreciseError {}
 #[cfg(test)]
 mod tests {
     use super::*;
+    use niobe_logos_syntax::Arguments;
+
+    #[test]
+    fn a_program_is_held_to_what_is_left_of_the_run_and_none_starts_once_it_is_spent() {
+        let ample = Ceiling::new(Duration::from_secs(3600));
+        assert_eq!(
+            ample.limit(DEADLINE),
+            Some(DEADLINE),
+            "its own deadline where less"
+        );
+        let short = Ceiling::new(Duration::from_secs(60));
+        let left = short.limit(DEADLINE).expect("time is left");
+        assert!(left <= Duration::from_secs(60) && left > Duration::from_secs(50));
+        let spent = Ceiling::new(Duration::ZERO);
+        assert_eq!(spent.limit(DEADLINE), None);
+        assert_eq!(
+            Ceiling::new(CEILING).unrun(&["scip-go".to_owned(), "scip-java".to_owned()]),
+            "the 30 minutes a precise run is given were spent; not run: scip-go, scip-java"
+        );
+    }
+
+    #[test]
+    fn an_indexer_the_run_has_no_time_left_for_is_not_run() {
+        let dir = std::env::temp_dir().join(format!("logos-ceiling-{}", std::process::id()));
+        let indexer = Indexer {
+            name: "scip-stand-in".into(),
+            program: "/usr/bin/true".into(),
+            directory: Directory::Work,
+            arguments: Arguments::Written(Vec::new()),
+            environment: |_| Vec::new(),
+            files: |_| Vec::new(),
+            before: None,
+        };
+        let program = Program::find("/usr/bin/true", None).expect("true is a program");
+        let around = Surroundings::new("stand-in");
+        let at = |ceiling| Run {
+            root: &dir,
+            work: &dir,
+            around: &around,
+            sources: &[],
+            indexed: &[],
+            path: None,
+            ceiling,
+        };
+        let spent = Ceiling::new(Duration::ZERO);
+        assert_eq!(
+            run(&indexer, &program, at(&spent)).err(),
+            Some(PreciseError::Ceiling {
+                program: "scip-stand-in".to_owned(),
+                reached: "the 0 minutes a precise run is given were spent".to_owned(),
+            })
+        );
+        assert!(!dir.exists(), "nothing was laid out for it");
+        let ample = Ceiling::new(CEILING);
+        assert!(
+            matches!(
+                run(&indexer, &program, at(&ample)),
+                Err(PreciseError::Unwritten { .. })
+            ),
+            "with time left it runs, and writes nothing"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn what_an_indexer_wrote_is_read_only_where_it_opens_as_a_regular_file() {

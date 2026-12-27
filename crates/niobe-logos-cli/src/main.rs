@@ -854,8 +854,10 @@ fn run_precise(place: &mut Place, done: String) -> Result<String, Failure> {
     let around = indexing::surroundings(&place.root, &before.manifests);
     let indexed: Vec<RepoPath> = before.files.iter().map(|file| file.path.clone()).collect();
     let path = std::env::var_os("PATH");
+    let ceiling = precise::Ceiling::new(precise::CEILING);
     let mut ran = Vec::new();
     let mut failed = Vec::new();
+    let mut unrun = Vec::new();
     for (indexer, languages) in indexers {
         let sources: Vec<RepoPath> = before
             .files
@@ -877,20 +879,30 @@ fn run_precise(place: &mut Place, done: String) -> Result<String, Failure> {
                 indexer.program
             ),
         });
-        match program.and_then(|program| {
-            let at = precise::Run {
-                root: &place.root,
-                work: &work,
-                around: &around,
-                sources: &sources,
-                indexed: &indexed,
-                path: path.as_deref(),
-            };
-            precise::run(&indexer, &program, at).map_err(|error| error.to_string())
-        }) {
+        let program = match program {
+            Ok(program) => program,
+            Err(why) => {
+                failed.push(why);
+                continue;
+            }
+        };
+        let at = precise::Run {
+            root: &place.root,
+            work: &work,
+            around: &around,
+            sources: &sources,
+            indexed: &indexed,
+            path: path.as_deref(),
+            ceiling: &ceiling,
+        };
+        match precise::run(&indexer, &program, at) {
             Ok(done) => ran.push((languages, indexer, done)),
-            Err(why) => failed.push(why),
+            Err(precise::PreciseError::Ceiling { .. }) => unrun.push(indexer.name.to_string()),
+            Err(why) => failed.push(why.to_string()),
         }
+    }
+    if !unrun.is_empty() {
+        failed.push(ceiling.unrun(&unrun));
     }
     if ran.is_empty() {
         return Err(stopped(&done, &failed.join("; ")));
