@@ -56,6 +56,26 @@ fn help_asked_for_says_how_logos_is_run_and_when_the_compiler_runs() {
 }
 
 #[test]
+fn index_help_says_precise_runs_code_the_repository_holds() {
+    for flag in ["--help", "-h"] {
+        let output = logos(&["index", flag]);
+        assert!(output.status.success(), "{flag}");
+        let help = text(&output.stdout);
+        let joined = help.split_whitespace().collect::<Vec<_>>().join(" ");
+        for said in [
+            "runs code the repository holds",
+            "its build scripts (build.rs)",
+            "its procedural macros",
+            ".cargo/config.toml",
+            "a rustc-wrapper",
+            "only in a repository you would build",
+        ] {
+            assert!(joined.contains(said), "`{said}` in:\n{help}");
+        }
+    }
+}
+
+#[test]
 fn run_with_nothing_to_do_it_says_how_it_is_run_and_fails() {
     let output = logos(&[]);
     assert_eq!(output.status.code(), Some(2));

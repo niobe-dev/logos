@@ -71,12 +71,15 @@ commands:
   index --precise
              the same, then run each language's compiler over the repository
              and keep what it resolved: calls through traits, generics and
-             re-exports. rust-analyzer, for Rust, builds the code, running its
-             build scripts and macros, and takes a minute or more and gigabytes
-             of memory on a large workspace; scip-python, for Python,
-             scip-typescript, for TypeScript and JavaScript, and scip-go, for
-             Go, read the code and run none of it, scip-go on the Go
-             installed and never a toolchain a go.mod asks for; scip-java,
+             re-exports. rust-analyzer, for Rust, builds the code with cargo,
+             and so runs code the repository holds: its build scripts
+             (build.rs), its procedural macros, and what its
+             .cargo/config.toml names, a rustc-wrapper among them. Ask for it
+             only in a repository you would build. It takes a minute or more
+             and gigabytes of memory on a large workspace. scip-python, for
+             Python, scip-typescript, for TypeScript and JavaScript, and
+             scip-go, for Go, read the code and run none of it, scip-go on
+             the Go installed and never a toolchain a go.mod asks for; scip-java,
              for Java, compiles it with the JDK's javac and nothing of the
              project's on its classpath, running no Maven or Gradle build;
              scip-clang, for C and C++, compiles it with the clang on PATH
@@ -203,7 +206,8 @@ else XDG_DATA_HOME, else ~/Library/Application Support on macOS and
 ~/.local/share elsewhere). Rust, Python, TypeScript, JavaScript, Go, Java,
 Kotlin, Swift, Objective-C, C, C++, C# and PHP files, Protocol Buffers and
 GraphQL schemas, the objects SQL creates and Prisma's models, and MDX pages, are read; `index --precise` runs rust-analyzer for
-Rust, which builds the code, scip-python for Python, scip-typescript for
+Rust, which builds the code and so runs its build scripts, procedural macros and
+.cargo/config.toml, scip-python for Python, scip-typescript for
 TypeScript and JavaScript and scip-go for Go, which read it and run none of it,
 scip-java for Java, which compiles it with javac alone, scip-java for Kotlin
 again, with its Kotlin analysis and the classes javac built of the Java,
@@ -340,6 +344,7 @@ fn request(mut args: impl Iterator<Item = OsString>) -> Request {
         (Some("--help" | "-h"), None) => Request::Help,
         (Some("index"), None) => Request::Index { precise: false },
         (Some("index"), Some(flag)) if flag == "--precise" => Request::Index { precise: true },
+        (Some("index"), Some(flag)) if flag == "--help" || flag == "-h" => Request::Help,
         (Some("status"), None) => Request::Status,
         (Some("languages"), None) => Request::Languages,
         (Some("links"), path) => Request::Links(path),
@@ -1287,6 +1292,8 @@ mod tests {
         assert_eq!(asked(&["--version"]), Request::Version);
         assert_eq!(asked(&["-V"]), Request::Version);
         assert_eq!(asked(&["--help"]), Request::Help);
+        assert_eq!(asked(&["index", "--help"]), Request::Help);
+        assert_eq!(asked(&["index", "-h"]), Request::Help);
         assert_eq!(asked(&["-h"]), Request::Help);
         assert_eq!(asked(&["index"]), Request::Index { precise: false });
         assert_eq!(

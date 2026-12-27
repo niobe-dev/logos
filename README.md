@@ -88,7 +88,11 @@ with is added without rebuilding it: a description and the WebAssembly build of 
 grammar, placed in `~/.config/logos/languages/`, have its files' functions, types and namespaces
 read as parts (`logos languages` lists them), and a SCIP indexer the description names joins its
 uses to them; the format is in
-[`docs/languages.md`](docs/languages.md). `logos --help` lists every command.
+[`docs/languages.md`](docs/languages.md). `logos index --precise` runs code the repository holds —
+rust-analyzer's cargo build runs its build scripts, its procedural macros and what its
+`.cargo/config.toml` names, a `rustc-wrapper` among them — so ask for it only in a repository you
+would build; [`docs/precise.md`](docs/precise.md) says what each indexer runs. `logos --help` lists
+every command.
 
 ## Installing
 

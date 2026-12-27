@@ -157,6 +157,8 @@ of its own, and ended past fifteen minutes. It runs with Logos's environment, `P
 absolute entries. What it writes inside the repository is its own doing, so run it in `"work"`
 where it can be told where the repository is.
 
+[What `logos index --precise` runs](precise.md) says what every indexer runs.
+
 ## Where to get a grammar
 
 Many grammar projects publish a `tree-sitter-<name>.wasm` with each release. You can also build

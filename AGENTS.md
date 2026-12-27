@@ -52,7 +52,10 @@ review cites, and the order a change is made in — make it work, then make it r
 are the workflow and the reviewers that encode both, for an agent working in this tree;
 `docs/records.md` is the format of a record file — the TOML header between `+++` lines, its keys
 and bounds, the markdown body, and what a reader does with a kind, a key or a version it does not
-know — which `decision.rs` and `anchor.rs` hold the values of.
+know — which `decision.rs` and `anchor.rs` hold the values of; `docs/precise.md` is what each
+indexer `index --precise` runs takes of the repository — rust-analyzer's cargo build running its
+build scripts, procedural macros and `.cargo/config.toml`, the others none of its code — which the
+help says too and `tests/cli.rs` holds.
 
 - **`crates/niobe-logos-core/`** — the shared vocabulary. `provenance.rs` is where a fact came
   from — `Derived` from the code itself, `Recorded` from something that happened, `Asserted` by an
