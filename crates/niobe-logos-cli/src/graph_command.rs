@@ -15,7 +15,7 @@ use std::fmt::Write as _;
 
 use niobe_logos_proto::answer::{Boxes, Drawing, DrawnGraph, GraphRead, Matrix};
 use niobe_logos_proto::ask;
-use niobe_logos_proto::budget::MOST;
+use niobe_logos_proto::budget::{Json, MOST};
 
 use crate::attention_command::grouped;
 use crate::drawing::{self, Drawn};
@@ -42,14 +42,14 @@ pub(crate) fn run_graph(asked: Option<&OsStr>, json: bool) -> Result<String, Fai
         text.push('\n');
         return Ok(text);
     }
-    let graph = answering::graph(&asked)?;
+    let graph = answering::graph::<Json>(&asked)?;
     Ok(written(&graph, &drawing::drawn(&graph)))
 }
 
 /// The level `asked` names, read and drawn: the answer `logos serve` gives
 /// a program that paints the level itself.
 pub(crate) fn drawn(asked: &ask::Graph) -> Result<DrawnGraph, Failure> {
-    let graph = answering::graph(asked)?;
+    let graph = answering::graph::<Json>(asked)?;
     let drawing = drawing::drawn(&graph).drawing;
     Ok(DrawnGraph { graph, drawing })
 }

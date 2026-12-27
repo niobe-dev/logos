@@ -8,12 +8,15 @@
 use std::io;
 
 use niobe_logos_cli::lines::{self, INVALID_PARAMS, METHOD_NOT_FOUND, Refusal};
+use niobe_logos_core::printable::{Shape, defuse};
 use niobe_logos_proto::ask::{self, ServeDecide};
+use niobe_logos_proto::budget::Json;
 use niobe_logos_proto::{DECIDE_SCHEMA, GRAPH_SCHEMA, NODE_SCHEMA};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
+use crate::shown::{self, Shown};
 use crate::{Failure, answering, driving, failed, graph_command, sessioning};
 
 /// The protocol versions this server speaks, the newest first: the one a
@@ -151,10 +154,10 @@ fn call(params: Value) -> Result<Value, Refusal> {
             })
             .and_then(written),
         "node" => argued::<ask::Node>(arguments)
-            .and_then(|asked| answering::node(&asked).map_err(|why| why.why))
+            .and_then(|asked| answering::node::<Shown>(&asked).map_err(|why| why.why))
             .and_then(written),
         "graph" => argued::<ask::Graph>(arguments)
-            .and_then(|asked| answering::graph(&asked).map_err(|why| why.why))
+            .and_then(|asked| answering::graph::<Shown>(&asked).map_err(|why| why.why))
             .and_then(written),
         _ => {
             return Err(Refusal::new(
@@ -163,10 +166,21 @@ fn call(params: Value) -> Result<Value, Refusal> {
             ));
         }
     };
-    Ok(match answered {
+    Ok(tool_result(answered))
+}
+
+/// A tool's result as MCP carries it: the answer's JSON text, or why it
+/// failed marked as an error, shown as the terminal shows it, since a
+/// failure can name what the repository holds and not every one is made
+/// with its names already shown so.
+fn tool_result(answered: Result<String, String>) -> Value {
+    match answered {
         Ok(text) => json!({ "content": [{ "type": "text", "text": text }], "isError": false }),
-        Err(why) => json!({ "content": [{ "type": "text", "text": why }], "isError": true }),
-    })
+        Err(why) => json!({
+            "content": [{ "type": "text", "text": defuse(&why, Shape::Lines, usize::MAX) }],
+            "isError": true,
+        }),
+    }
 }
 
 /// A tool's arguments read as the shape it takes, or why not in words.
@@ -175,8 +189,10 @@ fn argued<T: DeserializeOwned>(arguments: Value) -> Result<T, String> {
         .map_err(|why| format!("the arguments are not what the tool takes: {why}"))
 }
 
+/// A tool's answer as the JSON text the agent reads, every string in it
+/// shown as the terminal shows it ([`shown`]).
 fn written(answer: impl Serialize) -> Result<String, String> {
-    serde_json::to_string(&answer).map_err(|why| why.to_string())
+    shown::to_string(&answer).map_err(|why| why.to_string())
 }
 
 /// The answer to one `logos serve` request.
@@ -187,8 +203,8 @@ fn serve(method: &str, params: Value) -> Result<Value, Refusal> {
             answering::decide(asked, by).map(as_value)
         }
         "committed" => sessioning::link(&parameters(params)?).map(as_value),
-        "node" => answering::node(&parameters(params)?).map(as_value),
-        "graph" => answering::graph(&parameters(params)?).map(as_value),
+        "node" => answering::node::<Json>(&parameters(params)?).map(as_value),
+        "graph" => answering::graph::<Json>(&parameters(params)?).map(as_value),
         "drawn" => graph_command::drawn(&parameters(params)?).map(as_value),
         "marks" => answering::marks(&parameters(params)?).map(as_value),
         _ => {
@@ -217,4 +233,19 @@ fn parameters<T: DeserializeOwned>(params: Value) -> Result<T, Refusal> {
 
 fn as_value(answer: impl Serialize) -> Result<Value, Refusal> {
     serde_json::to_value(answer).map_err(|why| Refusal::new(lines::INTERNAL_ERROR, why.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failure_naming_a_direction_mark_is_shown_with_the_mark_and_its_lines_kept() {
+        let result = tool_result(Err("`src/a\u{202e}b.rs` failed:\nread\u{1b}[31m".to_owned()));
+        assert_eq!(result["isError"], true);
+        assert_eq!(
+            result["content"][0]["text"],
+            "`src/a\\u{202e}b.rs` failed:\nread\\u{1b}[31m"
+        );
+    }
 }

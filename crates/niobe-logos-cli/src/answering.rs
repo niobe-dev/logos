@@ -31,7 +31,7 @@ use niobe_logos_proto::answer::{
     TokenRow, Totals, Unread, Work, WorkRow,
 };
 use niobe_logos_proto::ask::{self, By};
-use niobe_logos_proto::budget::Spend;
+use niobe_logos_proto::budget::{Measure, Spend};
 use niobe_logos_records::written_time;
 use niobe_logos_repo::{Added, Limits, Root};
 
@@ -272,8 +272,9 @@ fn children(tree: &Tree, id: &NodeId, sources: &Sources, stand: &Stand<'_>) -> V
         .collect()
 }
 
-/// The part `asked` names, read through each of its facets.
-pub(crate) fn node(asked: &ask::Node) -> Result<NodeRead, Failure> {
+/// The part `asked` names, read through each of its facets, each entry
+/// measured against the budget as `M` says the answer is written.
+pub(crate) fn node<M: Measure>(asked: &ask::Node) -> Result<NodeRead, Failure> {
     let mut read = read()?;
     let sources = sources(&mut read)?;
     let tree = read.graph.tree();
@@ -311,7 +312,7 @@ pub(crate) fn node(asked: &ask::Node) -> Result<NodeRead, Failure> {
     // The decisions first, to half the budget, since they are what no
     // reading of the code gives back; then what the code holds and uses;
     // then more decisions with whatever is left.
-    let mut spend = Spend::new(asked.budget);
+    let mut spend = Spend::<M>::measured(asked.budget);
     let half = spend.tokens() / 2;
     let (mut shown, rest) = spend.fill_below(all, half);
     let (children, children_left) = spend.fill(children);
@@ -790,8 +791,8 @@ fn tier(loaded: &Loaded, graph: &Graph) -> Tier {
 }
 
 /// The parts directly under the part `asked` names and the links between
-/// them.
-pub(crate) fn graph(asked: &ask::Graph) -> Result<GraphRead, Failure> {
+/// them, each entry measured as `M` says the answer is written.
+pub(crate) fn graph<M: Measure>(asked: &ask::Graph) -> Result<GraphRead, Failure> {
     let mut read = read()?;
     let sources = sources(&mut read)?;
     let stand = standing(&sources.now, &read.here.root);
@@ -817,7 +818,7 @@ pub(crate) fn graph(asked: &ask::Graph) -> Result<GraphRead, Failure> {
 
     // The parts first, to half the budget, so a level is never all links
     // between parts it does not list; then the links; then more parts.
-    let mut spend = Spend::new(asked.budget);
+    let mut spend = Spend::<M>::measured(asked.budget);
     let half = spend.tokens() / 2;
     let (mut kept_parts, rest) = spend.fill_below(parts, half);
     let (links, links_left) = spend.fill(links);

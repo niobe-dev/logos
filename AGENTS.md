@@ -63,7 +63,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   raw; `printable.rs` is the one way text from a repository is printed or handed on — each
   control, escape, direction mark and invisible character shown as `\u{..}`, each byte that is
   not UTF-8 as `\x{..}`, a line break and a tab kept only where the text is shown over lines,
-  and the whole cut at a stated length saying how many bytes were left out; `label.rs` is a short lowercase name a rule, a namespace or a key is called by; `ids.rs`
+  and the whole cut at a stated length saying how many bytes were left out, by one rule
+  (`acts`) and one mark (`mark`) every place that hands such text on uses; `label.rs` is a short lowercase name a rule, a namespace or a key is called by; `ids.rs`
   is a model's and a session's id as a harness spelled them, a commit's full name, and a SHA-256
   digest written with its algorithm; `path.rs` is a path inside the repository read by its parts,
   the empty path being the root, refused where it climbs, is absolute or holds a control
@@ -960,7 +961,9 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   refusing a key it does not hold, and `budget.rs`, the tokens an answer may take — four bytes of
   its JSON a token, rounded up, said in every answer — and `Spend`, which cuts a list at the first
   entry past what is left and hands the rest back, so a list is a prefix of what was ordered and
-  what was cut is counted. Depends on no workspace crate, on serde and on `serde_json`, whose
+  what was cut is counted, each entry measured as the answer it is in is written (`Measure`:
+  serde's own JSON, or the JSON `logos mcp` writes with marks, so a budget says what was handed
+  on). Depends on no workspace crate, on serde and on `serde_json`, whose
   `preserve_order` keeps an object's keys in the order they were read. The JSON Schemas under
   `schema/` at the root describe the same shapes; the tools' argument schemas are bundled from
   there, and `tests/schema.rs` holds every shape, with every field and with none it may leave
@@ -1322,7 +1325,11 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   `serving.rs` is `logos mcp` — the
   protocol versions it speaks, the instructions the harness shows the model, the three tools with
   their argument schemas as published less their file's own name, and a tool's failure as an
-  error result the agent reads — and `logos serve`, whose `decide` also takes who decided and
+  error result the agent reads, every answer and failure written through `shown.rs`, which shows
+  each string's controls, direction marks and invisible characters — every key's too — as the
+  terminal output shows them, a line break and a tab kept, and measures each entry against its
+  budget so — and `logos serve`, which hands text on as it was, for a program that names a part
+  back by it and shows it through a text layer of its own, whose `decide` also takes who decided and
   whose `drawn` answers a level with its drawing, for a program that paints it, and whose
   `marks` answers the decisions standing on one file and on each part of it by the lines the part
   spans (`answering::marks`, `deciding::marked`), the records alone read, for an editor's gutter.
@@ -1351,7 +1358,9 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   cannot take one; with `--user`, through `claude mcp add -s user` and `codex mcp add`, never by
   writing a user's settings. `tests/mcp.rs` replays a session Claude Code held with the server,
   recorded in `tests/fixtures/mcp/` — whose README says how — line for line against the answers
-  it was given, the agent's edit made between its calls as it was, and runs `serve` for where a
+  it was given, the agent's edit made between its calls as it was, plants every direction mark in
+  a decision and a file name and holds each tool's answer to showing them as marks, counted at
+  that length, while `serve` hands them on as they were, and runs `serve` for where a
   decision lands, the provenance it is quoted with, a part past its budget and a level asked
   drawn, `mcp` for a line no
   request fits in, and `init` on files it adds to, files it leaves alone and stand-in CLIs.

@@ -21,7 +21,7 @@ use niobe_logos_proto::answer::{
     WorkRow,
 };
 use niobe_logos_proto::ask;
-use niobe_logos_proto::budget::MOST;
+use niobe_logos_proto::budget::{Json, MOST};
 
 use crate::attention_command::grouped;
 use crate::{Failure, PATH_SHOWN, answering, failed};
@@ -43,7 +43,7 @@ pub(crate) fn run_node(asked: Option<&OsStr>, json: bool) -> Result<String, Fail
                 .ok_or_else(|| failed("a part is named in UTF-8"))
         })
         .transpose()?;
-    let read = answering::node(&ask::Node {
+    let read = answering::node::<Json>(&ask::Node {
         part,
         budget: Some(MOST),
     })?;

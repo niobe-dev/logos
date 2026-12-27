@@ -24,6 +24,7 @@ mod reading_command;
 mod registering;
 mod serving;
 mod sessioning;
+mod shown;
 
 use std::ffi::OsString;
 use std::fmt;

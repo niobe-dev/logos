@@ -646,6 +646,92 @@ fn an_answer_past_its_budget_is_cut_and_says_what_it_left_out() {
     );
 }
 
+/// The direction marks — embeddings, overrides and isolates, and the two
+/// marks — each of which makes text read otherwise than its bytes.
+const DIRECTION: [char; 11] = [
+    '\u{200e}', '\u{200f}', '\u{202a}', '\u{202b}', '\u{202c}', '\u{202d}', '\u{202e}', '\u{2066}',
+    '\u{2067}', '\u{2068}', '\u{2069}',
+];
+
+/// Whether `text` holds a direction mark as itself.
+fn raw_mark(text: &str) -> bool {
+    text.chars().any(|c| DIRECTION.contains(&c))
+}
+
+#[test]
+fn direction_marks_a_record_or_a_file_name_brings_reach_an_agent_shown_as_marks() {
+    let scratch = units();
+    let planted: String = DIRECTION.iter().collect();
+    let name = format!("src/note{planted}.rs");
+    scratch.write(&name, b"pub fn noted() {}\n");
+    scratch.commit_all();
+    let mut server = Server::start(&scratch, "mcp");
+    let what = format!("Keep {planted}minutes whole.");
+    let decided = server.ask(&tool_call(
+        1,
+        "decide",
+        &json!({ "what": what, "why": planted, "about": "src/time.rs" }),
+    ));
+    assert_eq!(decided["result"]["isError"], false, "{decided}");
+
+    for (id, tool, arguments) in [
+        (2, "node", json!({ "part": "src" })),
+        (3, "node", json!({ "part": "src/time.rs" })),
+        (4, "graph", json!({ "at": "src" })),
+    ] {
+        let reply = server.ask(&tool_call(id, tool, &arguments));
+        let text = reply["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{tool} answered: {reply}"));
+        assert!(
+            !raw_mark(text),
+            "{tool} {arguments} carries a mark as itself: {text:?}"
+        );
+        // A mark shown is a backslash, which the answer's JSON escapes.
+        let shown = if id == 3 {
+            r"Keep \\u{200e}"
+        } else {
+            r"note\\u{200e}"
+        };
+        assert!(
+            text.contains(shown),
+            "{tool} {arguments} shows the marks: {text}"
+        );
+    }
+
+    let read = server.ask(&tool_call(5, "node", &json!({ "part": "src/time.rs" })));
+    let answer = tool_answer(&read);
+    let quoted = answer.to_string();
+    for mark in DIRECTION {
+        let shown = format!("\\u{{{:x}}}", u32::from(mark));
+        assert!(quoted.contains(&shown), "{shown} is in {quoted}");
+    }
+    let budget = &answer["budget"];
+    assert!(
+        budget["used"].as_u64() <= budget["tokens"].as_u64(),
+        "{budget}"
+    );
+
+    let missing = format!("src/gone{planted}.rs");
+    let refused = server.ask(&tool_call(6, "node", &json!({ "part": missing })));
+    assert_eq!(refused["result"]["isError"], true, "{refused}");
+    assert!(
+        !raw_mark(&refused.to_string()),
+        "a failure is shown so too: {refused}"
+    );
+
+    let mut serve = Server::start(&scratch, "serve");
+    let raw = serve.ask(&serve_request(1, "node", &json!({ "part": "src/time.rs" })));
+    assert!(
+        raw_mark(&raw["result"].to_string()),
+        "a program that draws the text itself is handed it as it was: {raw}"
+    );
+    assert!(
+        raw["result"]["budget"]["used"].as_u64() < budget["used"].as_u64(),
+        "a mark is counted as the agent reads it, longer than the character: {budget} {raw}"
+    );
+}
+
 #[test]
 fn a_graph_says_which_code_no_language_reads_and_leaves_it_out_when_there_is_none() {
     let scratch = units();

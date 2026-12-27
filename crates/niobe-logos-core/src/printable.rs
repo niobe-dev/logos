@@ -76,8 +76,7 @@ impl Out {
     fn push_str(&mut self, text: &str, shape: Shape) -> bool {
         for character in text.chars() {
             let fitted = if acts(character, shape) {
-                let mark = format!("\\u{{{:x}}}", u32::from(character));
-                self.push_mark(&mark, character.len_utf8())
+                self.push_mark(&mark(character), character.len_utf8())
             } else {
                 self.push_mark(character.encode_utf8(&mut [0; 4]), character.len_utf8())
             };
@@ -112,9 +111,18 @@ impl Out {
     }
 }
 
+/// How `character` is shown where it [`acts`]: `\u{1b}`, its code point
+/// in hexadecimal.
+#[must_use]
+pub fn mark(character: char) -> String {
+    format!("\\u{{{:x}}}", u32::from(character))
+}
+
 /// Whether `character` acts on a terminal, or makes text read otherwise
-/// than its characters, where text has `shape`.
-const fn acts(character: char, shape: Shape) -> bool {
+/// than its characters, where text has `shape`: the one rule every place
+/// that hands a repository's text on shows such a character by.
+#[must_use]
+pub const fn acts(character: char, shape: Shape) -> bool {
     match character {
         '\n' | '\t' => matches!(shape, Shape::Line),
         // C0 controls, DEL and the C1 controls a terminal reads as escapes.

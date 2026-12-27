@@ -10,6 +10,9 @@
 //! The rule is stated in every answer ([`Budget::counted_as`]) so that a
 //! client that counts otherwise knows what the figure is.
 
+use std::io;
+use std::marker::PhantomData;
+
 use serde::{Deserialize, Serialize};
 
 /// The budget where none is asked for.
@@ -37,21 +40,70 @@ pub struct Budget {
     pub counted_as: String,
 }
 
-/// A budget being spent, entry by entry.
+/// How many bytes an entry takes as the answer it is in is written.
+///
+/// An answer written otherwise than serde's own JSON — one whose text is
+/// shown with marks where it holds characters that read otherwise than
+/// they are — is measured as it is written, so that what its budget says
+/// it used is what was handed on.
+pub trait Measure {
+    /// The bytes `entry` takes, or `None` where it cannot be written.
+    fn bytes<T: Serialize + ?Sized>(entry: &T) -> Option<usize>;
+}
+
+/// An entry measured as serde writes it as JSON.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Json;
+
+impl Measure for Json {
+    fn bytes<T: Serialize + ?Sized>(entry: &T) -> Option<usize> {
+        let mut counted = Counted::default();
+        serde_json::to_writer(&mut counted, entry).ok()?;
+        Some(counted.0)
+    }
+}
+
+/// A writer that keeps nothing but how many bytes were written to it.
+#[derive(Debug, Default)]
+pub struct Counted(pub usize);
+
+impl io::Write for Counted {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0 = self.0.saturating_add(bytes.len());
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// A budget being spent, entry by entry, each measured by `M`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Spend {
+pub struct Spend<M = Json> {
     tokens: u32,
     used: u32,
+    measure: PhantomData<fn() -> M>,
 }
 
 impl Spend {
     /// A budget of `asked` tokens, [`DEFAULT`] where none, held between
-    /// [`LEAST`] and [`MOST`].
+    /// [`LEAST`] and [`MOST`], each entry measured as serde's JSON.
     #[must_use]
     pub fn new(asked: Option<u32>) -> Self {
+        Self::measured(asked)
+    }
+}
+
+impl<M: Measure> Spend<M> {
+    /// A budget of `asked` tokens as [`Spend::new`] holds it, each entry
+    /// measured by `M`.
+    #[must_use]
+    pub fn measured(asked: Option<u32>) -> Self {
         Self {
             tokens: asked.unwrap_or(DEFAULT).clamp(LEAST, MOST),
             used: 0,
+            measure: PhantomData,
         }
     }
 
@@ -65,7 +117,7 @@ impl Spend {
     /// Spends what `entry` takes where that leaves no more than `ceiling`
     /// tokens spent, nor more than the budget; says whether it did.
     pub fn take_below<T: Serialize>(&mut self, entry: &T, ceiling: u32) -> bool {
-        let cost = tokens(entry);
+        let cost = tokens_by::<M, T>(entry);
         match self.used.checked_add(cost) {
             Some(used) if used <= self.tokens.min(ceiling) => {
                 self.used = used;
@@ -120,8 +172,15 @@ impl Spend {
 /// entry that cannot be written as JSON takes the whole of any budget.
 #[must_use]
 pub fn tokens<T: Serialize>(entry: &T) -> u32 {
-    serde_json::to_vec(entry).map_or(u32::MAX, |bytes| {
-        u32::try_from(bytes.len().div_ceil(4)).unwrap_or(u32::MAX)
+    tokens_by::<Json, T>(entry)
+}
+
+/// The tokens `entry` takes as `M` measures it: its bytes over four,
+/// rounded up, and the whole of any budget where it cannot be written.
+#[must_use]
+pub fn tokens_by<M: Measure, T: Serialize + ?Sized>(entry: &T) -> u32 {
+    M::bytes(entry).map_or(u32::MAX, |bytes| {
+        u32::try_from(bytes.div_ceil(4)).unwrap_or(u32::MAX)
     })
 }
 
