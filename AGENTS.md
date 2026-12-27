@@ -1426,7 +1426,10 @@ help says too and `tests/cli.rs` holds.
   refers to that local, and best effort under `parameter-name` where only the syntax read the
   file; and each value a call passes, `passes` from the part calling, known as the call is known,
   the call matched to the syntax's by its file, line and the name it calls, the first use of a
-  name on a line to the first call of it written there, and its arguments bound by `bound`.
+  name on a line to the first call of it written there, and its arguments bound by `bound`; the
+  parameters each file's tree holds are read once for both (`Placed`), only the calls of a name
+  some function with parameters has are kept to match, and each calling part's file is found
+  once however many calls it makes.
   `tests/graph.rs` builds it for the scip crate's `calls` fixture and holds its callers and its
   links under `src` to the README's tables, the syntax tier's callers beside them, its
   parameters' uses and the values passed them on either tier to the README's table of them, and a
@@ -1538,7 +1541,9 @@ help says too and `tests/cli.rs` holds.
   warm index — the index opened and brought up to date with the files, the graph it kept read back
   and the card — against 100 ms, the median of 31, and reports beside them what loading the index
   and building the graph took, and building and keeping it, which a command pays once after any
-  file changed;
+  file changed; `tests/graph_budget.rs` holds the graph of a copy of this repository's Rust files
+  built from the stores the index read back against 100 ms, and the graph it kept read back with
+  its stores against 60 ms, each the median of 31;
   `tests/serve_budget.rs` times `logos serve` answering on a warm index of a copy of this
   repository's Rust files, from the request written to the answer read — `node` and `drawn` of
   the root and of a crate, each asked again of a server that kept what it read, against 200 ms, and `decide`, its record on disk, against 250 ms, each
@@ -1811,7 +1816,8 @@ Where tests live:
   each import took 14 and 18 times as long. `niobe-logos-cli/tests/index_budget.rs` holds indexing to absolute
   budgets, the fastest of three cold runs and the median of eleven after a save, and
   `tests/card_budget.rs` a card from a warm index to 10 ms and one read as the command reads it to
-  100 ms, each the median of 31, and
+  100 ms, each the median of 31, `tests/graph_budget.rs` the graph built after a file changed
+  and the graph kept read back to theirs, and
   `tests/serve_budget.rs`, `tests/history_budget.rs` and `tests/attention_budget.rs` what
   `logos serve` answers, the history after a commit and attention over Niobe's store to theirs;
   `tests/index_linear.rs` holds a million-line index to a ratio of 8 against a quarter of it.
@@ -1834,6 +1840,7 @@ cargo test --release -p niobe-logos-cli --test join_linear
 cargo test --release -p niobe-logos-cli --test index_linear
 cargo test --release -p niobe-logos-cli --test index_budget
 cargo test --release -p niobe-logos-cli --test card_budget
+cargo test --release -p niobe-logos-cli --test graph_budget
 cargo test --release -p niobe-logos-cli --test serve_budget
 cargo test --release -p niobe-logos-cli --test history_budget
 cargo test --release -p niobe-logos-cli --test attention_budget

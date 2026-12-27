@@ -182,6 +182,11 @@ const TIMED: &[Timed] = &[
     },
     Timed {
         package: "niobe-logos-cli",
+        binary: "graph_budget",
+        held: Held::Budget,
+    },
+    Timed {
+        package: "niobe-logos-cli",
         binary: "serve_budget",
         held: Held::Budget,
     },

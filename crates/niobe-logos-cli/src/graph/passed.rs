@@ -11,7 +11,7 @@
 //! on a line to the first call of it written there and so on, and its
 //! arguments are bound as [`bound`] binds them.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use niobe_logos_core::link::{Known, LinkKind, Route, Use};
 use niobe_logos_core::node::{NodeId, NodeKind, Tree};
@@ -21,16 +21,35 @@ use niobe_logos_syntax::{Call, Parameter, Rule, bound};
 
 use super::File;
 
-/// The parameters of `file` the tree holds, each under its function there
-/// rather than as one an earlier file named.
-fn placed<'f>(file: &File<'f>, tree: &Tree) -> Vec<&'f Parameter> {
-    let at = NodeId::Path(file.path.clone());
-    file.items
-        .parameters()
-        .unwrap_or_default()
-        .iter()
-        .filter(|parameter| tree.child_holding(&at, &id(parameter.symbol())).is_some())
-        .collect()
+/// The parameters of each file the tree holds, in the order of the files,
+/// each under its function there rather than as one an earlier file named.
+/// Read once per graph, since the uses of the parameters and the arguments
+/// bound to them both start from it.
+pub(super) struct Placed<'f> {
+    each: Vec<Vec<&'f Parameter>>,
+}
+
+impl<'f> Placed<'f> {
+    pub(super) fn of(files: &[File<'f>], tree: &Tree) -> Self {
+        let each = files
+            .iter()
+            .map(|file| {
+                let at = NodeId::Path(file.path.clone());
+                file.items
+                    .parameters()
+                    .unwrap_or_default()
+                    .iter()
+                    .filter(|parameter| tree.child_holding(&at, &id(parameter.symbol())).is_some())
+                    .collect()
+            })
+            .collect();
+        Self { each }
+    }
+
+    /// The parameters of the file at `at` among the files read.
+    pub(super) fn in_file(&self, at: usize) -> &[&'f Parameter] {
+        self.each.get(at).map_or(&[], Vec::as_slice)
+    }
 }
 
 fn id(symbol: &Symbol) -> NodeId {
@@ -49,11 +68,11 @@ fn reference(parameter: &Parameter, line: usize, known: Known) -> Use {
     }
 }
 
-/// The uses of `file`'s parameters the compiler's `document` names: each
+/// The uses of a file's `parameters` the compiler's `document` names: each
 /// reference to a local it defines where a parameter's name is written.
-pub(super) fn exact(file: &File<'_>, document: &Document, tree: &Tree, uses: &mut Vec<Use>) {
+pub(super) fn exact(parameters: &[&Parameter], document: &Document, uses: &mut Vec<Use>) {
     let mut on_line: HashMap<usize, Vec<&Parameter>> = HashMap::new();
-    for parameter in placed(file, tree) {
+    for &parameter in parameters {
         on_line
             .entry(parameter.name().line())
             .or_default()
@@ -85,12 +104,12 @@ pub(super) fn exact(file: &File<'_>, document: &Document, tree: &Tree, uses: &mu
     }
 }
 
-/// The uses of `file`'s parameters the syntax read, best effort.
-pub(super) fn best_effort(file: &File<'_>, tree: &Tree, uses: &mut Vec<Use>) {
+/// The uses of a file's `parameters` the syntax read, best effort.
+pub(super) fn best_effort(parameters: &[&Parameter], uses: &mut Vec<Use>) {
     let Some(label) = Rule::ParameterName.label() else {
         return;
     };
-    for parameter in placed(file, tree) {
+    for &parameter in parameters {
         uses.extend(
             parameter
                 .uses()
@@ -101,25 +120,45 @@ pub(super) fn best_effort(file: &File<'_>, tree: &Tree, uses: &mut Vec<Use>) {
 }
 
 /// Each argument of a call among `uses` bound to the parameter of the
-/// callee it reaches, as `passes` from the part calling.
-pub(super) fn passes(files: &[File<'_>], tree: &Tree, uses: &[Use]) -> Vec<Use> {
+/// callee it reaches, as `passes` from the part calling. Only the calls
+/// of a name some function with parameters has are kept to be matched,
+/// and the file of each part calling is found once however many calls
+/// it makes.
+pub(super) fn passes(
+    files: &[File<'_>],
+    placed: &Placed<'_>,
+    tree: &Tree,
+    uses: &[Use],
+) -> Vec<Use> {
     let mut callees: HashMap<&Symbol, Vec<&Parameter>> = HashMap::new();
-    let mut calls: HashMap<(&RepoPath, usize, &str), Vec<&Call>> = HashMap::new();
-    for file in files {
-        for parameter in placed(file, tree) {
-            callees
-                .entry(parameter.function())
-                .or_default()
-                .push(parameter);
-        }
+    for &parameter in placed.each.iter().flatten() {
+        callees
+            .entry(parameter.function())
+            .or_default()
+            .push(parameter);
+    }
+    if callees.is_empty() {
+        return Vec::new();
+    }
+    let names: HashSet<&str> = callees
+        .keys()
+        .map(|function| function.name().as_str())
+        .collect();
+    let mut file_at: HashMap<&RepoPath, usize> = HashMap::with_capacity(files.len());
+    let mut calls: HashMap<(usize, usize, &str), Vec<&Call>> = HashMap::new();
+    for (at, file) in files.iter().enumerate() {
+        file_at.insert(file.path, at);
         for call in file.items.calls() {
-            calls
-                .entry((file.path, call.line(), call.name()))
-                .or_default()
-                .push(call);
+            if names.contains(call.name()) {
+                calls
+                    .entry((at, call.line(), call.name()))
+                    .or_default()
+                    .push(call);
+            }
         }
     }
-    let mut taken: HashMap<(&RepoPath, usize, &str), usize> = HashMap::new();
+    let mut calling: HashMap<&NodeId, Option<usize>> = HashMap::new();
+    let mut taken: HashMap<(usize, usize, &str), usize> = HashMap::new();
     let mut passed = Vec::new();
     for one in uses.iter().filter(|one| one.kind == LinkKind::Calls) {
         let NodeId::Symbol(function) = &one.to else {
@@ -128,10 +167,13 @@ pub(super) fn passes(files: &[File<'_>], tree: &Tree, uses: &[Use]) -> Vec<Use> 
         let Some(parameters) = callees.get(function.as_ref()) else {
             continue;
         };
-        let (Some(line), Some(path)) = (one.line, file_of(tree, &one.from)) else {
+        let file = *calling.entry(&one.from).or_insert_with(|| {
+            file_of(tree, &one.from).and_then(|path| file_at.get(path).copied())
+        });
+        let (Some(line), Some(file)) = (one.line, file) else {
             continue;
         };
-        let key = (path, line, function.name().as_str());
+        let key = (file, line, function.name().as_str());
         let rank = taken.entry(key).or_default();
         let Some(call) = calls.get(&key).and_then(|here| here.get(*rank)) else {
             continue;

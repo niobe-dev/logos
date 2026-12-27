@@ -405,7 +405,8 @@ pub fn build_with(
     let schemas = generated::Schemas::of(files, compiled, generated, &tree);
     let mut uses = Vec::new();
     let mut guessed: BTreeSet<&RepoPath> = BTreeSet::new();
-    for file in files {
+    let placed = passed::Placed::of(files, &tree);
+    for (at, file) in files.iter().enumerate() {
         match compiled.get(file.path) {
             Some(read) if read.content == file.content => {
                 counts.compiled = counts.compiled.saturating_add(1);
@@ -420,12 +421,12 @@ pub fn build_with(
                     lines: &lines,
                 };
                 exact(file, read.document, &joining, &mut uses, &mut counts);
-                passed::exact(file, read.document, &tree, &mut uses);
+                passed::exact(placed.in_file(at), read.document, &mut uses);
             }
             Some(_) | None => {
                 counts.best_effort = counts.best_effort.saturating_add(1);
                 guessed.insert(file.path);
-                passed::best_effort(file, &tree, &mut uses);
+                passed::best_effort(placed.in_file(at), &mut uses);
             }
         }
     }
@@ -451,7 +452,7 @@ pub fn build_with(
     uses.extend(imported_paths(files, compiled, &parts, &aliased));
     uses.extend(http_paths(files, &parts));
     uses.extend(jni::uses(files, &parts));
-    let passes = passed::passes(files, &tree, &uses);
+    let passes = passed::passes(files, &placed, &tree, &uses);
     uses.extend(passes);
     Ok(Graph { tree, uses, counts })
 }
