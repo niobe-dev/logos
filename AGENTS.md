@@ -900,7 +900,7 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
 - **`crates/niobe-logos-scip/`** — the compiler tier: what a SCIP indexer such as `rust-analyzer
   scip` wrote of a repository, read as hostile, since the indexer ran the repository's own build.
   Depends on `niobe-logos-core` only. `wire.rs` is as much of the protocol buffer wire format as
-  SCIP uses, every length held to the bytes left, a number of more than ten bytes or a group
+  SCIP uses, every length held to the bytes left, a number of more than ten bytes or past 64 bits or a group
   refusing the whole file with where. `lib.rs` is `read`: the indexer's name and version, and each
   document — its path, each occurrence's line, column, symbol and whether it defines, imports or
   uses it there, and which symbols implement which — a symbol local to a function kept apart,

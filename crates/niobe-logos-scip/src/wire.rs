@@ -6,8 +6,8 @@
 //!
 //! A SCIP file comes from a program that ran the repository's own build, so
 //! it is read as hostile: a length longer than what follows, a number of
-//! more than ten bytes or a group, which SCIP never writes, refuses the
-//! whole file, saying where.
+//! more than ten bytes or past 64 bits, or a group, which SCIP never
+//! writes, refuses the whole file, saying where.
 
 use crate::ScipError;
 
@@ -78,6 +78,11 @@ impl<'a> Fields<'a> {
                 return Err(self.refused("a number cut short"));
             };
             self.at += 1;
+            // The tenth byte holds the 64th bit alone: any more is a number
+            // a `u64` cannot hold, which the shift would drop unsaid.
+            if shift == 63 && byte & 0x7f > 1 {
+                return Err(self.refused("a number past 64 bits"));
+            }
             value |= u64::from(byte & 0x7f) << shift;
             if byte & 0x80 == 0 {
                 return Ok(value);
@@ -193,6 +198,31 @@ mod tests {
         ];
         assert!(Fields::new(&long, 0).next().is_err());
         assert!(Fields::new(&[0x0b], 0).next().is_err());
+    }
+
+    #[test]
+    fn a_tenth_byte_past_sixty_four_bits_is_refused_where_it_is_and_the_widest_reads() {
+        let widest = [
+            0x08, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01,
+        ];
+        let (_, _, read) = Fields::new(&widest, 0)
+            .next()
+            .expect("whole")
+            .expect("a field");
+        assert_eq!(read, Value::Varint(u64::MAX));
+        for tenth in [0x02, 0x7f] {
+            let mut past = widest;
+            past[10] = tenth;
+            assert_eq!(
+                Fields::new(&past, 100).next(),
+                Err(ScipError::Malformed {
+                    at: 111,
+                    what: "a number past 64 bits"
+                }),
+                "a tenth byte of {tenth:#x}"
+            );
+            assert_eq!(packed(&past[1..], 4), None, "nor read packed");
+        }
     }
 
     #[test]
