@@ -239,8 +239,9 @@ pub struct AttentionRead {
     pub rule: String,
     /// How the figures are shared out, in words.
     pub said: String,
-    /// Why a source was not read, where one was not; its turns are then in
-    /// no figure.
+    /// Why a source was not read, or not read whole, where one was not: a
+    /// source not read has its turns in no figure, and one read only in
+    /// part has the turns read so far.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unread: Option<String>,
     /// The tokens the part was given itself, per model.

@@ -112,7 +112,8 @@ pub struct Brought {
     pub sources: usize,
     /// The turns read that spent tokens.
     pub turns: usize,
-    /// Why Niobe's store could not be read, where it could not.
+    /// Why Niobe's store could not be read, or read whole, where it could
+    /// not.
     pub unread: Option<String>,
 }
 
@@ -130,7 +131,10 @@ pub fn bring_up_to_date(
     let marks = index.attention_marks(root)?;
     let mark = |source: &str| marks.get(source).cloned();
     let (store, unread) = match niobe::read(root, listed, mark) {
-        Ok(store) => (store, None),
+        Ok(store) => {
+            let partial = store.partial();
+            (store, partial)
+        }
         Err(why) => (niobe::Store::default(), Some(why.0)),
     };
     let mut read = store.read;

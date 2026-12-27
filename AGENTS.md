@@ -1204,8 +1204,10 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   regular file in a `.niobe` that is no link, the file itself no link either, and refused, saying
   why, where git lists it — Niobe keeps `.niobe/` out of git, so a listed store arrived with the
   repository and is no record of this machine — each session's `user_message`, `usage`, `tool_call_start` and `file_change` events
-  from the first of its last turn read, a prompt opening a turn, a change to the agent's own notes
-  (`scope` `agent_memory`) left out, and the CLI conversations Niobe drove; and
+  from the first of its last turn read, at most 100,000 of them a reading — a session with more
+  read on by the next question from the last turn it began, and the attention's `unread` saying
+  in how many sessions it stopped short — a prompt opening a turn, a change to the agent's own
+  notes (`scope` `agent_memory`) left out, and the CLI conversations Niobe drove; and
   `attention/claude.rs` the CLI's transcripts of the repository's root, under `CLAUDE_CONFIG_DIR`
   or `~/.claude`, in the folder named by the root with each character not a letter or digit made
   `-`, all but the conversations Niobe recorded, each a regular file to 256 MiB, a line to 16 MiB,

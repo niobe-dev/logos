@@ -586,3 +586,63 @@ fn a_store_reached_through_a_linked_niobe_directory_is_not_read() {
     let why = read.unread.expect("the store is said to be unread");
     assert!(why.contains("link"), "{why}");
 }
+
+/// Every model's measured tokens in the ledger the turns read add up to.
+fn measured(shared: &Shared) -> BTreeMap<String, Tokens> {
+    shared
+        .ledger()
+        .iter()
+        .map(|(model, entry)| (model.as_str().to_owned(), entry.measured))
+        .collect()
+}
+
+#[test]
+fn a_session_past_the_events_read_at_once_is_said_partial_and_read_on_by_the_next_question() {
+    let baseline = Scratch::new();
+    let config = laid_out(&baseline, true);
+    let (_, before) = shared(&baseline, config);
+
+    let scratch = Scratch::new();
+    let config = laid_out(&scratch, true);
+    let mut store =
+        rusqlite::Connection::open(scratch.repo().join(".niobe/sessions.db")).expect("opens");
+    let added = 60_000_u64;
+    let kept = store.transaction().expect("a transaction");
+    {
+        let mut insert = kept
+            .prepare(
+                "INSERT INTO events (session_id, seq, at, event) VALUES
+                 (2, (SELECT max(seq) + 1 FROM events WHERE session_id = 2), 1798059800000, ?1)",
+            )
+            .expect("prepared");
+        for _ in 0..added {
+            insert
+                .execute([r#"{"type":"user_message"}"#])
+                .expect("kept");
+            insert
+                .execute([format!(
+                    r#"{{"type":"usage","model":"{OPUS}","input":1,"output":2}}"#
+                )])
+                .expect("kept");
+        }
+    }
+    kept.commit().expect("committed");
+    drop(store);
+
+    let first = brought(&scratch, config.clone());
+    let why = first.unread.expect("the reading says it stopped short");
+    assert!(
+        why.contains("100,000 events") && why.contains("1 session"),
+        "{why}"
+    );
+    let (_, shared) = shared(&scratch, config);
+    let mut expected = measured(&before);
+    let opus = expected.entry(OPUS.to_owned()).or_default();
+    opus.input += added;
+    opus.output += 2 * added;
+    assert_eq!(
+        measured(&shared),
+        expected,
+        "the next question read the rest, and nothing twice"
+    );
+}

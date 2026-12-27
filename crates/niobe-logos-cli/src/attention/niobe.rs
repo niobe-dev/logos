@@ -16,7 +16,10 @@
 //! sub-agent's among them, until the next. A change to one of the notes the
 //! agent keeps for itself (`scope` `agent_memory`) is no change to the code. Each session is read from where the last reading left
 //! off: its store is append-only, so the events kept since the last turn
-//! read began are the only ones that can change what was read.
+//! read began are the only ones that can change what was read. A reading
+//! takes at most [`MOST_EVENTS`] of a session's events, from where the last
+//! left off; a session with more is read on by the next, and the reading
+//! says how many sessions it stopped short in.
 //!
 //! Niobe names the CLI's own conversation each session carried on
 //! (`session_meta`'s `backend_session`); the CLI keeps a transcript of the
@@ -37,6 +40,10 @@ const STORE: &str = ".niobe/sessions.db";
 
 /// The most bytes of one event read; a longer one is passed over.
 const LONGEST_EVENT: usize = 16 * 1024 * 1024;
+
+/// The most events of one session a reading takes, of the kinds a turn is
+/// read from, so that a vast store is never held whole.
+const MOST_EVENTS: u64 = 100_000;
 
 /// The store's path where there is one Niobe could have kept: a regular
 /// file, not a link, in a `.niobe` directory that is not a link, and not a
@@ -77,6 +84,24 @@ pub struct Store {
     pub read: Vec<Read>,
     /// The CLI conversations a session carried on.
     pub conversations: HashSet<String>,
+    /// How many sessions held more events than a reading takes, and are
+    /// read on from where this one stopped.
+    pub cut: usize,
+}
+
+impl Store {
+    /// That the reading stopped short in some sessions, in words, where it
+    /// did.
+    #[must_use]
+    pub fn partial(&self) -> Option<String> {
+        (self.cut > 0).then(|| {
+            format!(
+                "Niobe's store was read only to the first 100,000 events since the last reading in {} {}; the next question reads on from there",
+                self.cut,
+                if self.cut == 1 { "session" } else { "sessions" }
+            )
+        })
+    }
 }
 
 /// Why the store could not be read.
@@ -108,6 +133,7 @@ pub fn read(
     let mut store = Store {
         read: Vec::new(),
         conversations: conversations(&connection).map_err(failed)?,
+        cut: 0,
     };
     let sessions: Vec<(i64, i64)> = connection
         .prepare(
@@ -133,7 +159,18 @@ pub fn read(
             turn_at: 0,
             ordinal: 0,
         });
-        let (turns, turn_at) = session(&connection, id, &from).map_err(failed)?;
+        let read = session(&connection, id, &from).map_err(failed)?;
+        let turns = read.turns;
+        let turn_at = read.turn_at;
+        // Where the reading stopped short, the next starts from the last
+        // turn it began, and reads it whole again.
+        let last = match read.stopped_at {
+            Some(stopped_at) => {
+                store.cut = store.cut.saturating_add(1);
+                stopped_at
+            }
+            None => last,
+        };
         let ordinal_after = from
             .ordinal
             .saturating_add(u64::try_from(turns.len().saturating_sub(1)).unwrap_or(u64::MAX));
@@ -190,27 +227,42 @@ fn conversations(connection: &Connection) -> Result<HashSet<String>, rusqlite::E
         .collect()
 }
 
-/// The turns of session `id` from the turn `from` names, and the first event
-/// of the last of them.
-fn session(
-    connection: &Connection,
-    id: i64,
-    from: &Mark,
-) -> Result<(Vec<Turn>, i64), rusqlite::Error> {
+/// What one reading took of a session.
+struct Session {
+    /// The turns, from the one the mark names.
+    turns: Vec<Turn>,
+    /// The first event of the last of them.
+    turn_at: i64,
+    /// The last event taken, where the session held more than a reading
+    /// takes.
+    stopped_at: Option<i64>,
+}
+
+/// The turns of session `id` from the turn `from` names, at most
+/// [`MOST_EVENTS`] events of them.
+fn session(connection: &Connection, id: i64, from: &Mark) -> Result<Session, rusqlite::Error> {
     let mut statement = connection.prepare(
         "SELECT seq, event FROM events
          WHERE session_id = ?1 AND seq >= ?2 AND json_valid(event)
          AND json_extract(event, '$.type')
              IN ('user_message', 'usage', 'tool_call_start', 'file_change')
-         ORDER BY seq",
+         ORDER BY seq LIMIT ?3",
     )?;
-    let rows = statement.query_map(params![id, from.turn_at], |row| {
+    let taken = i64::try_from(MOST_EVENTS).unwrap_or(i64::MAX);
+    let rows = statement.query_map(params![id, from.turn_at, taken.saturating_add(1)], |row| {
         Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
     })?;
     let mut turns: Vec<Turn> = Vec::new();
     let mut turn_at = from.turn_at;
-    for row in rows {
+    let mut stopped_at = None;
+    let mut last_seq = from.turn_at;
+    for (count, row) in rows.enumerate() {
         let (seq, text) = row?;
+        if u64::try_from(count).unwrap_or(u64::MAX) >= MOST_EVENTS {
+            stopped_at = Some(last_seq);
+            break;
+        }
+        last_seq = seq;
         if text.len() > LONGEST_EVENT {
             continue;
         }
@@ -264,7 +316,11 @@ fn session(
             _ => {}
         }
     }
-    Ok((turns, turn_at))
+    Ok(Session {
+        turns,
+        turn_at,
+        stopped_at,
+    })
 }
 
 /// The change to a file of the project's a `file_change` event records.
