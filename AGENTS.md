@@ -807,7 +807,8 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   system refuses where anything is there, so a file is never written over, a regular file there
   already is `Added::AlreadyThere`, and many writers at once leave one whole file; `Root::list`
   names a directory's regular files and its directories, a link to one none of them, and counts
-  everything else, refused past the entries asked for. `Root::replace` writes over a regular file only where it still holds the bytes it was read
+  everything else, refused past the entries asked for, and `Root::list_first` the first of each by
+  name to the entries asked for, every entry looked at and those past them counted (`past`). `Root::replace` writes over a regular file only where it still holds the bytes it was read
   as, by a staged file renamed over it, a link or nothing under the name refused as reading it is.
   `tests/add.rs` holds all three to a link on the way and under the name, and eight writers adding
   one name at once.
@@ -1131,12 +1132,15 @@ know — which `decision.rs` and `anchor.rs` hold the values of.
   serves public repositories, by its name and never its URL, that the shared records are as public
   as it. `store.rs` is where records live — the shared directory, the private one under
   `LOGOS_DATA_DIR`, `$XDG_DATA_HOME/logos` or the platform's own, by the SHA-256 of the root's
-  path, and the commits' sessions beside it — and reads every record in one, each through `Root::read` to the format's bound and under
-  its own name, what cannot be read kept apart with why. `tests/decide.rs` runs the binary on a
+  path, and the commits' sessions beside it — and reads the records in one, each through `Root::read` to the format's bound and under
+  its own name, what cannot be read kept apart with why: the first 100,000 entries by name and no
+  more once those read hold 128 MiB between them, the rest counted as left out, and a directory
+  that is a link or cannot otherwise be listed one entry unread under its path, so every answer
+  that reads records still answers and says so. `tests/decide.rs` runs the binary on a
   scratch repository with the real `git`: a line anchored to its function, the change and the root
   anchored when nothing is named, the counts at the root, a folder and a file, a correction that
   rewrites nothing, words claiming an author that gain nothing, two branches merged, a private
-  record, `init`'s warning, and records a clone planted.
+  record, `init`'s warning, records a clone planted, and a records directory that is a link.
   `decide` records through `deciding::record`, which takes who decided, so `logos mcp` and
   `logos serve` record by the same path. `lines.rs` is JSON-RPC 2.0 a line at a time: a line past
   a mebibyte passed over to its end unheld and refused, one that is not UTF-8, JSON or a request

@@ -268,6 +268,51 @@ fn a_listing_refuses_a_missing_directory_a_link_and_too_many_entries() {
 }
 
 #[test]
+fn a_listing_of_the_first_keeps_the_first_names_by_name_and_counts_every_entry_past_them() {
+    let scratch = Scratch::new();
+    let many = scratch.repo().join("many");
+    fs::create_dir_all(many.join("sub")).expect("a directory");
+    for name in ["e.md", "b.md", "d.md", "a.md", "c.md"] {
+        fs::write(many.join(name), b"").expect("a file");
+    }
+    symlink(scratch.outside(), many.join("link.md")).expect("a link");
+
+    let listed = scratch.root().list_first(&path("many"), 3).expect("listed");
+
+    assert_eq!(listed.names(), ["a.md", "b.md", "c.md"]);
+    assert_eq!(listed.past(), 2, "d.md and e.md");
+    assert_eq!(listed.folders(), ["sub"]);
+    assert_eq!(listed.others(), 1);
+    let all = scratch.root().list_first(&path("many"), 5).expect("listed");
+    assert_eq!(all.names().len(), 5);
+    assert_eq!(all.past(), 0);
+    assert_eq!(
+        scratch
+            .root()
+            .list(&path("many"), 100)
+            .expect("listed")
+            .past(),
+        0,
+        "a listing refused past its most leaves nothing past it"
+    );
+}
+
+#[test]
+fn a_listing_of_the_first_refuses_a_link_as_a_listing_does() {
+    let scratch = Scratch::new();
+    symlink(scratch.outside(), scratch.repo().join("r")).expect("a link");
+    assert_eq!(
+        refusal(
+            &scratch
+                .root()
+                .list_first(&path("r"), 100)
+                .expect_err("refused")
+        ),
+        &Unwritable::Link { at: path("r") }
+    );
+}
+
+#[test]
 fn a_file_replaced_holds_the_new_bytes_where_it_still_held_the_old() {
     let scratch = Scratch::new();
     fs::write(scratch.repo().join("a.json"), b"old").expect("written");

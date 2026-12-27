@@ -398,7 +398,8 @@ pub(crate) fn marks(asked: &ask::Marks) -> Result<Marked, Failure> {
     Ok(deciding::marked(tree, items, &path, &kept, &stand))
 }
 
-/// The record files that could not be read as decisions, of any kind.
+/// The record files that could not be read as decisions, of any kind,
+/// and those left unread past the most a directory is read to.
 fn unreadable(shared: &Records, private: &Records) -> usize {
     [shared, private]
         .iter()
@@ -408,6 +409,7 @@ fn unreadable(shared: &Records, private: &Records) -> usize {
                 .len()
                 .saturating_add(records.other_kinds.len())
                 .saturating_add(records.newer.len())
+                .saturating_add(records.left_out)
         })
         .fold(0, usize::saturating_add)
 }

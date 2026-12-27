@@ -470,6 +470,36 @@ fn a_record_a_clone_planted_is_read_as_hostile() {
     assert!(listed.contains(&"0".repeat(12)), "{listed}");
 }
 
+#[test]
+fn a_records_directory_that_is_a_link_is_said_once_and_the_rest_still_answered() {
+    let scratch = repository();
+    answer(&scratch, &["decide", "Shared.", "--about", "src"]);
+    answer(
+        &scratch,
+        &["decide", "Mine alone.", "--about", "src", "--private"],
+    );
+    let records = scratch.repo().join(".logos/records");
+    let elsewhere = scratch.cache("elsewhere");
+    fs::rename(&records, &elsewhere).expect("moved");
+    std::os::unix::fs::symlink(&elsewhere, &records).expect("linked");
+
+    let listed = answer(&scratch, &["decisions"]);
+    let node = answer(&scratch, &["node", "--json", "src"]);
+
+    assert!(listed.contains("Mine alone."), "{listed}");
+    assert!(
+        !listed.contains("Shared."),
+        "a link is not followed: {listed}"
+    );
+    assert!(listed.contains("not read: 1"), "{listed}");
+    assert!(
+        listed.contains(".logos/records") && listed.contains("link"),
+        "{listed}"
+    );
+    assert!(node.contains("Mine alone."), "{node}");
+    assert!(node.contains("\"unreadable\": 1"), "{node}");
+}
+
 /// Commits what is in the repository as `email` would, someone other than
 /// the operator the scratch repository is configured for.
 fn commit_as(scratch: &Scratch, email: &str) {

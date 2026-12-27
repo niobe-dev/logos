@@ -20,6 +20,10 @@ pub const SHARED: &str = ".logos/records";
 /// The most records a directory is read to.
 pub const MOST: usize = 100_000;
 
+/// The most bytes the records of a directory are read to between them,
+/// each record holding at most [`FILE`].
+pub const BYTES_MOST: u64 = 128 * 1024 * 1024;
+
 /// The directory under the user's data directory Logos keeps its own in.
 const NAME: &str = "logos";
 
@@ -112,8 +116,12 @@ pub struct Records {
     pub other_kinds: Vec<(String, Label)>,
     /// Each record of a newer version, by name.
     pub newer: Vec<(String, u64)>,
-    /// Each file named as a record that could not be read, with why.
+    /// Each file named as a record that could not be read, with why, and
+    /// the directory itself, by its path, where it could not be listed.
     pub unreadable: Vec<(String, String)>,
+    /// How many entries were left unread past the most a directory is
+    /// read to, in entries or in bytes.
+    pub left_out: usize,
 }
 
 impl Records {
@@ -132,21 +140,61 @@ impl Records {
         self.other_kinds.extend(other.other_kinds);
         self.newer.extend(other.newer);
         self.unreadable.extend(other.unreadable);
+        self.left_out = self.left_out.saturating_add(other.left_out);
     }
 }
 
 /// The records of the directory `dir` under `root`, none where it is not
-/// there; a file not named as a record is passed over.
+/// there; a file not named as a record is passed over. A directory that is
+/// a link or otherwise cannot be listed is one unreadable entry, by its
+/// path, rather than a failure of whatever asked; past [`MOST`] entries or
+/// [`BYTES_MOST`] bytes the rest are counted as left out.
 pub fn read_all(root: &Root, dir: &RepoPath) -> Result<Records, StoreError> {
-    let listed = match root.list(dir, MOST) {
+    read_to(
+        root,
+        dir,
+        Bounds {
+            entries: MOST,
+            bytes: BYTES_MOST,
+        },
+    )
+}
+
+/// The most a directory's records are read to.
+#[derive(Debug, Clone, Copy)]
+struct Bounds {
+    /// Entries listed, the first by name.
+    entries: usize,
+    /// Bytes read between the records: none is read once they reach it.
+    bytes: u64,
+}
+
+fn read_to(root: &Root, dir: &RepoPath, bounds: Bounds) -> Result<Records, StoreError> {
+    let mut records = Records::default();
+    let listed = match root.list_first(dir, bounds.entries) {
         Ok(listed) => listed,
         Err(error) if matches!(error.why(), Unwritable::Missing { .. }) => {
-            return Ok(Records::default());
+            return Ok(records);
         }
-        Err(error) => return Err(StoreError::List(error.to_string())),
+        Err(error) => {
+            records
+                .unreadable
+                .push((dir.as_str().to_owned(), error.why().to_string()));
+            return Ok(records);
+        }
     };
-    let mut records = Records::default();
-    for name in listed.names().iter().filter(|name| is_record_name(name)) {
+    records.left_out = listed.past();
+    let named: Vec<&String> = listed
+        .names()
+        .iter()
+        .filter(|name| is_record_name(name))
+        .collect();
+    let mut read = 0_u64;
+    for (at, name) in named.iter().enumerate() {
+        if read >= bounds.bytes {
+            records.left_out = records.left_out.saturating_add(named.len() - at);
+            break;
+        }
         let path = dir
             .child(name)
             .map_err(|error| StoreError::List(error.to_string()))?;
@@ -160,15 +208,18 @@ pub fn read_all(root: &Root, dir: &RepoPath) -> Result<Records, StoreError> {
                     }
                     other => other.to_string(),
                 };
-                records.unreadable.push((name.clone(), why));
+                records.unreadable.push(((*name).clone(), why));
                 continue;
             }
         };
+        read = read.saturating_add(u64::try_from(bytes.len()).unwrap_or(u64::MAX));
         match read_named(name, &bytes) {
-            Ok(Read::Decision(recorded)) => records.decisions.push((name.clone(), *recorded)),
-            Ok(Read::OtherKind { kind }) => records.other_kinds.push((name.clone(), kind)),
-            Ok(Read::Newer { version }) => records.newer.push((name.clone(), version)),
-            Err(error) => records.unreadable.push((name.clone(), error.to_string())),
+            Ok(Read::Decision(recorded)) => records.decisions.push(((*name).clone(), *recorded)),
+            Ok(Read::OtherKind { kind }) => records.other_kinds.push(((*name).clone(), kind)),
+            Ok(Read::Newer { version }) => records.newer.push(((*name).clone(), version)),
+            Err(error) => records
+                .unreadable
+                .push(((*name).clone(), error.to_string())),
         }
     }
     Ok(records)
@@ -233,7 +284,142 @@ impl std::error::Error for StoreError {}
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::expect_used,
+        reason = "test helpers: a failed expectation is the test failing"
+    )]
+
     use super::*;
+
+    /// A directory of its own under the system's temporary directory,
+    /// holding a repository whose `r` holds `records`, each a record's name
+    /// of one digit repeated and the bytes it holds; taken away when the
+    /// test ends.
+    struct Scratch(PathBuf);
+
+    impl Scratch {
+        fn new(test: &str, records: &[(char, &[u8])]) -> Self {
+            let at =
+                std::env::temp_dir().join(format!("logos-store-{test}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&at);
+            std::fs::create_dir_all(at.join("repo/r")).expect("a directory is made");
+            for (digit, bytes) in records {
+                let name = format!("{}.md", digit.to_string().repeat(64));
+                std::fs::write(at.join("repo/r").join(name), bytes).expect("a record is written");
+            }
+            Self(at)
+        }
+
+        fn root(&self) -> Root {
+            Root::open(&self.0.join("repo")).expect("the repository opens")
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn r() -> RepoPath {
+        RepoPath::new("r").expect("a path")
+    }
+
+    fn names(records: &Records) -> Vec<char> {
+        records
+            .unreadable
+            .iter()
+            .filter_map(|(name, _)| name.chars().next())
+            .collect()
+    }
+
+    #[test]
+    fn past_the_most_entries_the_first_by_name_are_read_and_the_rest_counted() {
+        let scratch = Scratch::new(
+            "entries",
+            &[('3', b"x"), ('1', b"x"), ('4', b"x"), ('2', b"x")],
+        );
+        std::fs::write(scratch.0.join("repo/r/README.md"), b"").expect("written");
+
+        let records = read_to(
+            &scratch.root(),
+            &r(),
+            Bounds {
+                entries: 2,
+                bytes: BYTES_MOST,
+            },
+        )
+        .expect("read");
+
+        assert_eq!(names(&records), ['1', '2'], "each read and unreadable");
+        assert_eq!(
+            records.left_out, 3,
+            "the two records and the README past them"
+        );
+    }
+
+    #[test]
+    fn once_the_records_read_reach_the_most_bytes_the_rest_are_counted() {
+        let scratch = Scratch::new(
+            "bytes",
+            &[
+                ('1', b"0123456789"),
+                ('2', b"0123456789"),
+                ('3', b"x"),
+                ('4', b"x"),
+            ],
+        );
+
+        let records = read_to(
+            &scratch.root(),
+            &r(),
+            Bounds {
+                entries: MOST,
+                bytes: 15,
+            },
+        )
+        .expect("read");
+
+        assert_eq!(names(&records), ['1', '2']);
+        assert_eq!(records.left_out, 2);
+    }
+
+    #[test]
+    fn a_linked_records_directory_is_one_entry_unread_and_no_failure() {
+        let scratch = Scratch::new("linked", &[]);
+        std::fs::create_dir_all(scratch.0.join("elsewhere")).expect("a directory is made");
+        std::fs::write(
+            scratch
+                .0
+                .join("elsewhere")
+                .join(format!("{}.md", "1".repeat(64))),
+            b"x",
+        )
+        .expect("written");
+        std::fs::remove_dir(scratch.0.join("repo/r")).expect("removed");
+        std::os::unix::fs::symlink(scratch.0.join("elsewhere"), scratch.0.join("repo/r"))
+            .expect("linked");
+
+        let records = read_all(&scratch.root(), &r()).expect("read");
+
+        assert_eq!(records.unreadable.len(), 1, "{:?}", records.unreadable);
+        assert_eq!(records.unreadable[0].0, "r");
+        assert!(
+            records.unreadable[0].1.contains("link"),
+            "{:?}",
+            records.unreadable
+        );
+        assert!(records.decisions.is_empty());
+    }
+
+    #[test]
+    fn a_records_directory_not_there_holds_none() {
+        let scratch = Scratch::new("missing", &[]);
+        let records =
+            read_all(&scratch.root(), &RepoPath::new("none").expect("a path")).expect("read");
+        assert!(records.unreadable.is_empty());
+        assert_eq!(records.left_out, 0);
+    }
 
     #[test]
     fn a_remote_on_a_public_host_is_found_however_its_url_is_written() {

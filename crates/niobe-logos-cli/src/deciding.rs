@@ -26,6 +26,7 @@ use niobe_logos_records::{Extensions, Recorded, Written, write, written_time};
 use niobe_logos_repo::{Access, Added, Limits, Root};
 use niobe_logos_syntax::Item;
 
+use crate::attention_command::grouped;
 use crate::origin::{Origin, Origins};
 use crate::registering::{self, Scope};
 use crate::{Failure, PATH_SHOWN, failed, index_syntax, now, place};
@@ -863,6 +864,14 @@ fn unread(shared: &Records, private: &Records) -> String {
     if newer > 0 {
         out.push_str(&format!("\nwritten by a newer version of logos: {newer}\n"));
     }
+    let left_out = shared.left_out.saturating_add(private.left_out);
+    if left_out > 0 {
+        out.push_str(&format!(
+            "\nleft out: {left_out}, past the {} entries or {} MiB a directory of records is read to\n",
+            grouped(store::MOST as u64),
+            store::BYTES_MOST / (1024 * 1024)
+        ));
+    }
     out
 }
 
@@ -983,6 +992,26 @@ pub(crate) fn run_init(scope: Scope) -> Result<String, Failure> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_records_left_out_of_both_kinds_are_said_with_the_bounds_they_were_past() {
+        let shared = Records {
+            left_out: 3,
+            ..Records::default()
+        };
+        let private = Records {
+            left_out: 2,
+            ..Records::default()
+        };
+
+        let said = unread(&shared, &private);
+
+        assert_eq!(
+            said,
+            "\nleft out: 5, past the 100,000 entries or 128 MiB a directory of records is read to\n"
+        );
+        assert_eq!(unread(&Records::default(), &Records::default()), "");
+    }
 
     fn parsed(args: &[&str]) -> Result<Decide, Refused> {
         parse(args.iter().map(OsString::from))

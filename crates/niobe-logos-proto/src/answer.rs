@@ -418,7 +418,9 @@ pub struct Decisions {
     pub on_changed_code: usize,
     /// Decisions another supersedes, not counted or listed.
     pub superseded: usize,
-    /// Record files that could not be read as decisions.
+    /// Record files that could not be read as decisions, a directory of
+    /// them that could not be listed, and those left unread past the most a
+    /// directory is read to.
     pub unreadable: usize,
     /// Decisions not listed, to keep to the budget.
     pub left_out: usize,

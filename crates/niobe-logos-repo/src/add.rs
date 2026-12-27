@@ -10,6 +10,7 @@
 //! is there already. Two writers adding the same name at once leave one
 //! file, and a crash leaves either nothing under the name or the whole file.
 
+use std::collections::BinaryHeap;
 use std::fmt;
 use std::fs::File;
 use std::io::{self, Write as _};
@@ -83,6 +84,7 @@ pub struct Listed {
     names: Vec<String>,
     folders: Vec<String>,
     others: usize,
+    past: usize,
 }
 
 impl Listed {
@@ -103,6 +105,54 @@ impl Listed {
     #[must_use]
     pub const fn others(&self) -> usize {
         self.others
+    }
+
+    /// How many regular files and directories were past the most a
+    /// listing of the first keeps, and left out; none for a listing that
+    /// refuses them.
+    #[must_use]
+    pub const fn past(&self) -> usize {
+        self.past
+    }
+}
+
+/// What a listing does past the most entries it may hold.
+#[derive(Clone, Copy)]
+enum Past {
+    /// Refuses the directory.
+    Refused,
+    /// Keeps the first regular files and the first directories by name,
+    /// and counts the rest.
+    Counted,
+}
+
+/// The first names by name, at most `most` of them, and how many more
+/// were offered.
+struct First {
+    kept: BinaryHeap<String>,
+    most: usize,
+    past: usize,
+}
+
+impl First {
+    const fn new(most: usize) -> Self {
+        Self {
+            kept: BinaryHeap::new(),
+            most,
+            past: 0,
+        }
+    }
+
+    fn offer(&mut self, name: String) {
+        self.kept.push(name);
+        if self.kept.len() > self.most {
+            self.kept.pop();
+            self.past = self.past.saturating_add(1);
+        }
+    }
+
+    fn sorted(self) -> (Vec<String>, usize) {
+        (self.kept.into_sorted_vec(), self.past)
     }
 }
 
@@ -144,10 +194,22 @@ impl Root {
     /// The regular files and directories of the directory at `path`,
     /// refused past `most` entries of any kind.
     pub fn list(&self, path: &RepoPath, most: usize) -> Result<Listed, WriteError> {
-        self.list_files(path, most).map_err(|why| WriteError {
-            path: path.clone(),
-            why,
-        })
+        self.list_files(path, most, Past::Refused)
+            .map_err(|why| WriteError {
+                path: path.clone(),
+                why,
+            })
+    }
+
+    /// The first `most` regular files and the first `most` directories of
+    /// the directory at `path`, by name, and how many more of either it
+    /// holds: every entry is looked at, and only those kept.
+    pub fn list_first(&self, path: &RepoPath, most: usize) -> Result<Listed, WriteError> {
+        self.list_files(path, most, Past::Counted)
+            .map_err(|why| WriteError {
+                path: path.clone(),
+                why,
+            })
     }
 
     fn add_file(&self, path: &RepoPath, bytes: &[u8], access: Access) -> Result<Added, Unwritable> {
@@ -212,12 +274,14 @@ impl Root {
         Ok(Replaced::Written)
     }
 
-    fn list_files(&self, path: &RepoPath, most: usize) -> Result<Listed, Unwritable> {
+    fn list_files(&self, path: &RepoPath, most: usize, past: Past) -> Result<Listed, Unwritable> {
         let parts: Vec<&str> = path.as_str().split('/').collect();
         let directories = if path.is_root() { &[][..] } else { &parts[..] };
         let dir = self.directories(path, &parts, directories, None)?;
         let dir = dir.as_ref().unwrap_or(self.held());
-        let mut listed = Listed::default();
+        let mut names = First::new(most);
+        let mut folders = First::new(most);
+        let mut others = 0_usize;
         let mut seen = 0_usize;
         for entry in Dir::read_from(dir).map_err(failed)? {
             let entry = entry.map_err(failed)?;
@@ -226,7 +290,7 @@ impl Root {
                 continue;
             }
             seen = seen.saturating_add(1);
-            if seen > most {
+            if seen > most && matches!(past, Past::Refused) {
                 return Err(Unwritable::TooMany { most });
             }
             let kind = match entry.file_type() {
@@ -238,14 +302,19 @@ impl Root {
                 known => known,
             };
             match (kind, std::str::from_utf8(name)) {
-                (FileType::RegularFile, Ok(name)) => listed.names.push(name.to_owned()),
-                (FileType::Directory, Ok(name)) => listed.folders.push(name.to_owned()),
-                _ => listed.others = listed.others.saturating_add(1),
+                (FileType::RegularFile, Ok(name)) => names.offer(name.to_owned()),
+                (FileType::Directory, Ok(name)) => folders.offer(name.to_owned()),
+                _ => others = others.saturating_add(1),
             }
         }
-        listed.names.sort_unstable();
-        listed.folders.sort_unstable();
-        Ok(listed)
+        let (names, names_past) = names.sorted();
+        let (folders, folders_past) = folders.sorted();
+        Ok(Listed {
+            names,
+            folders,
+            others,
+            past: names_past.saturating_add(folders_past),
+        })
     }
 
     /// Opens each of `directories`, the leading parts of `path`, from the
