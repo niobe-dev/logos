@@ -18,8 +18,15 @@ use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
 
-use common::{Scratch, answers, files_under, index_into, lay_out_fixture, listed};
+use common::{
+    Scratch, answers, files_under, index_at, index_into, lay_out_fixture, listed, modified,
+};
 use niobe_logos_core::Sha256;
+
+/// A second, in the nanoseconds the index reads modification times in:
+/// half the time after a file's modification time within which the index
+/// reads the file again rather than trust its stat.
+const SECOND: i64 = 1_000_000_000;
 
 /// A repository of the fixture crate and a second crate using it, one file
 /// edited since the commit and one never committed.
@@ -110,7 +117,8 @@ fn a_file_saved_a_moment_before_it_was_indexed_is_read_again_next_time() {
     let root = scratch.repo();
     let cache = scratch.cache("c");
     scratch.write("crates/user/src/extra.rs", b"pub fn extra() { 2 }\n");
-    index_into(&cache, &root, &listed(&root));
+    let saved = modified(&root, "crates/user/src/extra.rs");
+    index_at(&cache, &root, &listed(&root), saved + SECOND);
 
     let next = index_into(&cache, &root, &listed(&root));
 
@@ -118,6 +126,24 @@ fn a_file_saved_a_moment_before_it_was_indexed_is_read_again_next_time() {
         (next.unchanged, next.reused, next.parsed),
         (next.claimed - 1, 1, 0),
         "a write in the same tick of a coarse clock keeps the stat, so the stat is not trusted: {next:?}"
+    );
+}
+
+#[test]
+fn a_file_saved_well_before_it_was_indexed_is_taken_by_its_stat_next_time() {
+    let scratch = repository();
+    let root = scratch.repo();
+    let cache = scratch.cache("c");
+    scratch.write("crates/user/src/extra.rs", b"pub fn extra() { 2 }\n");
+    let saved = modified(&root, "crates/user/src/extra.rs");
+    index_at(&cache, &root, &listed(&root), saved + 3 * SECOND);
+
+    let next = index_into(&cache, &root, &listed(&root));
+
+    assert_eq!(
+        (next.unchanged, next.reused, next.parsed),
+        (next.claimed, 0, 0),
+        "{next:?}"
     );
 }
 

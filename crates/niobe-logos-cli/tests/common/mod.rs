@@ -169,9 +169,29 @@ pub fn listed(root: &Path) -> Listed {
 }
 
 pub fn index_into(cache: &Path, root: &Path, listed: &Listed) -> Report {
+    index_at(cache, root, listed, now())
+}
+
+/// Indexes as [`index_into`] does, the index taken to look at the files at
+/// `at`, in nanoseconds since the epoch, rather than when the scheduler got
+/// to it, so a test of how near a file's modification time it looked holds
+/// however loaded the machine is.
+pub fn index_at(cache: &Path, root: &Path, listed: &Listed, at: i64) -> Report {
     let mut index = Index::open(cache).expect("the index opens");
-    indexing::index(root, listed, &mut index, now(), &Languages::built_in())
+    indexing::index(root, listed, &mut index, at, &Languages::built_in())
         .expect("the repository indexes")
+}
+
+/// The modification time of the file at `path` in the repository, in
+/// nanoseconds since the epoch, as the index reads it.
+pub fn modified(root: &Path, path: &str) -> i64 {
+    let at = fs::symlink_metadata(root.join(path))
+        .expect("the file is there")
+        .modified()
+        .expect("the file has a modification time")
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .expect("the file was modified after the epoch");
+    i64::try_from(at.as_nanos()).expect("the time fits")
 }
 
 /// What the index says of the repository at `root`, as text: the commit,
