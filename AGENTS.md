@@ -1930,9 +1930,17 @@ workspace version, so the two move in one commit and never separately: the relea
 refuses a tag that names another version, and an annotated tag's own message is what the release
 page says.
 
+**Logos carries Niobe's version.** Niobe's installer installs `logos` with every `niobe`, at the
+same version — niobe `x.y.z` installs logos `x.y.z` — and Niobe's release workflow refuses to
+publish a release whose Logos release is not out. So every Niobe release has a Logos release of
+the same version, cut first, even where nothing in Logos changed since the last one: the version
+is `cargo xtask version <niobe's version>`, never a bump read off this log alone. Logos' own
+`install.sh`, run alone, still installs its latest release, or the one `LOGOS_VERSION` names.
+
 Semantic versioning, with the 0.x contract written down: while the major version is `0`, `0.MINOR`
 is the compatibility unit, so a breaking change moves the **minor**, and the patch stays fixes
-only. The commit type the author already chose decides the bump:
+only. The commit type the author already chose decides the bump this log calls for, and a Logos
+change that calls for more than Niobe's next release does moves Niobe's version with it:
 
 | Commits since the last tag                   | Bump  | `0.4.0` becomes |
 | -------------------------------------------- | ----- | --------------- |
@@ -1947,7 +1955,7 @@ only. The commit type the author already chose decides the bump:
   refreshes `Cargo.lock`; `cargo xtask version --check` is in the gate so they cannot drift.
 - **Cutting a release is the maintainer's call, made by asking for one.** An agent does not tag,
   does not bump, and does not propose a release because work landed.
-- A release, once asked for: `cargo xtask ci`, then `cargo xtask version <bump>`, a commit
+- A release, once asked for: `cargo xtask ci`, then `cargo xtask version <niobe's version>`, a commit
   `chore: release <version>` carrying `Cargo.toml` and `Cargo.lock` and nothing else, an annotated
   tag `v<version>` whose message is the release notes the maintainer approved, and the branch
   pushed before the tag. **There is no changelog file**: the tag's message is the record.

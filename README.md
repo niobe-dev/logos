@@ -112,8 +112,9 @@ On macOS (arm64, x86_64) or Linux (x86_64, arm64), the script checks the archive
 SHA-256 published beside it and puts `logos` in `~/.local/bin`; `LOGOS_INSTALL_DIR` puts it
 elsewhere and `LOGOS_VERSION` picks a release. It edits no shell profile and asks for no `sudo`.
 
-[Niobe](https://github.com/niobe-dev/niobe)'s installer installs `logos` beside `niobe` the same
-way, and `niobe doctor` says which one a session starts.
+Logos carries [Niobe](https://github.com/niobe-dev/niobe)'s version: Niobe's installer installs
+`logos` beside `niobe` the same way, always at niobe's own version — niobe `x.y.z` with logos
+`x.y.z` — and `niobe doctor` says which one a session starts and warns where the two differ.
 
 ## Building
 
