@@ -16,7 +16,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.35.0"
 edition = "2024"
 rust-version = "1.95"
 license = "Apache-2.0"
@@ -24,13 +24,13 @@ repository = "https://github.com/niobe-dev/logos"
 authors = ["Viacheslav Shynkarenko"]
 
 [workspace.dependencies]
-niobe-logos-core = { path = "crates/niobe-logos-core", version = "0.1.0" }
-niobe-logos-syntax = { path = "crates/niobe-logos-syntax", version = "0.1.0" }
-niobe-logos-repo = { path = "crates/niobe-logos-repo", version = "0.1.0" }
-niobe-logos-index = { path = "crates/niobe-logos-index", version = "0.1.0" }
-niobe-logos-scip = { path = "crates/niobe-logos-scip", version = "0.1.0" }
-niobe-logos-records = { path = "crates/niobe-logos-records", version = "0.1.0" }
-niobe-logos-proto = { path = "crates/niobe-logos-proto", version = "0.1.0" }
+niobe-logos-core = { path = "crates/niobe-logos-core", version = "0.35.0" }
+niobe-logos-syntax = { path = "crates/niobe-logos-syntax", version = "0.35.0" }
+niobe-logos-repo = { path = "crates/niobe-logos-repo", version = "0.35.0" }
+niobe-logos-index = { path = "crates/niobe-logos-index", version = "0.35.0" }
+niobe-logos-scip = { path = "crates/niobe-logos-scip", version = "0.35.0" }
+niobe-logos-records = { path = "crates/niobe-logos-records", version = "0.35.0" }
+niobe-logos-proto = { path = "crates/niobe-logos-proto", version = "0.35.0" }
 # `wasm` runs the WebAssembly build of a grammar a user adds, so a language
 # is added without rebuilding Logos (`niobe-logos-syntax`'s `described.rs`).
 # It brings wasmtime, which needs Rust 1.95 and `cmake` to build.

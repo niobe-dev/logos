@@ -565,7 +565,7 @@ dependencies = [
 
 [[package]]
 name = "niobe-logos-cli"
-version = "0.1.0"
+version = "0.35.0"
 dependencies = [
  "graphlay",
  "niobe-logos-core",
@@ -583,11 +583,11 @@ dependencies = [
 
 [[package]]
 name = "niobe-logos-core"
-version = "0.1.0"
+version = "0.35.0"
 
 [[package]]
 name = "niobe-logos-index"
-version = "0.1.0"
+version = "0.35.0"
 dependencies = [
  "niobe-logos-core",
  "rusqlite",
@@ -595,7 +595,7 @@ dependencies = [
 
 [[package]]
 name = "niobe-logos-proto"
-version = "0.1.0"
+version = "0.35.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -603,7 +603,7 @@ dependencies = [
 
 [[package]]
 name = "niobe-logos-records"
-version = "0.1.0"
+version = "0.35.0"
 dependencies = [
  "niobe-logos-core",
  "toml",
@@ -612,7 +612,7 @@ dependencies = [
 
 [[package]]
 name = "niobe-logos-repo"
-version = "0.1.0"
+version = "0.35.0"
 dependencies = [
  "niobe-logos-core",
  "rustix",
@@ -620,14 +620,14 @@ dependencies = [
 
 [[package]]
 name = "niobe-logos-scip"
-version = "0.1.0"
+version = "0.35.0"
 dependencies = [
  "niobe-logos-core",
 ]
 
 [[package]]
 name = "niobe-logos-syntax"
-version = "0.1.0"
+version = "0.35.0"
 dependencies = [
  "niobe-logos-core",
  "serde_json",
@@ -1491,7 +1491,7 @@ checksum = "8c3b93199df0ab874cdf0c6a94f0a0dc3423fe41f1cafb62b8bd7b1deb277aef"
 
 [[package]]
 name = "xtask"
-version = "0.1.0"
+version = "0.35.0"
 
 [[package]]
 name = "zmij"
