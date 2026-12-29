@@ -137,9 +137,14 @@ fn units() -> Scratch {
 
 /// A tool's answer as its JSON, with what differs between two runs — the
 /// record's name, which hashes the moment it was made, and its path, and
-/// when the oldest commit read was made — masked.
+/// when the oldest commit read was made — masked, and the version the server
+/// names itself by, which is the build's and moves with every release; the
+/// test holds it to the build's apart.
 fn masked(reply: &Value) -> Value {
     let mut reply = reply.clone();
+    if reply["result"]["serverInfo"].get("version").is_some() {
+        reply["result"]["serverInfo"]["version"] = json!("<version>");
+    }
     if let Some(text) = reply["result"]["content"][0]["text"].as_str() {
         let mut inner: Value = serde_json::from_str(text).expect("a tool's answer is JSON");
         if inner.get("record").is_some() {
@@ -174,6 +179,9 @@ fn a_session_claude_code_held_is_answered_line_for_line_as_it_was() {
         let recorded: Value = serde_json::from_str(answers.next().expect("an answer was recorded"))
             .expect("a recorded answer is JSON");
         let got = server.reply();
+        if let Some(version) = got["result"]["serverInfo"].get("version") {
+            assert_eq!(version, env!("CARGO_PKG_VERSION"), "the answer to {line}");
+        }
         assert_eq!(masked(&got), masked(&recorded), "the answer to {line}");
     }
     assert!(answers.next().is_none(), "every recorded answer was given");
