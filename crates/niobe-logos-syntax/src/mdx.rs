@@ -39,7 +39,7 @@ use niobe_logos_core::symbol::{Descriptor, Name};
 use niobe_logos_core::{NodeKind, NonEmpty, RepoPath, Symbol};
 
 use crate::language::{Language, Reading};
-use crate::reference::{Candidate, Reference};
+use crate::reference::{Brings, Candidate, Reference};
 use crate::script::{self, Dialect};
 use crate::{FileItems, Item, LARGEST, Manifest, Place, Span, Surroundings, SyntaxError};
 
@@ -704,6 +704,7 @@ fn component_uses(scan: &Scan, sections: &[Item]) -> Vec<Reference> {
             kind: LinkKind::References,
             line: element.line.saturating_add(1),
             candidates: vec![candidate.clone()],
+            brings: Brings::LastName,
         });
     }
     found

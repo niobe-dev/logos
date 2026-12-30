@@ -23,14 +23,14 @@ use niobe_logos_core::link::LinkKind;
 use niobe_logos_core::{NodeKind, Sha256, Symbol};
 
 use crate::parameter::{Argument, Call, NamePlace, Parameter};
-use crate::reference::{Candidate, Path, Reference, Root, Rule};
+use crate::reference::{Brings, Candidate, Path, Reference, Root, Rule};
 use crate::routes::{Endpoint, Role};
 use crate::{FileItems, Item, Span};
 
 /// The version of what [`crate::read_rust`] reads a file into and how it is
 /// stored. An index keys every store by it, so raising it has every file
 /// read again; `tests/stored.rs` holds the fixture's store to the version.
-pub const PARSER: &str = "rust/4";
+pub const PARSER: &str = "rust/5";
 
 impl FileItems {
     /// The bytes an index keeps for this file.
@@ -233,7 +233,14 @@ impl Writer {
 
     fn reference(&mut self, reference: &Reference) {
         self.maybe(reference.from.as_ref(), Self::symbol);
-        self.tag(link_kind(reference.kind));
+        match &reference.brings {
+            Brings::LastName => self.tag(link_kind(reference.kind)),
+            Brings::Renamed(name) => {
+                self.tag(RENAMED);
+                self.text(name);
+            }
+            Brings::Everything => self.tag(EVERYTHING),
+        }
         self.count(reference.line);
         self.count(reference.candidates.len());
         for candidate in &reference.candidates {
@@ -512,11 +519,21 @@ impl Reader<'_> {
     }
 
     fn reference(&mut self) -> Result<Reference, Undecodable> {
+        let from = self.maybe(Self::symbol)?;
+        let (kind, brings) = match self.known(|tag| match tag {
+            RENAMED | EVERYTHING => Some((LinkKind::Imports, tag)),
+            _ => link_kind_of(tag).map(|kind| (kind, tag)),
+        })? {
+            (kind, RENAMED) => (kind, Brings::Renamed(self.text()?)),
+            (kind, EVERYTHING) => (kind, Brings::Everything),
+            (kind, _) => (kind, Brings::LastName),
+        };
         Ok(Reference {
-            from: self.maybe(Self::symbol)?,
-            kind: self.known(link_kind_of)?,
+            from,
+            kind,
             line: self.count()?,
             candidates: self.many(Self::candidate)?,
+            brings,
         })
     }
 }
@@ -543,6 +560,13 @@ const fn node_kind_of(tag: u8) -> Option<NodeKind> {
         _ => None,
     }
 }
+
+/// Where a [`link_kind`] tag would be, an import that brings its path's last
+/// name in under another, which follows.
+const RENAMED: u8 = 5;
+
+/// An import that brings in every name of the module its path names.
+const EVERYTHING: u8 = 6;
 
 const fn link_kind(kind: LinkKind) -> u8 {
     match kind {

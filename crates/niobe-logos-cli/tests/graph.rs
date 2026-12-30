@@ -260,6 +260,7 @@ fn without_the_compiler_a_parameter_is_named_and_passed_a_value_best_effort() {
             "names report/describe(). -> report/describe().(square) 15",
             "names stats/largest(). -> stats/largest().(all) 16",
             "names stats/of_squares(). -> stats/of_squares().(all) 11",
+            "passes report/build(). -> geometry/square/impl#[Square]new().(side) 10",
             "passes stats/of_squares(). -> geometry/total().(all) 11",
         ]
     );
@@ -274,6 +275,7 @@ fn without_the_compiler_the_syntax_tier_answers_each_use_best_effort() {
     assert_eq!(
         callers(&graph),
         expected(&[
+            ("geometry/square/impl#[Square]new().", &["report/build()."]),
             ("geometry/total().", &["stats/of_squares()."]),
             ("report/build().", &["report/named/built()."]),
         ])
@@ -368,5 +370,15 @@ fn a_file_changed_since_the_compiler_read_it_has_its_uses_from_the_syntax_tier()
     assert!(graph.uses().iter().any(|one| !report(&one.from)));
     assert_eq!(graph.counts().compiled, 5);
     assert_eq!(graph.counts().best_effort, 1);
-    assert!(!callers(&graph).contains_key(&symbol("geometry/square/impl#[Square]new().")));
+    let written = callers(&graph);
+    assert_eq!(
+        written.get(&symbol("geometry/square/impl#[Square]new().")),
+        expected(&[("geometry/square/impl#[Square]new().", &["report/build()."])])
+            .get(&symbol("geometry/square/impl#[Square]new().")),
+        "a call through a re-export is found from the text"
+    );
+    assert!(
+        !written.contains_key(&symbol("geometry/square/impl#[Square][Shape]area().")),
+        "and one on a value is not"
+    );
 }

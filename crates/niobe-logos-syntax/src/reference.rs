@@ -15,6 +15,21 @@ pub struct Reference {
     pub(crate) kind: LinkKind,
     pub(crate) line: usize,
     pub(crate) candidates: Vec<Candidate>,
+    pub(crate) brings: Brings,
+}
+
+/// What an import brings into scope, where that is not what its path ends
+/// with: what a path through the module it is written in can then name.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) enum Brings {
+    /// The path's last name, under that name; what any use but an import
+    /// carries too, which brings nothing in.
+    #[default]
+    LastName,
+    /// The path's last name, under this one.
+    Renamed(String),
+    /// Every name of the module the path names.
+    Everything,
 }
 
 impl Reference {
@@ -137,8 +152,8 @@ pub enum Rule {
     /// `[self name]` and PHP's `$this->name(…)` reach a method of their
     /// own type.
     SelfAttribute,
-    /// A name a module imports under its own name, reached through that
-    /// module as a Python `__init__.py` re-exports it.
+    /// A name a module imports, reached through that module: as a Python
+    /// `__init__.py` or a Rust `pub use` re-exports it.
     ReExport,
     /// The file a module's import names by its path from the importing
     /// file's folder, as a bundler finds it: what a compiler that does not

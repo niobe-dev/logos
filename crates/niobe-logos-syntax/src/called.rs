@@ -39,7 +39,7 @@ use niobe_logos_core::{NodeId, NodeKind, Symbol};
 
 use crate::FileItems;
 use crate::parameter::Call;
-use crate::reference::{Candidate, Path, Reference, Root, Rule};
+use crate::reference::{Brings, Candidate, Path, Reference, Root, Rule};
 use crate::resolve::{ReadFile, Resolution};
 
 /// What a call is written on, which decides where its function is looked
@@ -107,6 +107,7 @@ pub(crate) fn split(
             kind: LinkKind::Calls,
             line: one.call.line,
             candidates,
+            brings: Brings::LastName,
         });
         calls.push(one.call);
     }

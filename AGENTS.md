@@ -713,8 +713,11 @@ help says too and `tests/cli.rs` holds.
   among both, a path opening with another crate's library name in that package, and
   `Type::method` among the methods of impl blocks of the type the path names, then of any type of
   that name, an inherent impl's before a trait's — each use joined to the one part it reaches, or
-  counted unresolved or, where its likeliest path reaches more than one, ambiguous; a re-export
-  is not followed, so a use it joins says nothing of its route. `layout.rs` is `place`, the package and module a Rust file is read as from
+  counted unresolved or, where its likeliest path reaches more than one, ambiguous; a path that
+  names no part where it leads followed through what the modules on it import — `pub use` under
+  the name it is brought in by, renamed or not, or through a glob — at most 4 deep and 64 lookups
+  a use, labelled `re-export`, every import taken for a re-export since a path through one that is
+  not does not compile, and one a function makes for no module's; a use says nothing of its route. `layout.rs` is `place`, the package and module a Rust file is read as from
   its path alone, as Cargo lays a package out by default — the directory holding `src`, `tests`,
   `benches` or `examples` the package, the path below `src` the module, a test, bench, example
   or binary each a crate's root — with no `Cargo.toml` or `#[path]` read — and `Place::key`, a

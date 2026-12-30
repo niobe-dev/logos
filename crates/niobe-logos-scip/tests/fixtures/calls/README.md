@@ -113,8 +113,8 @@ named both as the field and as the parameter it takes its value from; the parame
 Each function the crate defines and every function that calls it, read off the references above:
 a reference to a method or function inside another function's span is a call. The syntax tier
 reads the text alone, so it finds a call only where a path names the function: `square.area()`,
-`one.area()` and `T::sides()` name no path it can follow — it reads `T` as a crate — and
-`Square::new` in `report` is written through `facade`, whose re-export it does not follow.
+`one.area()` and `T::sides()` name no path it can follow — it reads `T` as a crate — while
+`Square::new` in `report` is written through `facade`, whose re-export it follows to the type.
 `crates/niobe-logos-cli/tests/graph.rs` holds the code graph to both columns.
 
 | Function | Called by, from the compiler | Called by, from the syntax tier |
@@ -122,7 +122,7 @@ reads the text alone, so it finds a call only where a path names the function: `
 | `geometry/Shape#area().` | `geometry/total().`, `stats/largest().` | none |
 | `geometry/Shape#sides().` | `geometry/total().` | none |
 | `geometry/total().` | `stats/of_squares().` | `stats/of_squares().` |
-| `geometry/square/impl#[Square]new().` | `report/build().` | none |
+| `geometry/square/impl#[Square]new().` | `report/build().` | `report/build().` |
 | `geometry/square/impl#[Square][Shape]area().` | `report/describe().` | none |
 | `geometry/square/impl#[Square][Shape]sides().` | none | none |
 | `report/build().` | `report/named/built().` | `report/named/built().` |
@@ -135,7 +135,7 @@ with the lines its function's body names it on and each call passing a value to 
 uses of a parameter are the references to the local rust-analyzer defines where the parameter's
 name is written; a call passes a value to each parameter its arguments bind, a value written
 before a method's name binding `self`. The syntax tier reads the same uses from the text, and a
-value passed only by a call it found (`total(all)`); none of these are in the 30 references
+value passed only by a call it found (`total(all)` and `Square::new(3)`); none of these are in the 30 references
 above, which leave out what is local to a function.
 
 | Parameter | Written | Line | Named on | Passed a value by |

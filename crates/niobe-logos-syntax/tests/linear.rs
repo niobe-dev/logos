@@ -127,6 +127,35 @@ fn many_functions_read_in_linear_time() {
 
 #[test]
 #[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn many_re_exports_and_names_looked_for_through_them_read_in_linear_time() {
+    assert_linear("re-exports", |count| {
+        let names: String = (0..count)
+            .map(|at| {
+                format!(
+                    "pub use inner::T{at} as R{at};\npub use inner{at}::*;\npub use inner::Same;\n"
+                )
+            })
+            .collect();
+        let calls: String = (0..count)
+            .map(|at| format!("crate::R{at}(); crate::Missing{at}(); crate::Same();\n"))
+            .collect();
+        format!("{names}fn caller() {{\n{calls}}}\n")
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
+fn one_long_path_through_a_re_export_reads_in_linear_time() {
+    assert_linear("a path through a re-export", |count| {
+        format!(
+            "pub use inner::*;\npub use inner::a;\nfn caller() {{ crate::a{}(); }}\n",
+            "::a".repeat(count)
+        )
+    });
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timed only in an optimised build")]
 fn a_public_trait_of_many_default_methods_reads_in_linear_time() {
     assert_linear("trait methods", |count| {
         let methods: String = (0..count)

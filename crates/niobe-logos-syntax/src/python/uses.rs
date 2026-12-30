@@ -30,7 +30,7 @@ use niobe_logos_core::link::LinkKind;
 use tree_sitter::Node;
 
 use crate::parameter::{Argument, Call};
-use crate::reference::{Candidate, Path, Reference, Root, Rule};
+use crate::reference::{Brings, Candidate, Path, Reference, Root, Rule};
 
 /// The most paths a use is given.
 const CANDIDATES: usize = 16;
@@ -731,6 +731,7 @@ impl Reader<'_> {
             kind: LinkKind::Imports,
             line: node.start_position().row.saturating_add(1),
             candidates,
+            brings: Brings::LastName,
         });
     }
 
@@ -757,6 +758,7 @@ impl Reader<'_> {
                 kind: pending.kind,
                 line: pending.line,
                 candidates,
+                brings: Brings::LastName,
             });
         }
     }

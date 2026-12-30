@@ -24,7 +24,7 @@ use tree_sitter::Node;
 
 use crate::grammar::Grammar;
 use crate::parameter::{Argument, Call, Parameter};
-use crate::reference::{Candidate, Path, Reference, Root, Rule};
+use crate::reference::{Brings, Candidate, Path, Reference, Root, Rule};
 
 /// The most paths one use is given, so a file of many glob imports costs
 /// each use no more than this.
@@ -354,7 +354,7 @@ impl<'a> Reading<'a> {
     fn imports_of(&mut self, node: Node<'_>, owner: Option<&Symbol>, scope: usize) {
         let line = node.start_position().row.saturating_add(1);
         for leaf in self.leaves(node) {
-            let candidates = self
+            let candidates: Vec<Candidate> = self
                 .resolve(scope, &leaf.path, 0, true)
                 .into_iter()
                 .map(|candidate| Candidate {
@@ -362,11 +362,25 @@ impl<'a> Reading<'a> {
                     ..candidate
                 })
                 .collect();
+            // The path a name stands for may end with another than the one
+            // written, where the import names what another import renamed.
+            let brings = match leaf.name {
+                None => Brings::Everything,
+                Some(name)
+                    if candidates
+                        .iter()
+                        .all(|candidate| candidate.path().segments().last() == Some(&name)) =>
+                {
+                    Brings::LastName
+                }
+                Some(name) => Brings::Renamed(name),
+            };
             self.references.push(Reference {
                 from: owner.cloned(),
                 kind: LinkKind::Imports,
                 line,
                 candidates,
+                brings,
             });
         }
     }
@@ -385,6 +399,7 @@ impl<'a> Reading<'a> {
             kind,
             line: node.start_position().row.saturating_add(1),
             candidates,
+            brings: Brings::LastName,
         });
     }
 

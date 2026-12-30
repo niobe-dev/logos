@@ -249,3 +249,159 @@ fn a_struct_expression_closing_a_body_declares_nothing() {
         ]
     );
 }
+
+/// A crate `probe-core` whose root re-exports `Thing` and `make` from the
+/// private module holding them by `written`, and a crate using it by `used`.
+fn through_a_root(written: &str, used: &str) -> Vec<String> {
+    let resolution = resolved(&[
+        Source {
+            path: "a/src/lib.rs",
+            package: "probe-core",
+            module: &[],
+            text: written,
+        },
+        Source {
+            path: "a/src/inner.rs",
+            package: "probe-core",
+            module: &["inner"],
+            text: "pub struct Thing;\nimpl Thing { pub fn new() -> Self { Thing } }\npub fn make() {}\n",
+        },
+        Source {
+            path: "b/src/lib.rs",
+            package: "probe-cli",
+            module: &[],
+            text: used,
+        },
+    ]);
+    uses(&resolution)
+        .into_iter()
+        .filter(|used| used.starts_with("b/") || used.starts_with("run()."))
+        .collect()
+}
+
+#[test]
+fn a_name_a_crates_root_re_exports_reaches_the_part_it_is_defined_as() {
+    assert_eq!(
+        through_a_root(
+            "mod inner;\npub use inner::{Thing, make};\n",
+            "use probe_core::Thing;\nfn run(_: Thing) { probe_core::make(); Thing::new(); }\n",
+        ),
+        [
+            "b/src/lib.rs -> inner/Thing# (re-export)",
+            "run(). -> inner/Thing# (re-export)",
+            "run(). -> inner/make(). (re-export)",
+            "run(). -> inner/impl#[Thing]new(). (re-export)",
+        ]
+    );
+}
+
+#[test]
+fn a_name_re_exported_under_another_reaches_the_part_by_the_new_name_alone() {
+    let root = "mod inner;\npub use inner::Thing as Renamed;\n";
+    assert_eq!(
+        through_a_root(root, "fn run(_: probe_core::Renamed) {}\n"),
+        ["run(). -> inner/Thing# (re-export)"]
+    );
+    assert_eq!(
+        through_a_root(root, "fn run(_: probe_core::Thing) {}\n"),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn a_name_a_glob_re_exports_reaches_the_part_it_is_defined_as() {
+    assert_eq!(
+        through_a_root(
+            "mod inner;\npub use inner::*;\n",
+            "fn run(_: probe_core::Thing) { probe_core::make(); }\n",
+        ),
+        [
+            "run(). -> inner/Thing# (re-export)",
+            "run(). -> inner/make(). (re-export)",
+        ]
+    );
+}
+
+#[test]
+fn a_module_re_exported_is_passed_through_to_what_it_holds() {
+    assert_eq!(
+        through_a_root(
+            "mod inner;\npub mod facade { pub use crate::inner as within; }\n",
+            "fn run() { probe_core::facade::within::make(); }\n",
+        ),
+        ["run(). -> inner/make(). (re-export)"]
+    );
+}
+
+#[test]
+fn a_name_re_exported_twice_over_is_followed_to_the_end() {
+    assert_eq!(
+        through_a_root(
+            "mod inner;\nmod facade { pub use crate::inner::Thing; }\npub use facade::Thing;\n",
+            "fn run(_: probe_core::Thing) {}\n",
+        ),
+        ["run(). -> inner/Thing# (re-export)"]
+    );
+}
+
+#[test]
+fn what_a_function_imports_for_itself_is_not_what_its_module_exports() {
+    assert_eq!(
+        through_a_root(
+            "mod inner;\nfn own() { use inner::Thing; }\n",
+            "fn run(_: probe_core::Thing) {}\n",
+        ),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn re_exports_that_name_each_other_end_unresolved() {
+    let resolution = resolved(&[
+        Source {
+            path: "a/src/lib.rs",
+            package: "probe-core",
+            module: &[],
+            text: "pub mod one { pub use crate::two::Thing; pub use crate::two::*; }\npub mod two { pub use crate::one::Thing; pub use crate::one::*; }\n",
+        },
+        Source {
+            path: "b/src/lib.rs",
+            package: "probe-cli",
+            module: &[],
+            text: "fn run(_: probe_core::one::Thing) {}\n",
+        },
+    ]);
+    assert!(
+        !uses(&resolution)
+            .iter()
+            .any(|used| used.starts_with("run()")),
+        "{:?}",
+        uses(&resolution)
+    );
+}
+
+#[test]
+fn a_name_written_where_it_is_defined_keeps_the_rule_that_found_it() {
+    let resolution = one_file(
+        "mod a { pub struct Thing; }\nmod b { pub use crate::a::Thing; }\nfn run(_: a::Thing) {}\n",
+    );
+    assert!(
+        uses(&resolution).contains(&"run(). -> a/Thing# (same-module)".to_owned()),
+        "{:?}",
+        uses(&resolution)
+    );
+}
+
+#[test]
+fn a_name_imported_from_a_renaming_import_is_exported_under_the_new_name() {
+    assert_eq!(
+        through_a_root(
+            "mod inner;\nuse inner::Thing as Renamed;\npub mod facade { pub use super::Renamed; }\npub use Renamed as Again;\n",
+            "fn run(_: probe_core::facade::Renamed, _: probe_core::Again) {}\n",
+        ),
+        [
+            "run(). -> inner/Thing# (re-export)",
+            "run(). -> inner/Thing# (re-export)",
+        ]
+    );
+}

@@ -64,7 +64,7 @@ use tree_sitter::{Node, Parser};
 use crate::grammar::{Grammar, SCRIPT};
 use crate::language::{Arguments, Directory, Indexer, Invocation, Language, Reading};
 use crate::parameter::{self, Argument, Call, NamePlace, Parameter};
-use crate::reference::{Candidate, Path, Reference, Root, Rule};
+use crate::reference::{Brings, Candidate, Path, Reference, Root, Rule};
 use crate::surroundings::is_field;
 use crate::tokens::{feed, last_row};
 use crate::{FileItems, Item, LARGEST, Manifest, Place, Span, Surroundings, SyntaxError};
@@ -420,6 +420,7 @@ fn import_lines(root: Node<'_>, source: &[u8]) -> Vec<Reference> {
                 } else {
                     Vec::new()
                 },
+                brings: Brings::LastName,
             })
         })
         .collect()
@@ -452,6 +453,7 @@ fn loaded_paths(root: Node<'_>, source: &[u8], items: &[Item]) -> Vec<Reference>
                 kind: LinkKind::Imports,
                 line: node.start_position().row.saturating_add(1),
                 candidates: vec![path],
+                brings: Brings::LastName,
             });
         }
         stack.extend(children(node).into_iter().rev());

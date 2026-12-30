@@ -11,9 +11,11 @@
 //! inherent one before a trait's. A use whose likeliest path
 //! reaches more than one part is left out rather than joined to one.
 //!
-//! What a re-export passes a name through is not followed: a use reaches a
-//! part by the path it is defined at or by a name, so a use it joins says
-//! nothing of the way the name came ([`Route::Unwritten`]).
+//! A path that names no part where it leads is followed through what the
+//! modules on it import, as `pub use` re-exports a name: under the name it is
+//! brought in by, or through a glob. Every import is taken for a re-export,
+//! since a path through one that is not does not compile. A use says
+//! nothing of the way its name came ([`Route::Unwritten`]).
 
 use std::collections::HashMap;
 
@@ -21,8 +23,20 @@ use niobe_logos_core::link::{Known, LinkKind, Route, Use};
 use niobe_logos_core::symbol::Descriptor;
 use niobe_logos_core::{NodeId, NodeKind, RepoPath};
 
-use crate::reference::{Candidate, Root, Rule};
+use crate::reference::{Brings, Candidate, Path, Root, Rule};
 use crate::{FileItems, Reference};
+
+/// The most re-exports a name is followed through, so re-exports naming each
+/// other end.
+const FOLLOWED: usize = 4;
+
+/// The most lookups following re-exports takes for one use, so modules that
+/// each re-export from many stay a bounded walk.
+const LOOKUPS: usize = 64;
+
+/// How many of a path's names are looked for as re-exports, from the crate's
+/// root down: a path longer than modules nest costs no more.
+const NAMES_DEEP: usize = 16;
 
 /// One file read, by its path in the repository.
 #[derive(Debug, Clone, Copy)]
@@ -180,6 +194,11 @@ struct Package {
     inherent: Methods,
     /// Trait impls' methods.
     traits: Methods,
+    /// The paths each name a module imports stands for, by the module and
+    /// the name.
+    exports: HashMap<(Vec<String>, String), Vec<Path>>,
+    /// The modules each module imports everything of.
+    globs: HashMap<Vec<String>, Vec<Path>>,
 }
 
 /// The methods of one kind of impl block.
@@ -215,6 +234,9 @@ impl Index {
             for item in file.items.items() {
                 package.add(item.symbol(), item.kind());
             }
+            for reference in file.items.references() {
+                package.export(file.items.module(), reference);
+            }
         }
         Self {
             packages,
@@ -223,10 +245,25 @@ impl Index {
     }
 
     /// The part `reference`, made in `package`, reaches by its likeliest
-    /// path that reaches any.
+    /// path that reaches any: where each path leads before what any of them
+    /// is re-exported from.
     fn reach(&self, package: &str, reference: &Reference) -> Reach {
         for candidate in reference.candidates() {
-            match self.reach_one(package, reference.kind(), candidate) {
+            let Some((_, found)) = self.package(package, candidate.path().root()) else {
+                continue;
+            };
+            match found.reach(
+                reference.kind(),
+                candidate.path().segments(),
+                candidate.rule(),
+            ) {
+                Reach::None => {}
+                reached => return reached,
+            }
+        }
+        let mut budget = LOOKUPS;
+        for candidate in reference.candidates() {
+            match self.follow(package, reference.kind(), candidate.path(), 0, &mut budget) {
                 Reach::None => {}
                 reached => return reached,
             }
@@ -234,17 +271,77 @@ impl Index {
         Reach::None
     }
 
-    fn reach_one(&self, package: &str, kind: LinkKind, candidate: &Candidate) -> Reach {
-        let name = match candidate.path().root() {
-            Root::This => Some(package),
-            Root::Other(library) => self.libraries.get(library).map(String::as_str),
+    /// The package a path written in `package` starts at, with its name.
+    fn package(&self, package: &str, root: &Root) -> Option<(&str, &Package)> {
+        let name = match root {
+            Root::This => package,
+            Root::Other(library) => self.libraries.get(library)?,
             // A file's path is the graph's to join, whatever language it is in.
-            Root::Folder | Root::Specifier => None,
+            Root::Folder | Root::Specifier => return None,
         };
-        let Some(found) = name.and_then(|name| self.packages.get(name)) else {
+        self.packages
+            .get_key_value(name)
+            .map(|(name, found)| (name.as_str(), found))
+    }
+
+    /// The part `path`, written in `package` and naming none where it leads,
+    /// reaches through what the modules on it import, the innermost module
+    /// first and a name it imports before a glob, as Rust looks a name up.
+    fn follow(
+        &self,
+        package: &str,
+        kind: LinkKind,
+        path: &Path,
+        deep: usize,
+        budget: &mut usize,
+    ) -> Reach {
+        let Some((name, found)) = self.package(package, path.root()) else {
             return Reach::None;
         };
-        found.reach(kind, candidate)
+        if deep >= FOLLOWED {
+            return Reach::None;
+        }
+        for (at, exported) in path.segments().iter().enumerate().take(NAMES_DEEP).rev() {
+            let (module, from) = path.segments().split_at(at);
+            let below = from.get(1..).unwrap_or_default();
+            let named = found.exports.get(&(module.to_vec(), exported.clone()));
+            let everything = found.globs.get(module);
+            let targets = named
+                .into_iter()
+                .flatten()
+                .map(|target| (target, below))
+                .chain(
+                    everything
+                        .into_iter()
+                        .flatten()
+                        .map(|target| (target, from)),
+                );
+            for (target, rest) in targets {
+                let Some(left) = budget.checked_sub(1) else {
+                    return Reach::None;
+                };
+                *budget = left;
+                let onward = Path {
+                    root: target.root.clone(),
+                    segments: target.segments.iter().chain(rest).cloned().collect(),
+                };
+                let direct = self
+                    .package(name, onward.root())
+                    .map_or(Reach::None, |(_, there)| {
+                        there.reach(kind, onward.segments(), Rule::ReExport)
+                    });
+                let reached = match direct {
+                    Reach::None => self.follow(name, kind, &onward, deep.saturating_add(1), budget),
+                    direct => direct,
+                };
+                match reached {
+                    Reach::None => {}
+                    Reach::One(to, _) => return Reach::One(to, Rule::ReExport),
+                    Reach::Many => return Reach::Many,
+                }
+            }
+        }
+        Reach::None
     }
 }
 
@@ -302,9 +399,44 @@ impl Package {
         map.entry(names).or_default().push(id);
     }
 
-    fn reach(&self, kind: LinkKind, candidate: &Candidate) -> Reach {
-        let path = candidate.path().segments();
-        let rule = candidate.rule();
+    /// Keeps what `reference`, made in a file that is `module`, brings into a
+    /// module where it is an import: one a function makes is its own alone.
+    fn export(&mut self, module: &[String], reference: &Reference) {
+        if reference.kind() != LinkKind::Imports {
+            return;
+        }
+        let module: Vec<String> = match reference.from() {
+            None => module.to_vec(),
+            Some(symbol) => match symbol.descriptors().last() {
+                Descriptor::Namespace(_) => symbol
+                    .descriptors()
+                    .iter()
+                    .map(|descriptor| descriptor.name().as_str().to_owned())
+                    .collect(),
+                _ => return,
+            },
+        };
+        let paths = reference.candidates().iter().map(Candidate::path).cloned();
+        let name = match &reference.brings {
+            Brings::Everything => {
+                self.globs.entry(module).or_default().extend(paths);
+                return;
+            }
+            Brings::Renamed(name) => Some(name),
+            Brings::LastName => reference
+                .candidates()
+                .first()
+                .and_then(|candidate| candidate.path().segments().last()),
+        };
+        if let Some(name) = name {
+            self.exports
+                .entry((module, name.clone()))
+                .or_default()
+                .extend(paths);
+        }
+    }
+
+    fn reach(&self, kind: LinkKind, path: &[String], rule: Rule) -> Reach {
         let none = Vec::new();
         let types = self.types.get(path).unwrap_or(&none);
         let values = self.values.get(path).unwrap_or(&none);
