@@ -1312,7 +1312,7 @@ help says too and `tests/cli.rs` holds.
   each crossing showing both lines, a head over that and the frames over everything, a line
   leaving a box marked on its frame; `drawing/mod.rs` draws a box's name as printable ASCII, any
   other character as its escape, so every cell is one column, puts the parts no drawn line joins
-  in rows under the drawing, and gives a level of more than 40 parts, or one graphlay cannot lay
+  in rows in the middle under the drawing, and gives a level of more than 40 parts, or one graphlay cannot lay
   out clean, as the matrix of its uses in that order. `flow.rs`'s test lays out a thousand seeded
   random levels and holds that no box overlaps another, every line runs straight between turns,
   never up, from a box's foot to another's head, no cell holds two lines going the same way or a

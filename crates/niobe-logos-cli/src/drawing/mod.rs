@@ -152,7 +152,7 @@ fn boxes(names: &[&str], labels: &[String], links: &[Weighed], ordered: &Ordered
     for (&part, laid_box) in tied.iter().zip(&laid.boxes) {
         placed[part] = Some(*laid_box);
     }
-    let (columns, rows) = stand_apart(&mut placed, laid.size, size);
+    let ((columns, rows), shift) = stand_apart(&mut placed, laid.size, size);
     // The row kept above the top layer for heads holds none, since no line
     // ends going down into the top layer: it is left off.
     for laid_box in placed.iter_mut().flatten() {
@@ -167,6 +167,7 @@ fn boxes(names: &[&str], labels: &[String], links: &[Weighed], ordered: &Ordered
                 route.reverse();
             }
             for cell in &mut route {
+                cell.0 += shift;
                 cell.1 -= 1;
             }
             (index, route)
@@ -237,35 +238,55 @@ fn boxes(names: &[&str], labels: &[String], links: &[Weighed], ordered: &Ordered
 
 /// Puts each part no drawn line joins in rows under the drawing, in the
 /// level's order, the row each keeps for heads, which none ends in, left
-/// blank between; the size of the whole.
+/// blank between, and each row and the drawing in the middle of the widest
+/// of them: the size of the whole, and how far right the drawing went.
 fn stand_apart(
     placed: &mut [Option<Placed>],
     laid: Cell,
     size: impl Fn(usize) -> Cell,
-) -> (i32, i32) {
+) -> (Cell, i32) {
     let wrap = laid.0.max(ROW_MOST);
+    let mut standing: Vec<(Vec<(usize, Placed)>, i32)> = Vec::new();
     let (mut column, mut row) = (0, laid.1);
-    let (mut columns, mut rows) = laid;
-    for (part, slot) in placed.iter_mut().enumerate() {
-        if slot.is_some() {
-            continue;
-        }
+    let mut rows = laid.1;
+    for (part, _) in placed.iter().enumerate().filter(|(_, slot)| slot.is_none()) {
         let (width, height) = size(part);
         if column > 0 && column + width > wrap {
             column = 0;
             row += height;
         }
-        *slot = Some(Placed {
-            column,
-            row,
-            width,
-            height,
-        });
-        columns = columns.max(column + width);
+        if column == 0 {
+            standing.push((Vec::new(), 0));
+        }
+        if let Some((boxes, end)) = standing.last_mut() {
+            boxes.push((
+                part,
+                Placed {
+                    column,
+                    row,
+                    width,
+                    height,
+                },
+            ));
+            *end = column + width;
+        }
         rows = rows.max(row + height);
         column += width + APART;
     }
-    (columns, rows)
+    let columns = standing.iter().map(|(_, end)| *end).fold(laid.0, i32::max);
+    let shift = (columns - laid.0) / 2;
+    for laid_box in placed.iter_mut().flatten() {
+        laid_box.column += shift;
+    }
+    for (boxes, end) in standing {
+        for (part, laid_box) in boxes {
+            placed[part] = Some(Placed {
+                column: laid_box.column + (columns - end) / 2,
+                ..laid_box
+            });
+        }
+    }
+    ((columns, rows), shift)
 }
 
 /// A label's width in cells: one a character, since [`label`] keeps to

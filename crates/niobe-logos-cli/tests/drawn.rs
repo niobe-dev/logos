@@ -6,7 +6,7 @@
 //! left out and one against the order drawn rising, every line leaving the
 //! foot of its part and reaching the head of the part it uses, `--json`
 //! held to the published schema, a name shown defused, a level of one part
-//! drawn alone, and a level of more parts than a picture holds given as
+//! drawn alone, parts no line joins in the middle under the drawing, and a level of more parts than a picture holds given as
 //! its matrix.
 
 #![allow(
@@ -292,5 +292,81 @@ fn a_level_of_more_parts_than_a_picture_holds_is_given_as_its_matrix() {
                 "each uses the next one down alone"
             );
         }
+    }
+}
+
+/// The first cell `spans` cover and the one past their last.
+fn around(spans: impl Iterator<Item = (i64, i64)>) -> (i64, i64) {
+    let (left, right) = spans.fold((i64::MAX, 0), |(left, right), (from, to)| {
+        (left.min(from), right.max(to))
+    });
+    (left, right)
+}
+
+#[test]
+fn parts_no_line_joins_stand_in_rows_in_the_middle_under_the_drawing() {
+    let alone: Vec<(String, String)> = (0..12)
+        .map(|at| {
+            (
+                format!("src/standing_alone_{at}.py"),
+                format!("LONE_{at} = {at}\n"),
+            )
+        })
+        .collect();
+    let mut files = FILES.to_vec();
+    files.extend(
+        alone
+            .iter()
+            .map(|(path, text)| (path.as_str(), text.as_str())),
+    );
+    let scratch = laid_out(&files);
+
+    let drawing = json(&scratch, &["graph", "--json", "src"])["drawing"]["boxes"].clone();
+
+    let number = |value: &Value| value.as_i64().expect("a number");
+    let columns = number(&drawing["columns"]);
+    let boxes = drawing["boxes"].as_array().expect("boxes");
+    let lone = |part: &Value| part["part"].as_str().expect("a name").contains("alone");
+    let span = |part: &Value| {
+        let left = number(&part["column"]);
+        (left, left + number(&part["width"]))
+    };
+    let mut rows: Vec<i64> = boxes
+        .iter()
+        .filter(|part| lone(part))
+        .map(|part| number(&part["row"]))
+        .collect();
+    rows.sort_unstable();
+    rows.dedup();
+    assert!(rows.len() > 1, "the parts wrap into rows: {drawing}");
+    let mut spans: Vec<(i64, i64)> = rows
+        .iter()
+        .map(|row| {
+            around(
+                boxes
+                    .iter()
+                    .filter(|part| lone(part) && number(&part["row"]) == *row)
+                    .map(span),
+            )
+        })
+        .collect();
+    let cells = drawing["lines"]
+        .as_array()
+        .expect("lines")
+        .iter()
+        .flat_map(|line| line["route"].as_array().expect("a route"))
+        .map(|cell| (number(&cell[0]), number(&cell[0]) + 1));
+    spans.push(around(
+        boxes
+            .iter()
+            .filter(|part| !lone(part))
+            .map(span)
+            .chain(cells),
+    ));
+    for (left, right) in spans {
+        assert!(
+            (left - (columns - right)).abs() <= 1,
+            "{left} free before {left}..{right} of {columns}: {drawing}"
+        );
     }
 }
