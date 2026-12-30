@@ -9,6 +9,7 @@
     { "$ref": "#/$defs/node" },
     { "$ref": "#/$defs/graph" },
     { "$ref": "#/$defs/drawn" },
+    { "$ref": "#/$defs/drawn_structure" },
     { "$ref": "#/$defs/card" },
     { "$ref": "#/$defs/find" },
     { "$ref": "#/$defs/refs" },
@@ -479,6 +480,69 @@
         }
       },
       "required": ["graph", "drawing"],
+      "additionalProperties": false
+    },
+    "structure": {
+      "description": "A level of what a repository is made of, above its files and folders: its components and the uses between the code they hold. `read_from` and `said` say who named them; a name and a `purpose` are claims, the links are read off the code. `unfit` says where what was written no longer fits it.",
+      "type": "object",
+      "properties": {
+        "at": { "type": "array", "items": { "type": "string" } },
+        "read_from": { "enum": ["written", "packages", "uses", "modules"] },
+        "said": { "type": "string" },
+        "components": { "type": "array", "items": { "$ref": "#/$defs/component" } },
+        "links": { "type": "array", "items": { "$ref": "#/$defs/link" } },
+        "tests": { "type": "integer", "minimum": 0 },
+        "unfit": { "type": "array", "items": { "type": "string" } },
+        "tier": { "$ref": "#/$defs/tier" },
+        "left_out": { "$ref": "#/$defs/left_out" },
+        "budget": { "$ref": "#/$defs/budget" }
+      },
+      "required": ["at", "read_from", "said", "components", "links", "tests", "tier", "left_out", "budget"],
+      "additionalProperties": false
+    },
+    "component": {
+      "description": "`holds` lists the first of its folders and files and `more_held` counts the rest; `part` is the one it is, where it is one; `label` is the rows of text its box holds; `tokens`, `cache_read` and `lines` are as a part's totals.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "is": { "enum": ["component", "group", "module"] },
+        "purpose": { "type": "string" },
+        "holds": { "type": "array", "items": { "type": "string" } },
+        "more_held": { "type": "integer", "minimum": 0 },
+        "part": { "type": "string" },
+        "files": { "type": "integer", "minimum": 0 },
+        "opens": { "type": "boolean" },
+        "label": { "type": "array", "items": { "type": "string" } },
+        "tokens": { "type": "integer", "minimum": 0 },
+        "cache_read": { "type": "integer", "minimum": 0 },
+        "lines": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["name", "is", "holds", "more_held", "files", "opens", "label", "tokens", "cache_read", "lines"],
+      "additionalProperties": false
+    },
+    "drawn_structure": {
+      "description": "A level of the structure drawn as `drawn` draws one of the graph, each box and line named by its components.",
+      "type": "object",
+      "properties": {
+        "structure": { "$ref": "#/$defs/structure" },
+        "drawing": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": { "boxes": { "$ref": "#/$defs/boxes" } },
+              "required": ["boxes"],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": { "matrix": { "$ref": "#/$defs/matrix" } },
+              "required": ["matrix"],
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "required": ["structure", "drawing"],
       "additionalProperties": false
     },
     "boxes": {

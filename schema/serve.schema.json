@@ -50,6 +50,18 @@
       "additionalProperties": false
     },
     {
+      "description": "A level of what the repository is made of, drawn: answered with answers.schema.json's `drawn_structure`.",
+      "type": "object",
+      "properties": {
+        "jsonrpc": { "const": "2.0" },
+        "id": { "$ref": "#/$defs/id" },
+        "method": { "const": "structure" },
+        "params": { "$ref": "#/$defs/structure" }
+      },
+      "required": ["jsonrpc", "id", "method"],
+      "additionalProperties": false
+    },
+    {
       "type": "object",
       "properties": {
         "jsonrpc": { "const": "2.0" },
@@ -74,6 +86,15 @@
     }
   ],
   "$defs": {
+    "structure": {
+      "description": "The component whose inside is read, by the names of those it is in from the top down and its own last; the top where there is none.",
+      "type": "object",
+      "properties": {
+        "at": { "type": "array", "items": { "type": "string" } },
+        "budget": { "type": "integer", "minimum": 0 }
+      },
+      "additionalProperties": false
+    },
     "id": { "type": ["string", "integer"] },
     "decide": {
       "description": "decide.schema.json's arguments, and who decided.",

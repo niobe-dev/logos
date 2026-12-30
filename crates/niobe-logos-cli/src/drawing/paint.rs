@@ -15,14 +15,14 @@ const LEFT: u8 = 2;
 const DOWN: u8 = 4;
 const UP: u8 = 8;
 
-/// A frame to paint: its top left cell, its size, and the label inside it,
-/// already one cell to a character.
+/// A frame to paint: its top left cell, its size, and the rows of text
+/// inside it, already one cell to a character.
 pub(crate) struct Frame<'a> {
     pub(crate) column: i32,
     pub(crate) row: i32,
     pub(crate) width: i32,
     pub(crate) height: i32,
-    pub(crate) label: &'a str,
+    pub(crate) label: &'a [String],
 }
 
 /// A line to paint: the cells it starts at, turns at and ends at, its head
@@ -151,7 +151,8 @@ impl Canvas {
         }
     }
 
-    /// A frame drawn over whatever is under it, its label on its middle row.
+    /// A frame drawn over whatever is under it, its label from its
+    /// second row down.
     fn frame(&mut self, frame: &Frame<'_>) {
         let (left, top) = (frame.column, frame.row);
         let (right, bottom) = (left + frame.width - 1, top + frame.height - 1);
@@ -169,10 +170,11 @@ impl Canvas {
                 self.put((column, row), glyph);
             }
         }
-        let middle = top + frame.height / 2;
-        for (offset, glyph) in (2..).zip(frame.label.chars()) {
-            if left + offset < right {
-                self.put((left + offset, middle), glyph);
+        for (row, text) in (top + 1..bottom).zip(frame.label) {
+            for (offset, glyph) in (2..).zip(text.chars()) {
+                if left + offset < right {
+                    self.put((left + offset, row), glyph);
+                }
             }
         }
     }
@@ -198,14 +200,14 @@ mod tests {
                 row: 0,
                 width: 7,
                 height: 3,
-                label: "app",
+                label: &["app".to_owned()],
             },
             Frame {
                 column: 0,
                 row: 5,
                 width: 7,
                 height: 3,
-                label: "lib",
+                label: &["lib".to_owned()],
             },
         ];
         let route = [(3, 3), (3, 4)];

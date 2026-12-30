@@ -3,7 +3,8 @@
 
 //! What the `logos` binary does, apart from reading its arguments: where
 //! the index is kept, indexing a repository into it, where a decision lands,
-//! how the parts it holds stand now, where records are kept, and how a
+//! how the parts it holds stand now, what the repository is made of above its
+//! files, where records are kept, and how a
 //! JSON-RPC line is read and answered.
 
 pub mod aliases;
@@ -20,4 +21,5 @@ pub mod precise;
 pub mod proofs;
 pub mod reading;
 pub mod store;
+pub mod structure;
 pub mod worked;

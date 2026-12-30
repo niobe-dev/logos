@@ -2,7 +2,7 @@
 // Copyright (c) Viacheslav Shynkarenko
 
 //! The questions: a decision to record, a part to read, a level of the
-//! graph to read. A key a shape does not hold is refused, so a misspelt
+//! graph or of the structure to read. A key a shape does not hold is refused, so a misspelt
 //! one is said rather than passed over.
 
 use serde::{Deserialize, Serialize};
@@ -145,6 +145,20 @@ pub struct Graph {
     /// The part whose children are read, as [`Node::part`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub at: Option<String>,
+    /// The most tokens the answer may take.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budget: Option<u32>,
+}
+
+/// A level of what the repository is made of to read: its components, above
+/// its files and folders, and the uses between them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Structure {
+    /// The component whose inside is read, by the names of the components
+    /// it is in from the top down and its own last; the top where empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub at: Vec<String>,
     /// The most tokens the answer may take.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub budget: Option<u32>,

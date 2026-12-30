@@ -28,9 +28,9 @@ pub(crate) const MOST_DRAWN: usize = 40;
 /// Free columns between two boxes side by side.
 const APART: i32 = 3;
 
-/// Rows a box takes in the layout: one kept above its frame for the heads
-/// of the lines that end at it, then the frame's three.
-const BOX_ROWS: i32 = 4;
+/// Rows a box takes in the layout beside its label's: one kept above its
+/// frame for the heads of the lines that end at it, then the frame's two.
+const BOX_ROWS: i32 = 3;
 
 /// Free columns around a label inside its frame: the frame's own and a
 /// space on each side.
@@ -70,21 +70,31 @@ pub(crate) fn drawn(graph: &GraphRead) -> Drawn {
         })
         .filter(|link| link.from != link.to)
         .collect();
-    let ordered = order::ordered(names.len(), &links);
+    let labels: Vec<Vec<String>> = graph
+        .parts
+        .iter()
+        .map(|part| vec![label(&part.name)])
+        .collect();
+    laid_out(&names, &labels, &links)
+}
+
+/// The parts `names` names drawn with `links` between them, each box
+/// holding its rows of `labels`.
+pub(crate) fn laid_out(names: &[&str], labels: &[Vec<String>], links: &[Weighed]) -> Drawn {
+    let ordered = order::ordered(names.len(), links);
     if names.len() > MOST_DRAWN {
         return matrix(
-            &names,
-            &links,
+            names,
+            links,
             &ordered,
             format!("it holds more than {MOST_DRAWN} parts"),
         );
     }
-    let labels: Vec<String> = graph.parts.iter().map(|part| label(&part.name)).collect();
-    match boxes(&names, &labels, &links, &ordered) {
+    match boxes(names, labels, links, &ordered) {
         Some(drawn) => drawn,
         None => matrix(
-            &names,
-            &links,
+            names,
+            links,
             &ordered,
             "its links cannot be drawn with no line along another or through a box".to_owned(),
         ),
@@ -115,7 +125,12 @@ pub(crate) fn label(name: &str) -> String {
     cut
 }
 
-fn boxes(names: &[&str], labels: &[String], links: &[Weighed], ordered: &Ordered) -> Option<Drawn> {
+fn boxes(
+    names: &[&str],
+    labels: &[Vec<String>],
+    links: &[Weighed],
+    ordered: &Ordered,
+) -> Option<Drawn> {
     let drawn_links: Vec<usize> = (0..links.len())
         .filter(|index| !ordered.implied.contains(index))
         .collect();
@@ -137,7 +152,12 @@ fn boxes(names: &[&str], labels: &[String], links: &[Weighed], ordered: &Ordered
             }
         })
         .collect();
-    let size = |part: usize| (width(&labels[part]) + FRAMED, BOX_ROWS);
+    let size = |part: usize| {
+        let rows = &labels[part];
+        let wide = rows.iter().map(|row| width(row)).fold(0, i32::max);
+        let tall = i32::try_from(rows.len()).unwrap_or(i32::MAX / 4);
+        (wide + FRAMED, tall + BOX_ROWS)
+    };
     let tied_sizes: Vec<Cell> = tied.iter().map(|&part| size(part)).collect();
     let laid = if tied.is_empty() {
         flow::Laid {

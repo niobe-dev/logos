@@ -25,8 +25,9 @@ mod registering;
 mod serving;
 mod sessioning;
 mod shown;
+mod structure_command;
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fmt;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -129,6 +130,18 @@ commands:
              clear of the others and of the boxes. --json gives the level an
              agent's graph tool is given and, beside it, each box's place and
              size in cells and each line's route, or the matrix
+  structure [<component>...] [--json]
+             what the repository is made of, above its files and folders: its
+             components and the uses between the code they hold, drawn as
+             `graph` draws a level, or what <component> is made of, named
+             after those it is in. The components are the ones
+             .logos/structure.toml names, each with what it is for; where
+             there is none, the packages the manifests name, and inside one
+             its modules, put into groups by the uses between them where
+             they are many. Tests, benchmarks, examples and fixtures are
+             counted and their uses left out. What the file says that no
+             longer fits the code is said under the picture. --json gives
+             the shape schema/answers.schema.json publishes
   card <part> [--json]
              what <part> is — its kind, where it is written, its signature as
              written — and the parts that use it, the most first, the first
@@ -272,6 +285,12 @@ enum Request {
         part: Option<OsString>,
         json: bool,
     },
+    /// A level of what the repository is made of drawn, inside the
+    /// components named from the top down, as text or as JSON.
+    Structure {
+        at: Vec<OsString>,
+        json: bool,
+    },
     /// What a part is and who uses it, as text or as JSON.
     Card {
         part: OsString,
@@ -325,6 +344,19 @@ fn request(mut args: impl Iterator<Item = OsString>) -> Request {
         };
         return Request::Graph { part, json };
     }
+    if first == "structure" {
+        let (flags, at): (Vec<OsString>, Vec<OsString>) = args.partition(|arg| arg == "--json");
+        return match flags
+            .get(1)
+            .or_else(|| at.iter().find(|name| is_flag(name)))
+        {
+            Some(extra) => Request::Unknown(extra.clone()),
+            None => Request::Structure {
+                at,
+                json: !flags.is_empty(),
+            },
+        };
+    }
     if first == "card" || first == "find" || first == "refs" {
         return reading_request(&first, args);
     }
@@ -370,6 +402,11 @@ fn request(mut args: impl Iterator<Item = OsString>) -> Request {
         ) => Request::Unknown(extra),
         _ => Request::Unknown(first),
     }
+}
+
+/// Whether an argument is written as a flag.
+fn is_flag(arg: &OsStr) -> bool {
+    arg.to_str().is_some_and(|arg| arg.starts_with('-'))
 }
 
 /// `card`'s, `find`'s or `refs`'s arguments, each of which needs the part
@@ -426,6 +463,7 @@ fn main() -> ExitCode {
         Request::Proofs(part) => answered(proofs_command::run_proofs(part.as_deref())),
         Request::Node { part, json } => answered(node_command::run_node(part.as_deref(), json)),
         Request::Graph { part, json } => answered(graph_command::run_graph(part.as_deref(), json)),
+        Request::Structure { at, json } => answered(structure_command::run_structure(&at, json)),
         Request::Card { part, json } => answered(reading_command::run_card(&part, json)),
         Request::Find { text, json } => answered(reading_command::run_find(&text, json)),
         Request::Refs { part, json } => answered(reading_command::run_refs(&part, json)),

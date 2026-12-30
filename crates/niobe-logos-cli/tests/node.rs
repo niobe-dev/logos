@@ -394,3 +394,55 @@ fn each_part_of_a_level_carries_the_totals_its_own_answer_gives() {
     );
     assert_eq!(by_name("src/shapes.py")["cache_read"], 2_284 + 8);
 }
+
+/// `src` as two components: `shapes` its first file, and `reports` the
+/// folder with everything else in it.
+const STRUCTURE: &str = r#"[[component]]
+name = "reports"
+purpose = "What is said of a shape: its area, once and twice."
+holds = ["src"]
+
+[[component]]
+name = "shapes"
+purpose = "What a shape is."
+holds = ["src/shapes.py"]
+"#;
+
+#[test]
+fn a_component_has_the_figures_of_what_it_holds_less_what_another_holds_inside_it() {
+    let scratch = Scratch::new();
+    let config = laid_out(&scratch);
+    scratch.write(".logos/structure.toml", STRUCTURE.as_bytes());
+
+    let text = printed(&scratch, &config, &["structure", "--json"]);
+
+    let level: serde_json::Value = serde_json::from_str(&text).expect("JSON");
+    checker::holds(ANSWERS_SCHEMA, &level);
+    let figures: Vec<_> = level["structure"]["components"]
+        .as_array()
+        .expect("components")
+        .iter()
+        .map(|one| {
+            let figure = |key: &str| one[key].as_u64().expect("a figure");
+            (
+                one["name"].as_str().expect("a name"),
+                figure("tokens"),
+                figure("cache_read"),
+                figure("lines"),
+            )
+        })
+        .collect();
+    // The README's: `src` holds the turn's whole spend, 1,303 of opus and 42
+    // of haiku with 4,588 read from the cache, and 25 lines.
+    assert_eq!(
+        figures,
+        [("reports", 676, 2_296, 16), ("shapes", 669, 2_292, 9)]
+    );
+    let components = &level["structure"]["components"];
+    assert_eq!(
+        components[0].get("part"),
+        None,
+        "`src` is more than its component: `shapes` is in it"
+    );
+    assert_eq!(components[1]["part"], "src/shapes.py");
+}

@@ -15,11 +15,12 @@
 
 use niobe_logos_proto::answer::{
     AgentEdits, AttentionRead, Boxes, CardParameter, CardRead, ChangedSince, Code, CommitSeen,
-    Compiler, Decided, Decision, Decisions, Drawing, DrawnBox, DrawnGraph, DrawnLine, Edits,
-    FindRead, Found, Generated, GraphRead, Held, How, Introduced, Kept, Known, Landed, LeftOut,
-    Lines, Link, LinkEnds, Linked, Mark, Marked, Matrix, NodeRead, Part, Place, Proof, ProofQuoted,
-    ProofStands, Proofs, Provenance, Quoted, QuotedText, Ref, RefsRead, RuleHeld, Standing, Tier,
-    TokenRow, Totals, Unread, UsedBy, User, Whose, Work, WorkRow,
+    Compiler, Component, ComponentIs, Decided, Decision, Decisions, Drawing, DrawnBox, DrawnGraph,
+    DrawnLine, DrawnStructure, Edits, FindRead, Found, Generated, GraphRead, Held, How, Introduced,
+    Kept, Known, Landed, LeftOut, Lines, Link, LinkEnds, Linked, Mark, Marked, Matrix, NodeRead,
+    Part, Place, Proof, ProofQuoted, ProofStands, Proofs, Provenance, Quoted, QuotedText, Ref,
+    RefsRead, RuleHeld, Standing, StructureFrom, StructureRead, Tier, TokenRow, Totals, Unread,
+    UsedBy, User, Whose, Work, WorkRow,
 };
 use niobe_logos_proto::ask::{By, Committed, Decide, Graph, Node, ServeDecide};
 use niobe_logos_proto::budget::Spend;
@@ -313,6 +314,73 @@ fn graph(full: bool) -> GraphRead {
     }
 }
 
+/// A level of the structure, with everything a component may leave out in it
+/// or, where not `full`, left out.
+fn drawn_structure(full: bool) -> DrawnStructure {
+    DrawnStructure {
+        structure: StructureRead {
+            at: if full {
+                vec!["shell".to_owned()]
+            } else {
+                Vec::new()
+            },
+            read_from: if full {
+                StructureFrom::Written
+            } else {
+                StructureFrom::Uses
+            },
+            said: "named in the file".to_owned(),
+            components: vec![Component {
+                name: "editor".to_owned(),
+                is: if full {
+                    ComponentIs::Component
+                } else {
+                    ComponentIs::Group
+                },
+                purpose: full.then(|| "Files edited.".to_owned()),
+                holds: vec!["src/editor.rs".to_owned()],
+                more_held: 0,
+                part: full.then(|| "src/editor.rs".to_owned()),
+                files: 1,
+                opens: false,
+                label: vec!["editor".to_owned(), "Files edited".to_owned()],
+                tokens: 10,
+                cache_read: 20,
+                lines: 30,
+            }],
+            links: vec![Link {
+                from: "editor".to_owned(),
+                to: "text".to_owned(),
+                uses: 3,
+                exact: 2,
+                through: None,
+            }],
+            tests: 4,
+            unfit: if full {
+                vec!["`editor` holds `gone.rs`, and no code is there now".to_owned()]
+            } else {
+                Vec::new()
+            },
+            tier: tier(full),
+            left_out: LeftOut { parts: 0, links: 1 },
+            budget: Spend::new(None).budget(),
+        },
+        drawing: Drawing::Boxes(Boxes {
+            columns: 16,
+            rows: 4,
+            boxes: vec![DrawnBox {
+                part: "editor".to_owned(),
+                column: 0,
+                row: 0,
+                width: 16,
+                height: 4,
+            }],
+            lines: Vec::new(),
+            implied: Vec::new(),
+        }),
+    }
+}
+
 /// A level drawn as boxes, with a line and a link left out, and as a
 /// matrix.
 fn drawings() -> [Drawing; 2] {
@@ -488,6 +556,9 @@ fn every_answer_holds_to_its_schema_with_every_field_and_with_none_it_may_leave_
             }),
         );
     }
+    for full in [true, false] {
+        holds(ANSWERS_SCHEMA, &written(&drawn_structure(full)));
+    }
     for drawing in drawings() {
         holds(
             ANSWERS_SCHEMA,
@@ -657,7 +728,19 @@ fn a_serve_line_holds_to_its_schema_and_its_decision_says_who_decided() {
     );
     holds(
         SERVE_SCHEMA,
+        &json!({ "jsonrpc": "2.0", "id": 2, "method": "structure" }),
+    );
+    holds(
+        SERVE_SCHEMA,
+        &json!({ "jsonrpc": "2.0", "id": 2, "method": "structure", "params": { "at": ["a", "b"] } }),
+    );
+    holds(
+        SERVE_SCHEMA,
         &json!({ "jsonrpc": "2.0", "id": 2, "method": "drawn", "params": { "at": "src" } }),
+    );
+    fails(
+        SERVE_SCHEMA,
+        &json!({ "jsonrpc": "2.0", "id": 2, "method": "structure", "params": { "at": "a" } }),
     );
     fails(
         SERVE_SCHEMA,

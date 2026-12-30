@@ -161,6 +161,9 @@ changed it; and `decisions`, the decisions recorded on it that no other supersed
 `node` answer's code carries the same. Reading them reads the history and the sessions as `node`
 does, so a level's first answer after many commits waits on git as `node`'s does.
 
+`logos structure --json` gives a level of what the repository is made of with its drawing beside
+it, and `logos serve` answers `structure` with the same ([`structure.md`](structure.md)).
+
 `logos graph --json` gives the same level with its drawing beside it (`drawn` in the schema): each
 part's frame as its column, row, width and height in character cells, each link drawn as the cells
 its line starts at, turns at and ends at, whether it rises against the order that keeps a part above

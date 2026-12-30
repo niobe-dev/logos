@@ -2,7 +2,7 @@
 // Copyright (c) Viacheslav Shynkarenko
 
 //! The answers `logos mcp` and `logos serve` give: a decision recorded, a
-//! part read through its facets, a level of the graph read, each as the
+//! part read through its facets, a level of the graph or of the structure read, each as the
 //! shapes of `niobe-logos-proto` and each cut to its budget.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -15,6 +15,8 @@ use niobe_logos_cli::history;
 use niobe_logos_cli::proofs;
 use niobe_logos_cli::reading::kind;
 use niobe_logos_cli::store::{self, Records};
+use niobe_logos_cli::structure::written::Written;
+use niobe_logos_cli::structure::{self, ReadFrom, Structure};
 use niobe_logos_cli::worked::{Done, Worked};
 use niobe_logos_core::ids::{ModelId, SessionId};
 use niobe_logos_core::node::NodeKind;
@@ -25,15 +27,15 @@ use niobe_logos_core::{
     About, Anchor, Attention, Author, CommitId, HeldBy, NodeId, RepoPath, Tokens,
 };
 use niobe_logos_proto::answer::{
-    AgentEdits, AttentionRead, ChangedSince, Code, CommitSeen, Compiler, Decided, Decision,
-    Decisions, Edits, Generated, GraphRead, Held, Kept, Landed, LeftOut, Link, Marked, NodeRead,
-    Part, Place, Proof, ProofQuoted, ProofStands, Proofs, Quoted, QuotedText, RuleHeld, Tier,
-    TokenRow, Totals, Unread, Work, WorkRow,
+    AgentEdits, AttentionRead, ChangedSince, Code, CommitSeen, Compiler, Component, ComponentIs,
+    Decided, Decision, Decisions, Edits, Generated, GraphRead, Held, Kept, Landed, LeftOut, Link,
+    Marked, NodeRead, Part, Place, Proof, ProofQuoted, ProofStands, Proofs, Quoted, QuotedText,
+    RuleHeld, StructureFrom, StructureRead, Tier, TokenRow, Totals, Unread, Work, WorkRow,
 };
 use niobe_logos_proto::ask::{self, By};
 use niobe_logos_proto::budget::{Measure, Spend};
 use niobe_logos_records::written_time;
-use niobe_logos_repo::{Added, Limits, Root};
+use niobe_logos_repo::{Added, Limits, Refusal, Root};
 
 use crate::deciding::{self, Decide, Listed, Outcome, Stand};
 use crate::naming;
@@ -357,6 +359,7 @@ impl Serving {
             shared,
             private: deciding::private_records(&here.root)?,
             now: Now::new(code.loaded.files()),
+            listed: listed.paths,
         };
         let read = Read {
             here,
@@ -404,6 +407,8 @@ struct Sources<'k> {
     private: Records,
     origins: Origins,
     now: Now,
+    /// Every file git lists.
+    listed: Vec<RepoPath>,
 }
 
 impl Sources<'_> {
@@ -1024,4 +1029,175 @@ pub(crate) fn graph<M: Measure>(
         tier: tier(read.loaded, read.graph),
         budget: spend.budget(),
     })
+}
+
+/// The most paths a component lists that it holds.
+const HELD_SHOWN: usize = 50;
+
+/// The level of the structure inside the component `asked` names, and the
+/// uses between its components, each entry measured as `M` says the answer
+/// is written.
+pub(crate) fn structure<M: Measure>(
+    serving: &mut Serving,
+    asked: &ask::Structure,
+) -> Result<StructureRead, Failure> {
+    let (read, sources) = serving.answering()?;
+    let reader = Root::open(&read.here.root).map_err(failed)?;
+    let (written, mut unfit) = written_structure(&reader)?;
+    let packages = structure::packages::read(&sources.listed, |path| {
+        reader.read_text(path, MANIFEST_MOST).ok()
+    });
+    let code = structure::Code::of(read.graph.tree(), read.graph.uses());
+    let whole = Structure {
+        code: &code,
+        written: written.as_ref(),
+        packages: &packages,
+    };
+    unfit.extend(whole.unfit());
+    let level = whole.level(&asked.at).map_err(failed)?;
+    let names: Vec<&str> = level
+        .components
+        .iter()
+        .map(|one| one.name.as_str())
+        .collect();
+    let named = |at: usize| names.get(at).copied().unwrap_or_default().to_owned();
+    let links: Vec<Link> = level
+        .joined
+        .iter()
+        .map(|one| Link {
+            from: named(one.from),
+            to: named(one.to),
+            uses: one.uses,
+            exact: one.exact,
+            through: None,
+        })
+        .collect();
+    let components: Vec<Component> = level
+        .components
+        .iter()
+        .map(|one| component(read.graph.tree(), &sources, one))
+        .collect();
+    let (read_from, said) = read_from(level.read_from);
+
+    let mut spend = Spend::<M>::measured(asked.budget);
+    let half = spend.tokens() / 2;
+    let (mut kept, rest) = spend.fill_below(components, half);
+    let (links, links_left) = spend.fill(links);
+    let (more, components_left) = spend.fill(rest);
+    kept.extend(more);
+    Ok(StructureRead {
+        at: asked.at.clone(),
+        read_from,
+        said: said.to_owned(),
+        components: kept,
+        links,
+        tests: level.tests,
+        unfit,
+        tier: tier(read.loaded, read.graph),
+        left_out: LeftOut {
+            parts: components_left.len(),
+            links: links_left.len(),
+        },
+        budget: spend.budget(),
+    })
+}
+
+/// The largest manifest read for the package it names.
+const MANIFEST_MOST: u64 = 1 << 20;
+
+/// What `.logos/structure.toml` names, and why it was not read where it is
+/// there and was not.
+fn written_structure(reader: &Root) -> Result<(Option<Written>, Vec<String>), Failure> {
+    let path = RepoPath::new(structure::written::PATH).map_err(failed)?;
+    let text = match reader.read_text(&path, structure::written::LARGEST) {
+        Ok(text) => text,
+        Err(why) if *why.why() == Refusal::Missing => return Ok((None, Vec::new())),
+        Err(why) => return Ok((None, vec![format!("not read: {why}")])),
+    };
+    Ok(match Written::parse(&text) {
+        Ok(written) => (Some(written), Vec::new()),
+        Err(why) => (
+            None,
+            vec![format!("{} is not read: {why}", structure::written::PATH)],
+        ),
+    })
+}
+
+/// Who named a level's components, as the answer says it.
+const fn read_from(from: ReadFrom) -> (StructureFrom, &'static str) {
+    match from {
+        ReadFrom::Written => (
+            StructureFrom::Written,
+            "named in .logos/structure.toml, a claim of whoever wrote it; the links are read off the code",
+        ),
+        ReadFrom::Packages => (
+            StructureFrom::Packages,
+            "the packages the manifests name, each with its own description",
+        ),
+        ReadFrom::Uses => (
+            StructureFrom::Uses,
+            "modules put into groups by the uses between them, each group called by its largest; .logos/structure.toml can name them and say what each is for",
+        ),
+        ReadFrom::Modules => (
+            StructureFrom::Modules,
+            "its modules, each a file or a folder with the file of its name",
+        ),
+    }
+}
+
+/// A component as the answer gives it, its figures those of everything it
+/// holds that no other component of its level does.
+fn component(tree: &Tree, sources: &Sources<'_>, one: &structure::Component) -> Component {
+    let figures = |paths: &[RepoPath]| {
+        paths.iter().fold((0_u64, 0_u64, 0_u64), |held, path| {
+            let id = NodeId::Path(path.clone());
+            let tokens = sources.shared_out.all(&id).total();
+            let changed = sources.worked.all(&id).all();
+            (
+                held.0
+                    .saturating_add(tokens.input)
+                    .saturating_add(tokens.output)
+                    .saturating_add(tokens.cache_write),
+                held.1.saturating_add(tokens.cache_read),
+                held.2
+                    .saturating_add(changed.added)
+                    .saturating_add(changed.removed),
+            )
+        })
+    };
+    let (held, but) = (figures(&one.holds), figures(&one.but));
+    // A folder and the file of its name are one module, drawn by its folder.
+    // A folder another component holds a part of is more than its component.
+    let part = match one.holds.as_slice() {
+        _ if !one.but.is_empty() => None,
+        [only] => Some(only),
+        several if one.is == structure::Is::Module => several.iter().find(|path| {
+            tree.get(&NodeId::Path((*path).clone()))
+                .is_some_and(|found| found.kind() == NodeKind::Folder)
+        }),
+        _ => None,
+    };
+    Component {
+        name: one.name.clone(),
+        is: match one.is {
+            structure::Is::Component => ComponentIs::Component,
+            structure::Is::Group => ComponentIs::Group,
+            structure::Is::Module => ComponentIs::Module,
+        },
+        purpose: one.purpose.clone(),
+        holds: one
+            .holds
+            .iter()
+            .take(HELD_SHOWN)
+            .map(|path| path.as_str().to_owned())
+            .collect(),
+        more_held: one.holds.len().saturating_sub(HELD_SHOWN),
+        part: part.map(|path| path.as_str().to_owned()),
+        files: one.files,
+        opens: one.opens,
+        label: crate::structure_command::label(&one.name, one.purpose.as_deref()),
+        tokens: held.0.saturating_sub(but.0),
+        cache_read: held.1.saturating_sub(but.1),
+        lines: held.2.saturating_sub(but.2),
+    }
 }

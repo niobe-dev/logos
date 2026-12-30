@@ -1311,7 +1311,8 @@ help says too and `tests/cli.rs` holds.
   lines still touch, and given up then; `drawing/paint.rs` paints it one character to a cell,
   each crossing showing both lines, a head over that and the frames over everything, a line
   leaving a box marked on its frame; `drawing/mod.rs` draws a box's name as printable ASCII, any
-  other character as its escape, so every cell is one column, puts the parts no drawn line joins
+  other character as its escape, so every cell is one column, sizes each box by its rows of
+  text, puts the parts no drawn line joins
   in rows in the middle under the drawing, and gives a level of more than 40 parts, or one graphlay cannot lay
   out clean, as the matrix of its uses in that order. `flow.rs`'s test lays out a thousand seeded
   random levels and holds that no box overlaps another, every line runs straight between turns,
@@ -1321,7 +1322,21 @@ help says too and `tests/cli.rs` holds.
   repositories written there: a level against its picture read by eye, with a link rising and one
   implied, the JSON's boxes and routes against each other and the schema, a name with a
   direction mark shown by its escape, a level of one part alone, and one of 41 parts as its
-  matrix, its uses summing to the links'. `reading_command.rs` is `logos card`, `logos find` and
+  matrix, its uses summing to the links'. `structure_command.rs` is `logos structure` and
+  `logos serve`'s `structure`: a level of what the repository is made of, drawn by `drawing/` with
+  each component's box holding its name and the first sentence of what it is for in ASCII and
+  Latin letters, a cell to a character, then each component, link and what no longer fits in
+  words. The library's `structure.rs` works the level out: the components
+  `.logos/structure.toml` names (`structure/written.rs`, a TOML header walked by hand, 256 KiB at
+  most, refused whole at its first key that is not one), else at the top the packages of the
+  manifests git lists (`structure/packages.rs`), else the modules, more than twelve of them put
+  into groups by the uses between them (`structure/grouping.rs`, in whole numbers and in the order
+  given, so the same code groups the same way every time); what no component holds is
+  `everything else`, tests and the like are counted and their uses left out, and where what was
+  written no longer fits the code is said. `answering::structure` sums a component's tokens and
+  lines from what it holds less what another holds inside it, and gives no count of fixes or
+  decisions, since one on two of its parts would be counted twice. `tests/structure.rs` draws
+  small repositories written there. `docs/structure.md` is the file's format. `reading_command.rs` is `logos card`, `logos find` and
   `logos refs`, each naming its part through `naming.rs` and answering from the library's
   `reading.rs` — a part's card: its kind, where it is written, its signature as written, cut at
   2,000 characters, the parts using it the most first, five named and the rest counted, a
@@ -1390,7 +1405,7 @@ help says too and `tests/cli.rs` holds.
   terminal output shows them, a line break and a tab kept, and measures each entry against its
   budget so — and `logos serve`, which hands text on as it was, for a program that names a part
   back by it and shows it through a text layer of its own, whose `decide` also takes who decided and
-  whose `drawn` answers a level with its drawing, for a program that paints it, and whose
+  whose `drawn` and `structure` answer a level with its drawing, for a program that paints it, and whose
   `marks` answers the decisions standing on one file and on each part of it by the lines the part
   spans (`answering::marks`, `deciding::marked`), the records alone read, for an editor's gutter.
   `driving.rs` is what the program driving the agent says of its session in the file
@@ -1549,7 +1564,7 @@ help says too and `tests/cli.rs` holds.
   its stores against 60 ms, each the median of 31;
   `tests/serve_budget.rs` times `logos serve` answering on a warm index of a copy of this
   repository's Rust files, from the request written to the answer read — `node` and `drawn` of
-  the root and of a crate, each asked again of a server that kept what it read, against 200 ms, and `decide`, its record on disk, against 250 ms, each
+  the root and of a crate, and `structure`, each asked again of a server that kept what it read, against 200 ms, and `decide`, its record on disk, against 250 ms, each
   the median of 11; `tests/history_budget.rs` times the history read again after one new commit,
   in a repository of a thousand commits made with `git fast-import` whose history the index
   keeps, against 300 ms, the median of 11; `tests/attention_budget.rs` times attention reading a

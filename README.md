@@ -74,7 +74,10 @@ all of it for one part, named by its path, its symbol, a `path:line` or a name, 
 `logos graph [<part>]` draws one level — the parts directly under a part and the links between
 them — in box characters, a part above the parts it uses wherever the links allow, or gives it as
 the matrix of its uses where it holds more than 40 parts or no picture keeps every line clear of
-the others and of the boxes. `logos card <part>` says what a part is — its kind, where it is
+the others and of the boxes. `logos structure` draws the repository above its files and folders:
+its components, each with what it is for, and the uses between the code they hold, as
+`.logos/structure.toml` names them or, without it, as the packages and the uses between modules
+do; the format is in [`docs/structure.md`](docs/structure.md). `logos card <part>` says what a part is — its kind, where it is
 written, its signature — and who uses it, the most first; `logos find <text>` lists the parts
 whose names hold a text; `logos refs <part>` lists every use of a part by path and line. The
 three keep the graph they built in the index and read it back while no file it was built from has

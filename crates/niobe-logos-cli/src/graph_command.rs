@@ -131,7 +131,7 @@ fn listed(out: &mut String, graph: &GraphRead, boxes: Option<&Boxes>) {
 /// The matrix as a table: a row for each part using, a column for each
 /// part used, numbered in the order a drawing would keep, `·` where it uses
 /// none.
-fn matrix_written(out: &mut String, matrix: &Matrix) {
+pub(crate) fn matrix_written(out: &mut String, matrix: &Matrix) {
     let _ = writeln!(
         out,
         "not drawn, since {}; its uses instead, each row's of each column's:",

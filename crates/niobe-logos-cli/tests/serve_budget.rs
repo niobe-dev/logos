@@ -164,16 +164,21 @@ fn a_part_read_and_a_level_laid_out_are_answered_from_a_warm_index_within_a_fift
     let root_node = server.median("node", &json!({ "budget": BUDGET }));
     let part_node = server.median("node", &json!({ "part": UNDER, "budget": BUDGET }));
     let root_level = server.median("drawn", &json!({ "budget": BUDGET }));
+    let structure = server.median("structure", &json!({ "budget": BUDGET }));
     let part_level = server.median("drawn", &json!({ "at": UNDER, "budget": BUDGET }));
 
     report("node of the root, the median of 11", root_node);
     report(&format!("node of {UNDER}, the median of 11"), part_node);
     report("the root's level laid out, the median of 11", root_level);
     report(
+        "what the repository is made of laid out, the median of 11",
+        structure,
+    );
+    report(
         &format!("{UNDER}'s level laid out, the median of 11"),
         part_level,
     );
-    for took in [root_node, part_node, root_level, part_level] {
+    for took in [root_node, part_node, root_level, part_level, structure] {
         assert!(took < ANSWER_WITHIN, "{took:?}");
     }
 }

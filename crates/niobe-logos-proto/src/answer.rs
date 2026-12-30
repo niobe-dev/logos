@@ -658,6 +658,107 @@ pub struct DrawnGraph {
     pub drawing: Drawing,
 }
 
+/// A level of what a repository is made of: its components, above its files
+/// and folders, and the uses between the code they hold.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StructureRead {
+    /// The component whose inside this is, by the names of those it is in
+    /// from the top down and its own last; empty at the top.
+    pub at: Vec<String>,
+    /// What the components were read from.
+    pub read_from: StructureFrom,
+    /// The same in words.
+    pub said: String,
+    /// The components, the most linked first.
+    pub components: Vec<Component>,
+    /// The links between them, by their names, the most used first.
+    pub links: Vec<Link>,
+    /// How many files of tests, benchmarks, examples and fixtures it holds,
+    /// whose uses are no part of the links.
+    pub tests: usize,
+    /// Where what was written of the structure no longer fits the code, or
+    /// why it was not read.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unfit: Vec<String>,
+    /// What the links were read from.
+    pub tier: Tier,
+    /// What was cut to keep to the budget.
+    pub left_out: LeftOut,
+    /// The budget the answer kept to.
+    pub budget: Budget,
+}
+
+/// What a level of the structure was read from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StructureFrom {
+    /// `.logos/structure.toml`, which a person or an agent wrote.
+    Written,
+    /// The manifests of the packages.
+    Packages,
+    /// The uses between the modules, which put them into groups.
+    Uses,
+    /// The modules, each on its own.
+    Modules,
+}
+
+/// A component of the structure.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Component {
+    /// Its name, no other component's on its level.
+    pub name: String,
+    /// What it is.
+    pub is: ComponentIs,
+    /// What it is for, as whoever named it wrote; never read off the code.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub purpose: Option<String>,
+    /// The folders and files it holds, the first of them.
+    pub holds: Vec<String>,
+    /// How many more it holds.
+    pub more_held: usize,
+    /// The part of the graph it is, where it is one folder or file and no
+    /// other component holds any of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part: Option<String>,
+    /// How many files of code it holds, tests left out.
+    pub files: usize,
+    /// Whether there is a level inside it.
+    pub opens: bool,
+    /// The rows of text its box in the drawing holds: its name, then what
+    /// it is for, as much of it as fits.
+    pub label: Vec<String>,
+    /// The tokens shared out to what it holds, as [`Totals::tokens`].
+    pub tokens: u64,
+    /// The tokens read from the cache shared out to it, apart.
+    pub cache_read: u64,
+    /// The lines the commits read added and removed in it.
+    pub lines: u64,
+}
+
+/// What a component is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ComponentIs {
+    /// Named by a person, an agent or a manifest.
+    Component,
+    /// Modules put together by the uses between them.
+    Group,
+    /// One file, or a folder and the file of its name beside it.
+    Module,
+}
+
+/// A level of the structure drawn, each box named by its component.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DrawnStructure {
+    /// The level drawn.
+    pub structure: StructureRead,
+    /// How it is drawn.
+    pub drawing: Drawing,
+}
+
 /// A level as boxes and lines, or as the matrix of its uses.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]

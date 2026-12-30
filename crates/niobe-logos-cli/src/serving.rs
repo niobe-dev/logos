@@ -18,7 +18,7 @@ use serde_json::{Map, Value, json};
 
 use crate::answering::Serving;
 use crate::shown::{self, Shown};
-use crate::{Failure, answering, driving, failed, graph_command, sessioning};
+use crate::{Failure, answering, driving, failed, graph_command, sessioning, structure_command};
 
 /// The protocol versions this server speaks, the newest first: the one a
 /// client asks for where it is among them, else the newest.
@@ -215,6 +215,7 @@ fn serve(serving: &mut Serving, method: &str, params: Value) -> Result<Value, Re
         "node" => answering::node::<Json>(serving, &parameters(params)?).map(as_value),
         "graph" => answering::graph::<Json>(serving, &parameters(params)?).map(as_value),
         "drawn" => graph_command::drawn(serving, &parameters(params)?).map(as_value),
+        "structure" => structure_command::drawn(serving, &parameters(params)?).map(as_value),
         "marks" => answering::marks(serving, &parameters(params)?).map(as_value),
         _ => {
             return Err(Refusal::new(
