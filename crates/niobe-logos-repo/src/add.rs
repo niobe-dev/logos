@@ -74,8 +74,19 @@ pub enum Replaced {
     Changed,
 }
 
+/// What removing a file did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Removed {
+    /// The file is gone.
+    Removed,
+    /// The file no longer held the bytes it was to be removed as, and was
+    /// left as it is.
+    Changed,
+}
+
 /// The most of a file read to see that it still holds what it is to be
-/// replaced from: what Logos replaces is a small file of settings.
+/// replaced from or removed as: what Logos changes is a small file of
+/// settings or a record.
 const REPLACED_MOST: u64 = 1 << 20;
 
 /// A directory's regular files and directories, by name.
@@ -191,6 +202,19 @@ impl Root {
             })
     }
 
+    /// Removes the regular file at `path` where it still holds `was`. A
+    /// link under the name or on the way, or nothing, is refused, as
+    /// reading it is.
+    ///
+    /// What the file holds is read just before it is removed, not with it,
+    /// as [`Root::replace`] reads it.
+    pub fn remove(&self, path: &RepoPath, was: &[u8]) -> Result<Removed, WriteError> {
+        self.remove_file(path, was).map_err(|why| WriteError {
+            path: path.clone(),
+            why,
+        })
+    }
+
     /// The regular files and directories of the directory at `path`,
     /// refused past `most` entries of any kind.
     pub fn list(&self, path: &RepoPath, most: usize) -> Result<Listed, WriteError> {
@@ -251,10 +275,7 @@ impl Root {
         bytes: &[u8],
         access: Access,
     ) -> Result<Replaced, Unwritable> {
-        let held = self
-            .read(path, REPLACED_MOST)
-            .map_err(|error| Unwritable::Unread(error.why().clone()))?;
-        if held != was {
+        if !self.holds(path, was)? {
             return Ok(Replaced::Changed);
         }
         let parts: Vec<&str> = path.as_str().split('/').collect();
@@ -272,6 +293,28 @@ impl Root {
         renamed?;
         rustix::fs::fsync(dir).map_err(failed)?;
         Ok(Replaced::Written)
+    }
+
+    fn remove_file(&self, path: &RepoPath, was: &[u8]) -> Result<Removed, Unwritable> {
+        if !self.holds(path, was)? {
+            return Ok(Removed::Changed);
+        }
+        let parts: Vec<&str> = path.as_str().split('/').collect();
+        let Some((name, directories)) = parts.split_last() else {
+            return Err(Unwritable::Root);
+        };
+        let dir = self.directories(path, &parts, directories, None)?;
+        let dir = dir.as_ref().unwrap_or(self.held());
+        rustix::fs::unlinkat(dir, *name, AtFlags::empty()).map_err(failed)?;
+        rustix::fs::fsync(dir).map_err(failed)?;
+        Ok(Removed::Removed)
+    }
+
+    /// Whether the regular file at `path` holds `was` and nothing else.
+    fn holds(&self, path: &RepoPath, was: &[u8]) -> Result<bool, Unwritable> {
+        self.read(path, REPLACED_MOST)
+            .map(|held| held == was)
+            .map_err(|error| Unwritable::Unread(error.why().clone()))
     }
 
     fn list_files(&self, path: &RepoPath, most: usize, past: Past) -> Result<Listed, Unwritable> {
@@ -479,7 +522,7 @@ pub enum Unwritable {
         /// The most that may be listed.
         most: usize,
     },
-    /// The file to replace could not be read as it stands.
+    /// The file to replace or remove could not be read as it stands.
     Unread(Refusal),
     /// The system refused.
     Failed {

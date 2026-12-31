@@ -26,7 +26,7 @@ mod ignore;
 mod program;
 mod read;
 
-pub use add::{Access, Added, Listed, Replaced, Unwritable, WriteError};
+pub use add::{Access, Added, Listed, Removed, Replaced, Unwritable, WriteError};
 pub use folder::{ENTRIES, FolderError, Walked, files_under};
 pub use git::{Brought, Change, Git, GitError, Listing, Unlistable, Unlisted};
 pub use history::{BlobId, Commit, FileChange, Hunk, Version};

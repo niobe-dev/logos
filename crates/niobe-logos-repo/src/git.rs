@@ -87,6 +87,9 @@ const ADDED: [&str; 10] = [
     "HEAD",
 ];
 
+/// The files of the index, each path read as written.
+const INDEXED: [&str; 4] = ["--literal-pathspecs", "ls-files", "-z", "--cached"];
+
 /// The identity git would author a commit with now, by the configuration,
 /// the environment and what it works out of the machine.
 const AUTHOR: [&str; 2] = ["var", "GIT_AUTHOR_IDENT"];
@@ -302,6 +305,15 @@ impl Git {
             }
         }
         Ok(added)
+    }
+
+    /// Whether the index of the repository at `root` holds the file at
+    /// `path`, so that the next commit there would keep it: staged,
+    /// committed before, or brought by a merge not yet concluded.
+    pub fn in_index(&self, root: &Path, path: &RepoPath, limits: Limits) -> Result<bool, GitError> {
+        let mut args: Vec<&str> = INDEXED.to_vec();
+        args.extend(["--", path.as_str()]);
+        success(self.run(root, &args, limits)?).map(|listed| !listed.is_empty())
     }
 
     /// The email git would author a commit with in the repository at

@@ -851,3 +851,24 @@ fn the_author_is_the_email_the_repository_configures_for_its_commits() {
 
     assert_eq!(author.as_deref(), Some("me@example.com"));
 }
+
+#[test]
+fn a_file_is_in_the_index_once_staged_whether_or_not_it_was_committed() {
+    let scratch = Scratch::new();
+    scratch.git(&["init", "-q"]);
+    scratch.write("kept/[a].md", b"one\n");
+    scratch.write("kept/a.md", b"two\n");
+    scratch.git(&["add", "kept/a.md"]);
+    let staged = |at: &str| {
+        real_git()
+            .in_index(&scratch.repo(), &path(at), Limits::default())
+            .expect("git answers")
+    };
+
+    assert!(staged("kept/a.md"));
+    assert!(!staged("kept/[a].md"), "a path is no pattern");
+    committed(&scratch, "one");
+    assert!(staged("kept/a.md"));
+    scratch.git(&["rm", "-q", "--cached", "kept/a.md"]);
+    assert!(!staged("kept/a.md"));
+}

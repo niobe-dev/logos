@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier};
 
 use niobe_logos_core::RepoPath;
-use niobe_logos_repo::{Access, Added, Replaced, Root, Unwritable};
+use niobe_logos_repo::{Access, Added, Removed, Replaced, Root, Unwritable};
 
 /// A directory of its own under the system's temporary directory, taken
 /// away when the test ends.
@@ -367,4 +367,42 @@ fn a_link_or_nothing_under_the_name_is_not_replaced() {
     );
     assert_eq!(fs::read(&target).expect("read"), b"old");
     assert!(!scratch.repo().join("b.json").exists());
+}
+
+#[test]
+fn a_file_is_removed_only_where_it_still_holds_what_it_was_read_as() {
+    let scratch = Scratch::new();
+    fs::write(scratch.repo().join("a.md"), b"now").expect("written");
+    let changed = scratch
+        .root()
+        .remove(&path("a.md"), b"before")
+        .expect("asked");
+    assert_eq!(changed, Removed::Changed);
+    assert_eq!(scratch.names("."), ["a.md"]);
+
+    let removed = scratch.root().remove(&path("a.md"), b"now").expect("asked");
+    assert_eq!(removed, Removed::Removed);
+    assert!(scratch.names(".").is_empty());
+}
+
+#[test]
+fn a_link_under_the_name_or_on_the_way_is_not_removed() {
+    let scratch = Scratch::new();
+    let target = scratch.outside().join("a.md");
+    fs::write(&target, b"theirs").expect("written");
+    symlink(&target, scratch.repo().join("a.md")).expect("a link is planted");
+    symlink(scratch.outside(), scratch.repo().join("dir")).expect("a link is planted");
+
+    for named in ["a.md", "dir/a.md", "none.md"] {
+        let refused = scratch
+            .root()
+            .remove(&path(named), b"theirs")
+            .expect_err("refused");
+        assert!(
+            matches!(refusal(&refused), Unwritable::Unread(_)),
+            "{refused}"
+        );
+    }
+    assert_eq!(fs::read(&target).expect("read"), b"theirs");
+    assert!(scratch.repo().join("a.md").symlink_metadata().is_ok());
 }
