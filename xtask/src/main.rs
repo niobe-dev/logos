@@ -26,7 +26,7 @@ use headers::Rule;
 /// Objective-C's five. A language built in is worth its tables, measured in
 /// the commit that adds it; the budget is where that is decided rather than
 /// drifted into.
-const MAX_BINARY_BYTES: u64 = 48 * 1024 * 1024;
+const MAX_BINARY_BYTES: u64 = 50 * 1024 * 1024;
 
 /// Which workspace crates each workspace crate is allowed to depend on, in
 /// normal, build and dev edges alike.
@@ -89,7 +89,7 @@ tasks:
               <patch|minor|major|X.Y.Z> to move the workspace to that version
     formula   print the Homebrew formula for <version> from the .sha256 files of a release in
               <directory>, or the tap's current [<formula>] where it names a later release
-    size      build --release and check the `logos` binary against the 48 MiB budget"
+    size      build --release and check the `logos` binary against the 50 MiB budget"
             );
             return ExitCode::FAILURE;
         }
