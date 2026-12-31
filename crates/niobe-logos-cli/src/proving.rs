@@ -124,7 +124,7 @@ fn introduced(here: &Here, reports: &Reports) -> Result<Origins, Failure> {
         return Ok(Origins::default());
     }
     let runs = RepoPath::new(proofs::RUNS).map_err(failed)?;
-    Origins::read(&here.git, &here.root, &runs)
+    Origins::read(here.git.as_ref(), &here.root, &runs)
 }
 
 /// The reports on `level` and every part under it, the part itself first,

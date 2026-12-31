@@ -491,26 +491,6 @@ fn each_generated_file_is_kept_with_its_content_and_the_schema_its_comments_name
 }
 
 #[test]
-fn outside_a_repository_index_fails_with_what_git_said() {
-    let scratch = Scratch::new();
-
-    let output = Command::new(env!("CARGO_BIN_EXE_logos"))
-        .arg("index")
-        .current_dir(scratch.repo())
-        .env("LOGOS_CACHE_DIR", scratch.cache("c"))
-        .env("CLAUDE_CONFIG_DIR", scratch.cache("claude"))
-        .output()
-        .expect("logos runs");
-
-    assert_eq!(output.status.code(), Some(1));
-    let said = text(&output.stderr);
-    assert!(
-        said.starts_with("logos: `") && said.contains("rev-parse --show-toplevel"),
-        "{said}"
-    );
-}
-
-#[test]
 fn a_cache_inside_the_repository_is_refused() {
     let scratch = repository();
 

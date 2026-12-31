@@ -188,7 +188,7 @@ impl<'a> Parts<'a> {
     pub fn named(
         &self,
         asked: &Asked,
-        commit: &CommitId,
+        commit: Option<&CommitId>,
         on_disk: impl Fn(&RepoPath) -> OnDisk,
     ) -> Result<Anchor, AnchoringError> {
         let (node, part) = match asked {
@@ -210,7 +210,7 @@ impl<'a> Parts<'a> {
                 },
             },
         };
-        Anchor::new(node, part, commit.clone()).map_err(AnchoringError::Anchor)
+        Anchor::new(node, part, commit.cloned()).map_err(AnchoringError::Anchor)
     }
 
     /// The parts `changes` touched, at `commit`: for each line of code it
@@ -222,7 +222,7 @@ impl<'a> Parts<'a> {
     pub fn diffed(
         &self,
         changes: &[Changed],
-        commit: &CommitId,
+        commit: Option<&CommitId>,
         text: impl Fn(&RepoPath) -> Option<String>,
     ) -> Result<About, AnchoringError> {
         let mut parts: BTreeMap<(String, &'static str), (NodeId, Part)> = BTreeMap::new();
@@ -262,7 +262,7 @@ impl<'a> Parts<'a> {
         };
         let anchors = chosen
             .into_values()
-            .map(|(node, part)| Anchor::new(node, part, commit.clone()))
+            .map(|(node, part)| Anchor::new(node, part, commit.cloned()))
             .collect::<Result<Vec<_>, _>>()
             .map_err(AnchoringError::Anchor)?;
         NonEmpty::from_vec(anchors)
@@ -383,7 +383,7 @@ pub trait Declared {
 
     fn named(parts: &Parts<'_>, written: &str) -> Result<Anchor, AnchoringError> {
         let asked = Asked::parse(written)?;
-        parts.named(&asked, &commit(), |at| match at.as_str() {
+        parts.named(&asked, Some(&commit()), |at| match at.as_str() {
             "src" | "docs" => OnDisk::Folder,
             "docs/notes.md" => OnDisk::File,
             _ => OnDisk::Nothing,
@@ -430,7 +430,7 @@ pub trait Declared {
         for (written, expected) in cases {
             let anchor = named(&parts, written).expect(written);
             assert_eq!(shown(&anchor), expected, "{written}");
-            assert_eq!(anchor.commit(), &commit());
+            assert_eq!(anchor.commit(), Some(&commit()));
         }
     }
 
@@ -465,7 +465,7 @@ pub trait Declared {
             Changed::Gone(path("old.rs")),
         ];
         let About::Diff(anchors) = parts
-            .diffed(&changes, &commit(), |_| None)
+            .diffed(&changes, Some(&commit()), |_| None)
             .expect("anchored")
         else {
             panic!("not anchored to the change");
@@ -485,7 +485,10 @@ pub trait Declared {
     #[test]
     fn no_change_lands_on_the_root() {
         let parts = Parts::default();
-        assert_eq!(parts.diffed(&[], &commit(), |_| None), Ok(About::Root));
+        assert_eq!(
+            parts.diffed(&[], Some(&commit()), |_| None),
+            Ok(About::Root)
+        );
     }
 
     #[test]
@@ -496,7 +499,7 @@ pub trait Declared {
         let mut changes = vec![Changed::Lines(file.clone(), vec![(7, 7), (13, 13)])];
         changes.extend((2..DIFF_PARTS).map(|at| Changed::Whole(path(&format!("n/{at}.md")))));
         let About::Diff(anchors) = parts
-            .diffed(&changes, &commit(), |_| None)
+            .diffed(&changes, Some(&commit()), |_| None)
             .expect("anchored")
         else {
             panic!("not anchored to the change");
@@ -513,7 +516,7 @@ pub trait Declared {
         );
         changes.push(Changed::Whole(path("n/1.md")));
         let About::Diff(anchors) = parts
-            .diffed(&changes, &commit(), |_| None)
+            .diffed(&changes, Some(&commit()), |_| None)
             .expect("anchored")
         else {
             panic!("not anchored to the change");
@@ -526,7 +529,7 @@ pub trait Declared {
         );
         changes.push(Changed::Whole(path("n/last.md")));
         assert_eq!(
-            parts.diffed(&changes, &commit(), |_| None),
+            parts.diffed(&changes, Some(&commit()), |_| None),
             Err(AnchoringError::TooMany {
                 files: DIFF_PARTS + 1
             })
@@ -549,7 +552,7 @@ pub trait Declared {
         let parts = Parts::new([(&file, &items)]);
         let changes = [Changed::Lines(file.clone(), vec![(11, 18)])];
         let About::Diff(anchors) = parts
-            .diffed(&changes, &commit(), |at| {
+            .diffed(&changes, Some(&commit()), |at| {
                 (at == &file).then(|| SOURCE.to_owned())
             })
             .expect("anchored")
@@ -573,7 +576,7 @@ pub trait Declared {
         let parts = Parts::new([(&file, &items)]);
         let changes = [Changed::Lines(file.clone(), vec![(3, 7)])];
         let About::Diff(anchors) = parts
-            .diffed(&changes, &commit(), |_| Some(SOURCE.to_owned()))
+            .diffed(&changes, Some(&commit()), |_| Some(SOURCE.to_owned()))
             .expect("anchored")
         else {
             panic!("not anchored to the change");

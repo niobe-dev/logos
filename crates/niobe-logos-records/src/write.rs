@@ -100,7 +100,9 @@ fn head(out: &mut String, decision: &Decision, at: &str) {
     let _ = writeln!(out, "logos = {VERSION}");
     out.push_str("kind = \"decision\"\n");
     let _ = writeln!(out, "at = {at}");
-    key_string(out, "commit", decision.commit().as_str());
+    if let Some(commit) = decision.commit() {
+        key_string(out, "commit", commit.as_str());
+    }
     key_string(out, "what", decision.what().as_str());
     if !decision.turned_down().is_empty() {
         out.push_str("turned_down = [");

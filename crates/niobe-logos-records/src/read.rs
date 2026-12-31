@@ -245,8 +245,10 @@ fn split(text: &str) -> Result<(&str, &str), ReadError> {
 /// The decision a version 1 record's keys hold, and its body.
 fn decision(top: &mut Fields<'_>, body: &str) -> Result<Recorded, ReadError> {
     let at = at(top.take("at"))?;
-    let commit =
-        CommitId::new(need_str(top.take("commit"), "commit")?).map_err(|error| ReadError::Id {
+    let commit = optional_str(top.take("commit"), "commit")?
+        .map(CommitId::new)
+        .transpose()
+        .map_err(|error| ReadError::Id {
             key: "commit".to_owned(),
             error,
         })?;
@@ -259,7 +261,7 @@ fn decision(top: &mut Fields<'_>, body: &str) -> Result<Recorded, ReadError> {
             key: "supersedes".to_owned(),
             error,
         })?;
-    let about = about(top.take("about"), &commit)?;
+    let about = about(top.take("about"), commit.as_ref())?;
     let author = author(top.take("author"))?;
     let rule = rule(top.take("rule"))?;
     let extensions = extensions(top.take("x"))?;
@@ -402,7 +404,7 @@ impl Within {
     }
 }
 
-fn about(value: Option<&DeValue<'_>>, commit: &CommitId) -> Result<About, ReadError> {
+fn about(value: Option<&DeValue<'_>>, commit: Option<&CommitId>) -> Result<About, ReadError> {
     let mut fields = table(value, "about")?;
     let about = match need_str(fields.take("anchored"), "about.anchored")? {
         "named" => About::Named(part(&mut fields, Within::About, commit)?),
@@ -414,7 +416,10 @@ fn about(value: Option<&DeValue<'_>>, commit: &CommitId) -> Result<About, ReadEr
     Ok(about)
 }
 
-fn parts(value: Option<&DeValue<'_>>, commit: &CommitId) -> Result<NonEmpty<Anchor>, ReadError> {
+fn parts(
+    value: Option<&DeValue<'_>>,
+    commit: Option<&CommitId>,
+) -> Result<NonEmpty<Anchor>, ReadError> {
     let value = value.ok_or(ReadError::Missing { key: "about.parts" })?;
     let expected = || wrong("about.parts", "at least one table");
     let DeValue::Array(tables) = value else {
@@ -433,7 +438,11 @@ fn parts(value: Option<&DeValue<'_>>, commit: &CommitId) -> Result<NonEmpty<Anch
 }
 
 /// One part, held at the record's commit.
-fn part(fields: &mut Fields<'_>, within: Within, commit: &CommitId) -> Result<Anchor, ReadError> {
+fn part(
+    fields: &mut Fields<'_>,
+    within: Within,
+    commit: Option<&CommitId>,
+) -> Result<Anchor, ReadError> {
     let node = node(fields, within)?;
     let held = match need_str(fields.take("part"), within.part())? {
         "path" => Part::Path,
@@ -447,7 +456,7 @@ fn part(fields: &mut Fields<'_>, within: Within, commit: &CommitId) -> Result<An
         },
         _ => return Err(wrong(within.part(), "item, surface or path")),
     };
-    Anchor::new(node, held, commit.clone()).map_err(ReadError::Anchor)
+    Anchor::new(node, held, commit.cloned()).map_err(ReadError::Anchor)
 }
 
 /// A part's hash, written as `sha256:` and its hex, under `key`.

@@ -144,8 +144,9 @@ pub struct Draft {
     pub author: Author,
     /// When.
     pub at: Timestamp,
-    /// The commit checked out.
-    pub commit: CommitId,
+    /// The commit checked out, where one was: none before the first, and
+    /// none where there is no repository.
+    pub commit: Option<CommitId>,
     /// A rule it set.
     pub rule: Option<Rule>,
     /// The record of the decision it replaces.
@@ -161,7 +162,7 @@ pub struct Decision {
     about: About,
     author: Author,
     at: Timestamp,
-    commit: CommitId,
+    commit: Option<CommitId>,
     rule: Option<Rule>,
     supersedes: Option<Sha256>,
 }
@@ -235,10 +236,10 @@ impl Decision {
         self.at
     }
 
-    /// The commit checked out.
+    /// The commit checked out, where one was.
     #[must_use]
-    pub const fn commit(&self) -> &CommitId {
-        &self.commit
+    pub const fn commit(&self) -> Option<&CommitId> {
+        self.commit.as_ref()
     }
 
     /// The rule it set, where it set one.
@@ -315,7 +316,7 @@ mod tests {
                 signature: Sha256::from_bytes([7; 32]),
                 body: None,
             },
-            commit(),
+            Some(commit()),
         )
         .expect("a function has a body")
     }
@@ -331,7 +332,7 @@ mod tests {
                 session: None,
             },
             at: Timestamp::from_millis(1_797_000_000_000),
-            commit: commit(),
+            commit: Some(commit()),
             rule: Some(
                 Rule::new(
                     "A header longer than 4 KiB is refused.",

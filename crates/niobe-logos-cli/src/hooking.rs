@@ -26,7 +26,7 @@ use std::path::{Path, PathBuf};
 use niobe_logos_core::printable::{Shape, defuse};
 use niobe_logos_repo::{Git, Limits, Program};
 
-use crate::{Failure, PATH_SHOWN, failed};
+use crate::{Failure, NO_REPOSITORY, PATH_SHOWN, failed};
 
 /// The hooks written: those git runs once the work tree or the commits
 /// checked out moved.
@@ -74,9 +74,15 @@ enum Removed {
 /// working directory is in.
 pub(crate) fn run_hooks(asked: Asked) -> Result<String, Failure> {
     let path = std::env::var_os("PATH");
-    let git = Git::find(path.as_deref()).map_err(failed)?;
     let here = std::env::current_dir().map_err(failed)?;
-    let root = git.toplevel(&here, Limits::default()).map_err(failed)?;
+    let (git, root) = Git::repository(
+        &here,
+        path.as_deref(),
+        crate::git_is_told(),
+        Limits::default(),
+    )
+    .map_err(failed)?
+    .ok_or_else(|| failed(format!("hooks are git's, and {NO_REPOSITORY}")))?;
     let dir = git.hooks(&root, Limits::default()).map_err(failed)?;
     let mut out = format!("hooks in {}:\n", shown(&dir));
     match asked {

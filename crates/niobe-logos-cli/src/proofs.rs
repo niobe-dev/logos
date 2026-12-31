@@ -433,7 +433,7 @@ pub fn placed(report: &Report, file: &FileItems, languages: &Languages) -> Vec<P
                 })
                 .zip(report.commit.clone())
                 .and_then(|(then, commit)| {
-                    Anchor::new(node.clone(), freshness::held(then), commit).ok()
+                    Anchor::new(node.clone(), freshness::held(then), Some(commit)).ok()
                 });
             Placed { node, anchor }
         })

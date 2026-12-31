@@ -20,6 +20,9 @@ use crate::{Failure, failed};
 /// The most of an author's email shown.
 const AUTHOR_SHOWN: usize = 200;
 
+/// What is said of a record in a folder in no repository.
+const UNSAID: &str = "no git repository here says who added it";
+
 /// Whose commit added a record, by the email it was authored under against
 /// the one git would author the operator's next commit with. Anyone can
 /// write any email into a commit, so this tells a record that arrived with
@@ -42,6 +45,9 @@ pub(crate) enum Origin {
     /// In the repository's records directory, and no commit on the way to
     /// the one checked out added it.
     Uncommitted,
+    /// In the records directory of a folder in no git repository, so
+    /// nothing says whether it was made here or came with the folder.
+    Unsaid,
     /// Added by a commit on the way to the one checked out.
     Committed {
         commit: CommitId,
@@ -52,7 +58,8 @@ pub(crate) enum Origin {
 
 impl Origin {
     /// Whether the record may be someone else's: committed under an email
-    /// that is not the operator's, or one that cannot be compared. Such a
+    /// that is not the operator's, or one that cannot be compared, or in a
+    /// folder with no repository to say. Such a
     /// record speaks for nobody here, and hides none of the operator's.
     pub(crate) const fn foreign(&self) -> bool {
         match self {
@@ -60,6 +67,7 @@ impl Origin {
                 Whose::You => false,
                 Whose::SomeoneElse | Whose::NotKnown => true,
             },
+            Self::Unsaid => true,
             Self::Private | Self::Uncommitted => false,
         }
     }
@@ -68,7 +76,7 @@ impl Origin {
     pub(crate) const fn commit(&self) -> Option<&CommitId> {
         match self {
             Self::Committed { commit, .. } => Some(commit),
-            Self::Private | Self::Uncommitted => None,
+            Self::Private | Self::Uncommitted | Self::Unsaid => None,
         }
     }
 
@@ -79,6 +87,7 @@ impl Origin {
         match self {
             Self::Private => "kept on this machine alone, never committed".to_owned(),
             Self::Uncommitted => "not committed yet".to_owned(),
+            Self::Unsaid => UNSAID.to_owned(),
             Self::Committed { whose, .. } => match whose {
                 Whose::You => "added in that commit, by you".to_owned(),
                 Whose::SomeoneElse => "added in that commit by someone else, so it came with \
@@ -96,6 +105,7 @@ impl Origin {
         match self {
             Self::Private => "private: kept on this machine alone".to_owned(),
             Self::Uncommitted => "not committed yet".to_owned(),
+            Self::Unsaid => UNSAID.to_owned(),
             Self::Committed {
                 commit,
                 author,
@@ -122,6 +132,7 @@ impl Origin {
         match self {
             Self::Private => answer::Whose::ThisMachine,
             Self::Uncommitted => answer::Whose::NotCommitted,
+            Self::Unsaid => answer::Whose::NotKnown,
             Self::Committed { whose, .. } => match whose {
                 Whose::You => answer::Whose::Yours,
                 Whose::SomeoneElse => answer::Whose::SomeoneElse,
@@ -146,25 +157,38 @@ impl Origin {
 pub(crate) struct Origins {
     added: BTreeMap<RepoPath, Brought>,
     you: Option<String>,
+    /// There is no repository, so nothing says where any file came from.
+    unsaid: bool,
 }
 
 impl Origins {
     /// What git says of the files under `dir` of the repository at `root`;
-    /// nothing asked where nothing is checked out.
-    pub(crate) fn read(git: &Git, root: &Path, dir: &RepoPath) -> Result<Self, Failure> {
+    /// nothing asked where nothing is checked out, or where there is no
+    /// repository.
+    pub(crate) fn read(git: Option<&Git>, root: &Path, dir: &RepoPath) -> Result<Self, Failure> {
+        let Some(git) = git else {
+            return Ok(Self {
+                unsaid: true,
+                ..Self::default()
+            });
+        };
         if git.head(root, Limits::default()).map_err(failed)?.is_none() {
             return Ok(Self::default());
         }
         Ok(Self {
             added: git.added(root, dir, Limits::default()).map_err(failed)?,
             you: git.author(root, Limits::default()).map_err(failed)?,
+            unsaid: false,
         })
     }
 
     /// Where the file at `path` in the repository came from.
     pub(crate) fn of(&self, path: &RepoPath) -> Origin {
         let Some(brought) = self.added.get(path) else {
-            return Origin::Uncommitted;
+            return match self.unsaid {
+                true => Origin::Unsaid,
+                false => Origin::Uncommitted,
+            };
         };
         let whose = match &self.you {
             None => Whose::NotKnown,

@@ -129,12 +129,15 @@ pub struct NodeRead {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Work {
-    /// Always true.
+    /// Whether git was read; false in a folder that is in no repository,
+    /// where [`Work::said`] says so and there is no count of commits.
     pub read: bool,
     /// How many commits were read, the newest first.
-    pub commits_read: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commits_read: Option<u64>,
     /// How many commits there are, merges left out.
-    pub commits_in_all: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commits_in_all: Option<u64>,
     /// When the oldest commit read was made, in UTC; none where none was.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub oldest_read: Option<String>,
@@ -315,10 +318,14 @@ pub struct Totals {
     /// The tokens read from the cache shared out to it, apart, since they
     /// cost a tenth and would drown the rest.
     pub cache_read: u64,
-    /// The lines the commits read added and removed in it.
-    pub lines: u64,
-    /// The commits read whose type of work is a bug fix that changed it.
-    pub fixes: u64,
+    /// The lines the commits read added and removed in it; none where
+    /// there is no repository to read them from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lines: Option<u64>,
+    /// The commits read whose type of work is a bug fix that changed it;
+    /// none where there is no repository to read them from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fixes: Option<u64>,
     /// The decisions recorded on it that no other supersedes.
     pub decisions: u64,
 }
@@ -733,8 +740,10 @@ pub struct Component {
     pub tokens: u64,
     /// The tokens read from the cache shared out to it, apart.
     pub cache_read: u64,
-    /// The lines the commits read added and removed in it.
-    pub lines: u64,
+    /// The lines the commits read added and removed in it; none where
+    /// there is no repository to read them from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lines: Option<u64>,
 }
 
 /// What a component is.

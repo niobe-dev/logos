@@ -131,6 +131,37 @@ impl Git {
             .ok_or(GitError::NotFound)
     }
 
+    /// The git repository `dir` is in, by the `git` found on `path` as
+    /// [`Git::find`] finds it, with the top of its work tree; `None` where
+    /// `dir` is in no repository, which needs no `git` to be told.
+    ///
+    /// Git answers alike for a folder in no repository and for a repository
+    /// it refuses — another user's, one whose `.git` leads nowhere — so what
+    /// tells them apart is a `.git` in `dir` or above it, `dir` lying in a
+    /// repository's own directory, as a bare one, or `named`: whether the
+    /// environment names a repository to git (`GIT_DIR`). A repository git
+    /// refuses is its error, never read as a folder with no history.
+    pub fn repository(
+        dir: &Path,
+        path: Option<&OsStr>,
+        named: bool,
+        limits: Limits,
+    ) -> Result<Option<(Self, PathBuf)>, GitError> {
+        let asked = Self::find(path).and_then(|git| {
+            let top = git.toplevel(dir, limits)?;
+            Ok((git, top))
+        });
+        match asked {
+            Ok(found) => Ok(Some(found)),
+            Err(GitError::NotFound | GitError::Failed { code: Some(_), .. })
+                if !named && !in_a_repository(dir) =>
+            {
+                Ok(None)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
     /// Where the program found is.
     #[must_use]
     pub fn program(&self) -> &Path {
@@ -329,6 +360,18 @@ impl Git {
             .run_fed(root, &all, &[], input, limits)
             .map_err(failed_run)
     }
+}
+
+/// Whether `dir` or a directory above it holds a `.git` of any kind, or is
+/// itself what a `.git` directory is, as a bare repository is: by the three
+/// entries git knows one by.
+fn in_a_repository(dir: &Path) -> bool {
+    dir.ancestors().any(|at| {
+        at.join(".git").symlink_metadata().is_ok()
+            || (at.join("HEAD").symlink_metadata().is_ok()
+                && at.join("objects").is_dir()
+                && at.join("refs").is_dir())
+    })
 }
 
 /// The one directory a successful run printed on a line of its own.

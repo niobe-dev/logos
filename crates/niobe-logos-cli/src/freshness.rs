@@ -115,7 +115,12 @@ mod tests {
             .flat_map(|(_, items)| items.items())
             .find(|item| item.symbol().to_string() == node)
             .expect("the part is read");
-        Anchor::new(NodeId::from(item.symbol().clone()), held(item), commit).expect("it fits")
+        Anchor::new(
+            NodeId::from(item.symbol().clone()),
+            held(item),
+            Some(commit),
+        )
+        .expect("it fits")
     }
 
     fn read(now: &Now, anchor: &Anchor) -> Freshness {
@@ -147,12 +152,12 @@ mod tests {
     #[test]
     fn a_path_is_asked_of_the_disk_where_the_index_reads_no_file_there() {
         let commit = CommitId::new(&"a".repeat(40)).expect("40 hex digits");
-        let folder = Anchor::new(NodeId::Path(path("src")), Part::Path, commit.clone())
+        let folder = Anchor::new(NodeId::Path(path("src")), Part::Path, Some(commit.clone()))
             .expect("a folder by its path");
         let surface = Anchor::new(
             NodeId::Path(path("src/header.rs")),
             Part::Surface(*file("pub fn open() {}\n").surface()),
-            commit,
+            Some(commit),
         )
         .expect("a file by its surface");
         let now = Now::default();

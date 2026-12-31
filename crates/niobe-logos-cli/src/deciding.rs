@@ -29,7 +29,7 @@ use niobe_logos_syntax::Item;
 use crate::attention_command::grouped;
 use crate::origin::{Origin, Origins};
 use crate::registering::{self, Scope};
-use crate::{Failure, PATH_SHOWN, failed, index_syntax, now, place};
+use crate::{Failure, NO_REPOSITORY, PATH_SHOWN, failed, index_syntax, now, place};
 
 /// The most characters of what was decided shown on one line.
 const WHAT_SHOWN: usize = 300;
@@ -144,13 +144,10 @@ pub(crate) struct Outcome {
 pub(crate) fn record(asked: &Decide, author: Author) -> Result<Outcome, Failure> {
     let mut place = place()?;
     index_syntax(&mut place, Instant::now())?;
-    let head = place
-        .git
-        .head(&place.root, Limits::default())
-        .map_err(failed)?
-        .ok_or_else(|| {
-            failed("there is no commit yet, and a record names the commit it is made at")
-        })?;
+    let head = match &place.git {
+        Some(git) => git.head(&place.root, Limits::default()).map_err(failed)?,
+        None => None,
+    };
     let loaded = graph::load(&place.index, &place.root)
         .map_err(failed)?
         .ok_or_else(|| failed("the repository is not indexed"))?;
@@ -159,17 +156,25 @@ pub(crate) fn record(asked: &Decide, author: Author) -> Result<Outcome, Failure>
         Some(written) => {
             let named = Asked::parse(written).map_err(failed)?;
             let anchor = parts
-                .named(&named, &head, |path| on_disk(&place.root, path))
+                .named(&named, head.as_ref(), |path| on_disk(&place.root, path))
                 .map_err(failed)?;
             About::Named(anchor)
         }
         None => {
-            let changes =
-                anchoring::changed(&place.git, &place.root, Limits::default()).map_err(failed)?;
+            // With no repository nothing says what changed, so the decision
+            // is about the whole folder.
+            let changes = match &place.git {
+                Some(git) => {
+                    anchoring::changed(git, &place.root, Limits::default()).map_err(failed)?
+                }
+                None => Vec::new(),
+            };
             let root = Root::open(&place.root).map_err(failed)?;
             let most = u64::try_from(niobe_logos_syntax::LARGEST).unwrap_or(u64::MAX);
             parts
-                .diffed(&changes, &head, |path| root.read_text(path, most).ok())
+                .diffed(&changes, head.as_ref(), |path| {
+                    root.read_text(path, most).ok()
+                })
                 .map_err(failed)?
         }
     };
@@ -431,7 +436,7 @@ pub(crate) fn run_decisions(asked: Option<&std::ffi::OsStr>) -> Result<String, F
     let shared = store::read_all(&Root::open(&place.root).map_err(failed)?, &shared_dir())
         .map_err(failed)?;
     let private = private_records(&place.root)?;
-    let origins = origins(&place.git, &place.root, &shared)?;
+    let origins = origins(place.git.as_ref(), &place.root, &shared)?;
     let now = Now::new(loaded.files());
     let stand =
         |anchor: &Anchor| anchor.freshness(&now.seen(anchor, |path| on_disk(&place.root, path)));
@@ -490,7 +495,7 @@ pub(crate) struct Sources<'a> {
 /// Where the shared records of `shared` came from; git asked nothing where
 /// there are none.
 pub(crate) fn origins(
-    git: &niobe_logos_repo::Git,
+    git: Option<&niobe_logos_repo::Git>,
     root: &Path,
     shared: &Records,
 ) -> Result<Origins, Failure> {
@@ -563,10 +568,14 @@ impl<'a> Supersession<'a> {
 
     /// Whether the record `name` is hidden: superseded by one of the
     /// operator's, or itself possibly someone else's and superseded by any.
-    /// A record that may be someone else's never hides the operator's.
+    /// A record that may be someone else's never hides the operator's, so
+    /// where nothing says whose either is, it hides none.
     fn hides(&self, name: &str, origin: &Origin) -> bool {
         store::superseded_named(name).is_some_and(|hash| {
-            self.by_own.contains(&hash) || (origin.foreign() && self.by_foreign.contains_key(&hash))
+            self.by_own.contains(&hash)
+                || (origin.foreign()
+                    && *origin != Origin::Unsaid
+                    && self.by_foreign.contains_key(&hash))
         })
     }
 
@@ -973,10 +982,17 @@ pub(crate) fn run_init(scope: Scope) -> Result<String, Failure> {
         };
         out.push_str(&format!("  {} {done}\n", path.as_str()));
     }
-    let remotes = place
-        .git
-        .remotes(&place.root, Limits::default())
-        .map_err(failed)?;
+    let remotes = match &place.git {
+        Some(git) => git
+            .remotes(&place.root, Limits::default())
+            .map_err(failed)?,
+        None => {
+            out.push_str(&format!(
+                "  {NO_REPOSITORY}, so whose a record under .logos/ is reads as not known; `logos decide --private` keeps one on this machine as yours\n"
+            ));
+            Vec::new()
+        }
+    };
     for (name, url) in remotes {
         if store::on_public_host(&url) {
             out.push_str(&format!(

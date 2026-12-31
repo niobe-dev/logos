@@ -66,9 +66,10 @@ logos: what is known about a codebase, for the agent and the engineer working in
 usage: logos <command>
 
 commands:
-  index      read the repository logos is run in into the index, or bring the
-             index up to date: a file is read only where it changed, and parsed
-             only where its content was never parsed before
+  index      read the repository logos is run in, or the folder where it is
+             in none, into the index, or bring the index up to date: a file is
+             read only where it changed, and parsed only where its content was
+             never parsed before
   index --precise
              the same, then run each language's compiler over the repository
              and keep what it resolved: calls through traits, generics and
@@ -536,10 +537,14 @@ fn failed(error: impl fmt::Display) -> Failure {
     }
 }
 
+/// What is said where only git could answer and there is no repository.
+const NO_REPOSITORY: &str = "there is no git repository here";
+
 /// The repository logos runs in, the index it is kept in, and the
 /// languages it is read in.
 struct Place {
-    git: Git,
+    /// None in a folder that is in no git repository.
+    git: Option<Git>,
     root: PathBuf,
     cache: PathBuf,
     index: Index,
@@ -549,10 +554,25 @@ struct Place {
     refused_languages: usize,
 }
 
+/// Whether the environment names the repository git answers for, which git
+/// then looks nowhere else for.
+fn git_is_told() -> bool {
+    ["GIT_DIR", "GIT_WORK_TREE"]
+        .iter()
+        .any(|name| std::env::var_os(name).is_some())
+}
+
+/// Where logos runs: the repository the working directory is in, or that
+/// directory itself where it is in none.
 fn place() -> Result<Place, Failure> {
-    let git = Git::find(std::env::var_os("PATH").as_deref()).map_err(failed)?;
     let here = std::env::current_dir().map_err(failed)?;
-    let top = git.toplevel(&here, Limits::default()).map_err(failed)?;
+    let path = std::env::var_os("PATH");
+    let (git, top) = match Git::repository(&here, path.as_deref(), git_is_told(), Limits::default())
+        .map_err(failed)?
+    {
+        Some((git, top)) => (Some(git), top),
+        None => (None, here),
+    };
     let root = std::fs::canonicalize(&top).map_err(failed)?;
     let cache = cache::of_this_process().map_err(failed)?;
     cache::outside(&cache, &root).map_err(failed)?;
@@ -723,14 +743,29 @@ fn run_index(precise: bool) -> Result<String, Failure> {
 
 /// The syntax tier's index brought up to date, and what it did in words.
 fn index_syntax(place: &mut Place, started: Instant) -> Result<String, Failure> {
-    let listed = indexing::ask(&place.git, &place.root).map_err(failed)?;
+    let listed = indexing::ask(place.git.as_ref(), &place.root).map_err(failed)?;
     let report = index_listed(place, &listed)?;
-    let commit = match &listed.head {
-        Some(head) => format!("commit {head}"),
-        None => "no commit yet".to_owned(),
+    let commit = match (&listed.head, &place.git) {
+        (Some(head), _) => format!(
+            "commit {head}, {} of the files lying over it",
+            report.overlaid
+        ),
+        (None, Some(_)) => {
+            format!(
+                "no commit yet, {} of the files lying over it",
+                report.overlaid
+            )
+        }
+        (None, None) => format!(
+            "no git repository: its files read from the folder{}",
+            match listed.unopened {
+                0 => String::new(),
+                unopened => format!(", {unopened} of its folders not opened"),
+            }
+        ),
     };
     Ok(format!(
-        "indexed {}\n  {} of {} listed: {} parsed, {} found in the index, {} unchanged, {} not read\n{}{}{}  {commit}, {} of the files lying over it\n  index {}, {} ms\n",
+        "indexed {}\n  {} of {} listed: {} parsed, {} found in the index, {} unchanged, {} not read\n{}{}{}  {commit}\n  index {}, {} ms\n",
         shown(&place.root),
         claimed(
             report
@@ -759,7 +794,6 @@ fn index_syntax(place: &mut Place, started: Instant) -> Result<String, Failure> 
             refused =>
                 format!("  {refused} of the languages added not read: `logos languages` says why\n"),
         },
-        report.overlaid,
         shown(place.index.path()),
         started.elapsed().as_millis()
     ))
@@ -826,8 +860,11 @@ fn claimed<'a>(counts: impl IntoIterator<Item = (&'a str, usize)>) -> String {
 /// already, and what that did in words.
 fn read_history(place: &mut Place) -> Result<String, Failure> {
     let started = Instant::now();
+    let Some(git) = &place.git else {
+        return Ok(format!("  history: not read, {NO_REPOSITORY}\n"));
+    };
     let history = history::read(
-        &place.git,
+        git,
         &mut place.index,
         &place.root,
         history::MOST,
@@ -870,7 +907,7 @@ fn read_attention(place: &mut Place) -> Result<String, Failure> {
 /// The turns of every session in the repository not read before, read into
 /// the index with the places their calls worked on.
 fn bring_attention(place: &mut Place) -> Result<attention::Brought, Failure> {
-    let listed = indexing::ask(&place.git, &place.root).map_err(failed)?;
+    let listed = indexing::ask(place.git.as_ref(), &place.root).map_err(failed)?;
     bring_attention_of(place, &listed.paths)
 }
 
@@ -972,7 +1009,7 @@ fn run_precise(place: &mut Place, done: String) -> Result<String, Failure> {
     if ran.is_empty() {
         return Err(stopped(&done, &failed.join("; ")));
     }
-    let listed = indexing::ask(&place.git, &place.root)
+    let listed = indexing::ask(place.git.as_ref(), &place.root)
         .map_err(|error| stopped(&done, &error.to_string()))?;
     indexing::index(
         &place.root,
@@ -1251,18 +1288,24 @@ fn run_status() -> Result<String, Failure> {
     );
     match snapshot {
         None => out.push_str("not indexed\n"),
-        Some(snapshot) => out.push_str(&described(&snapshot, &place.languages, now())),
+        Some(snapshot) => out.push_str(&described(
+            &snapshot,
+            &place.languages,
+            now(),
+            place.git.is_some(),
+        )),
     }
     Ok(out)
 }
 
-/// What a snapshot covers, in words.
-fn described(snapshot: &Snapshot, languages: &Languages, now: i64) -> String {
+/// What a snapshot covers, in words; `in_git` where it is a repository's.
+fn described(snapshot: &Snapshot, languages: &Languages, now: i64, in_git: bool) -> String {
     let mut out = String::new();
-    let commit = snapshot
-        .head
-        .as_ref()
-        .map_or_else(|| "none yet".to_owned(), ToString::to_string);
+    let commit = match (&snapshot.head, in_git) {
+        (Some(head), _) => head.to_string(),
+        (None, true) => "none yet".to_owned(),
+        (None, false) => format!("none: {NO_REPOSITORY}"),
+    };
     out.push_str(&format!("commit     {commit}\n"));
     out.push_str(&format!(
         "indexed    {} of {} listed, {} ago\n",

@@ -74,7 +74,10 @@ all of it for one part, named by its path, its symbol, a `path:line` or a name, 
 `logos graph [<part>]` draws one level — the parts directly under a part and the links between
 them — in box characters, a part above the parts it uses wherever the links allow, or gives it as
 the matrix of its uses where it holds more than 40 parts or no picture keeps every line clear of
-the others and of the boxes. `logos structure` draws the repository above its files and folders:
+the others and of the boxes. None of this needs git: in a folder that is in no repository the files
+are found by walking it, and what only git can tell — what kind of work changed a part, and who
+recorded a decision — is said not to be read ([`docs/mcp.md`](docs/mcp.md#without-a-git-repository)).
+`logos structure` draws the repository above its files and folders:
 its components, each with what it is for, and the uses between the code they hold, as
 `.logos/structure.toml` names them or, without it, as the packages and the uses between modules
 do; the format is in [`docs/structure.md`](docs/structure.md). `logos card <part>` says what a part is — its kind, where it is

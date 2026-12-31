@@ -127,7 +127,7 @@ fn anchor(random: &mut Seeded) -> Anchor {
         4 => (path("src/a dir/ünï"), Part::Path),
         _ => (path("src/\"quoted\" name.rs"), Part::Surface(hash)),
     };
-    Anchor::new(node, part, commit()).expect("a part the node has")
+    Anchor::new(node, part, Some(commit())).expect("a part the node has")
 }
 
 fn about(random: &mut Seeded) -> About {
@@ -210,7 +210,7 @@ fn recorded(random: &mut Seeded) -> Recorded {
         about: about(random),
         author: author(random),
         at: Timestamp::from_millis(at),
-        commit: commit(),
+        commit: Some(commit()),
         rule: rule(random),
         supersedes: random.chance().then(|| random.hash()),
     };
@@ -265,7 +265,7 @@ fn plain() -> Recorded {
         about: About::Root,
         author: Author::Person,
         at: Timestamp::from_millis(1_797_689_520_123),
-        commit: commit(),
+        commit: Some(commit()),
         rule: None,
         supersedes: None,
     };
@@ -342,7 +342,7 @@ fn the_example_on_the_format_page_reads() {
         panic!("not named: {:?}", decision.about());
     };
     assert_eq!(anchor.node(), &symbol("cargo example . header/read()."));
-    assert_eq!(anchor.commit(), &commit());
+    assert_eq!(anchor.commit(), Some(&commit()));
     assert!(matches!(anchor.part(), Part::Item { body: Some(_), .. }));
     assert_eq!(
         decision.author(),
@@ -572,7 +572,7 @@ fn draft_of(decision: &Decision) -> Draft {
         about: decision.about().clone(),
         author: decision.author().clone(),
         at: decision.at(),
-        commit: decision.commit().clone(),
+        commit: decision.commit().cloned(),
         rule: decision.rule().cloned(),
         supersedes: decision.supersedes().copied(),
     }
@@ -581,11 +581,32 @@ fn draft_of(decision: &Decision) -> Draft {
 #[test]
 fn a_part_held_at_another_commit_than_its_record_is_not_written() {
     let other = CommitId::new(&"f".repeat(40)).expect("a commit");
-    let anchor = Anchor::new(path("src"), Part::Path, other).expect("an anchor");
+    let anchor = Anchor::new(path("src"), Part::Path, Some(other)).expect("an anchor");
     let mut draft = draft_of(plain().decision());
     draft.about = About::Named(anchor);
     let recorded = Recorded::new(Decision::new(draft).expect("a decision"), Extensions::new());
     assert_eq!(write(&recorded), Err(WriteError::Commit));
+}
+
+/// As where the repository has no commit yet, or there is no repository.
+#[test]
+fn a_decision_made_at_no_commit_is_written_without_one_and_reads_back_as_itself() {
+    let anchor = Anchor::new(path("src"), Part::Path, None).expect("an anchor");
+    for about in [About::Root, About::Named(anchor)] {
+        let mut draft = draft_of(plain().decision());
+        draft.commit = None;
+        draft.about = about;
+        let recorded = Recorded::new(Decision::new(draft).expect("a decision"), Extensions::new());
+
+        let written = write(&recorded).expect("written");
+
+        let text = std::str::from_utf8(written.bytes()).expect("UTF-8");
+        assert!(!text.contains("commit"), "{text}");
+        assert_eq!(
+            decision_of(read(written.bytes()).expect("it reads")),
+            recorded
+        );
+    }
 }
 
 #[test]

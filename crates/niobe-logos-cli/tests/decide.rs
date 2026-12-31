@@ -111,6 +111,23 @@ fn added(before: &BTreeMap<String, Vec<u8>>, now: &BTreeMap<String, Vec<u8>>) ->
 }
 
 #[test]
+fn a_decision_is_recorded_before_the_first_commit_and_says_no_commit() {
+    let scratch = Scratch::new();
+    scratch.git(&["init", "-q"]);
+    scratch.write("Cargo.toml", b"[package]\nname = \"notes\"\n");
+    scratch.write("src/lib.rs", b"pub fn one() -> u8 {\n    1\n}\n");
+
+    let said = answer(
+        &scratch,
+        &["decide", "One is enough.", "--about", "src/lib.rs:2"],
+    );
+
+    assert!(said.contains("about cargo repo . one()."), "{said}");
+    let recorded = added(&BTreeMap::new(), &shared(&scratch));
+    assert_eq!(recorded.decision().commit(), None);
+}
+
+#[test]
 fn a_decision_about_a_line_lands_on_the_narrowest_part_and_the_answer_names_it() {
     let scratch = repository();
     let said = answer(

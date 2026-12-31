@@ -11,7 +11,7 @@ use std::time::Instant;
 use niobe_logos_cli::attention::shared::{Edited, RULE, RULE_SAID, Shared};
 use niobe_logos_cli::freshness::Now;
 use niobe_logos_cli::graph::{self, Graph, Loaded};
-use niobe_logos_cli::history;
+use niobe_logos_cli::history::{self, History};
 use niobe_logos_cli::proofs;
 use niobe_logos_cli::reading::kind;
 use niobe_logos_cli::store::{self, Records};
@@ -42,8 +42,8 @@ use crate::naming;
 use crate::origin::{Origin, Origins};
 use crate::proving::{self, Proven};
 use crate::{
-    Failure, Place as Here, bring_attention_of, failed, index_listed, index_syntax, indexing,
-    languages_now, place,
+    Failure, NO_REPOSITORY, Place as Here, bring_attention_of, failed, index_listed, index_syntax,
+    indexing, languages_now, place,
 };
 use niobe_logos_core::{Freshness, Sha256};
 use std::os::unix::fs::MetadataExt;
@@ -257,7 +257,7 @@ impl Serving {
         let (languages, refused) = languages_now();
         opened.here.languages = languages;
         opened.here.refused_languages = refused;
-        let listed = indexing::ask(&opened.here.git, &opened.here.root).map_err(failed)?;
+        let listed = indexing::ask(opened.here.git.as_ref(), &opened.here.root).map_err(failed)?;
         index_listed(&mut opened.here, &listed)?;
         Ok(listed)
     }
@@ -319,14 +319,17 @@ impl Serving {
             .ok_or_else(|| failed("the repository is not read"))?;
         let tree = code.graph.tree();
         if !worked.as_ref().is_some_and(|kept| kept.whole) {
-            let history = history::read(
-                &here.git,
-                &mut here.index,
-                &here.root,
-                history::ASKED,
-                &here.languages,
-            )
-            .map_err(failed)?;
+            let history = match &here.git {
+                Some(git) => history::read(
+                    git,
+                    &mut here.index,
+                    &here.root,
+                    history::ASKED,
+                    &here.languages,
+                )
+                .map_err(failed)?,
+                None => History::none(),
+            };
             *worked = Some(KeptWorked {
                 whole: history.whole,
                 worked: Worked::new(tree, &history),
@@ -354,8 +357,9 @@ impl Serving {
             shared_out: turns
                 .as_ref()
                 .ok_or_else(|| failed("the turns are not read"))?,
+            in_git: here.git.is_some(),
             unread: brought.unread,
-            origins: deciding::origins(&here.git, &here.root, &shared)?,
+            origins: deciding::origins(here.git.as_ref(), &here.root, &shared)?,
             shared,
             private: deciding::private_records(&here.root)?,
             now: Now::new(code.loaded.files()),
@@ -401,13 +405,17 @@ struct Read<'k> {
 struct Sources<'k> {
     worked: &'k Worked,
     shared_out: &'k Shared,
+    /// Whether there is a repository for `worked` to be read from; its
+    /// figures are not known where there is none, and are never given as
+    /// zero.
+    in_git: bool,
     /// Why a source of turns was not read, where one was not.
     unread: Option<String>,
     shared: Records,
     private: Records,
     origins: Origins,
     now: Now,
-    /// Every file git lists.
+    /// Every file listed.
     listed: Vec<RepoPath>,
 }
 
@@ -444,8 +452,12 @@ fn totals(tree: &Tree, ids: &[&NodeId], sources: &Sources, stand: &Stand<'_>) ->
                     .saturating_add(tokens.output)
                     .saturating_add(tokens.cache_write),
                 cache_read: tokens.cache_read,
-                lines: all.added.saturating_add(all.removed),
-                fixes: changes.get(WorkType::BugFix).commits,
+                lines: sources
+                    .in_git
+                    .then_some(all.added.saturating_add(all.removed)),
+                fixes: sources
+                    .in_git
+                    .then_some(changes.get(WorkType::BugFix).commits),
                 decisions,
             }
         })
@@ -539,7 +551,7 @@ pub(crate) fn node<M: Measure>(
             left_out: left.len(),
             shown,
         },
-        work: work(worked, sources.shared_out, &id),
+        work: work(&sources, &id),
         attention,
         proofs: Proofs {
             said: PROOFS_SAID.to_owned(),
@@ -580,7 +592,7 @@ pub(crate) fn marks(serving: &mut Serving, asked: &ask::Marks) -> Result<Marked,
     )
     .map_err(failed)?;
     let private = deciding::private_records(&read.here.root)?;
-    let origins = deciding::origins(&read.here.git, &read.here.root, &shared)?;
+    let origins = deciding::origins(read.here.git.as_ref(), &read.here.root, &shared)?;
     let now = Now::new(read.loaded.files());
     let stand = standing(&now, &read.here.root);
     let kept = deciding::Sources {
@@ -721,8 +733,14 @@ fn proof(one: &Proven<'_>) -> Proof {
 }
 
 /// The code-changes facet of `id`: git's commits by type of work, and the
-/// agents' edits `shared` holds.
-fn work(worked: &Worked, shared: &Shared, id: &NodeId) -> Work {
+/// agents' edits; with no repository, the edits alone and why.
+fn work(sources: &Sources<'_>, id: &NodeId) -> Work {
+    let (worked, shared) = (sources.worked, sources.shared_out);
+    let count = |commits: usize| {
+        sources
+            .in_git
+            .then(|| u64::try_from(commits).unwrap_or(u64::MAX))
+    };
     let rows = |changes: CodeChanges| -> Vec<WorkRow> {
         changes
             .iter()
@@ -735,11 +753,14 @@ fn work(worked: &Worked, shared: &Shared, id: &NodeId) -> Work {
             .collect()
     };
     Work {
-        read: true,
-        commits_read: u64::try_from(worked.read()).unwrap_or(u64::MAX),
-        commits_in_all: u64::try_from(worked.total()).unwrap_or(u64::MAX),
+        read: sources.in_git,
+        commits_read: count(worked.read()),
+        commits_in_all: count(worked.total()),
         oldest_read: worked.oldest().and_then(|done| seconds(done.commit.at)),
-        said: WORK_SAID.to_owned(),
+        said: match sources.in_git {
+            true => WORK_SAID.to_owned(),
+            false => format!("{NO_REPOSITORY}, so no commit to read"),
+        },
         own: rows(worked.own(id)),
         with_parts_under: rows(worked.all(id)),
         agents: AgentEdits {
@@ -857,13 +878,14 @@ impl<'a> Since<'a> {
     /// The commits after the one `recorded` was made at that changed one of
     /// its parts, newest first; none where git cannot say which came after.
     fn changed(&mut self, recorded: &niobe_logos_records::Recorded) -> Option<ChangedSince> {
-        let made_at = recorded.decision().commit().clone();
+        let made_at = recorded.decision().commit()?.clone();
         let after = self
             .after
             .entry(made_at.clone())
             .or_insert_with(|| {
                 self.here
                     .git
+                    .as_ref()?
                     .after(&self.here.root, &made_at, Limits::default())
                     .ok()
                     .map(|ids| ids.into_iter().collect())
@@ -1198,6 +1220,6 @@ fn component(tree: &Tree, sources: &Sources<'_>, one: &structure::Component) -> 
         label: crate::structure_command::label(&one.name, one.purpose.as_deref()),
         tokens: held.0.saturating_sub(but.0),
         cache_read: held.1.saturating_sub(but.1),
-        lines: held.2.saturating_sub(but.2),
+        lines: sources.in_git.then_some(held.2.saturating_sub(but.2)),
     }
 }

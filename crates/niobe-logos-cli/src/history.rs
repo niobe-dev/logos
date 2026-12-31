@@ -53,6 +53,19 @@ pub struct History {
     pub whole: bool,
 }
 
+impl History {
+    /// The history of a folder that is in no repository.
+    #[must_use]
+    pub const fn none() -> Self {
+        Self {
+            commits: Vec::new(),
+            total: 0,
+            read_now: 0,
+            whole: true,
+        }
+    }
+}
+
 /// Why the history could not be read.
 #[derive(Debug)]
 pub enum HistoryError {

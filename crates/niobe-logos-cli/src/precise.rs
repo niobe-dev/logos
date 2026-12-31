@@ -496,10 +496,7 @@ pub fn kept(
 /// The commit a record of the compiler's was taken at, in words.
 #[must_use]
 pub fn commit(head: Option<&CommitId>) -> String {
-    head.map_or_else(
-        || "no commit yet".to_owned(),
-        |head| format!("commit {head}"),
-    )
+    head.map_or_else(|| "no commit".to_owned(), |head| format!("commit {head}"))
 }
 
 /// Why the compiler's index could not be kept.

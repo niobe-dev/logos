@@ -894,6 +894,16 @@ help says too and `tests/cli.rs` holds.
   scratch repository with the real `git`, and runs stand-ins that fail, write names no path can
   be, flood their output, hang, or end leaving a child behind, holding their output open or
   not — that child checked to be ended, and the listing answered as the stand-in ends — and holds asking what changed to leaving `.git` byte for byte as it was.
+  `Git::repository` says whether there is a repository at all: none where git fails or is not found
+  and no `.git` is in the directory or above it, nor is it in a bare one, nor does `GIT_DIR` name
+  one, an error where there is one and git refuses it —
+  decided by the disk, never by git's words, which are in the operator's language. `folder.rs` is
+  `files_under`, the files of a folder that is in none: a walk with no link followed, bounded in
+  entries and in time, in the order of their paths, leaving out what the folder's own `.gitignore`
+  files name (`ignore.rs`, git's rules, each file read to 256 KiB), dot-named folders,
+  `node_modules`, `__pycache__` and a folder a `CACHEDIR.TAG` or `pyvenv.cfg` marks as a build's or
+  an environment's. `tests/folder.rs` holds it to those, and `ignore.rs` to what the real git leaves
+  out under 48 sets of rules.
   `tests/program.rs` runs a stand-in where it is asked, with the variables and `PATH` it is handed,
   and one named by an absolute path, a relative one, a missing file and a directory finding
   nothing.
@@ -1034,7 +1044,8 @@ help says too and `tests/cli.rs` holds.
   repository crate's `Root`, so a link, a FIFO or a device is refused; `index` says how many were
   not read, and `languages` lists those built in and those added, each grammar compiled there so
   one that cannot be is said, with why every other file was not read. `indexing.rs` asks git for the files, the commit and what lies over it at
-  once, reads each manifest a language names that git lists, a mebibyte at most, for the package
+  once — or, in a folder that is in no repository, walks it for its files, with no commit and
+  nothing over it — reads each manifest a language names that git lists, a mebibyte at most, for the package
   it names, which places the files below it and is kept with the snapshot, then reads each file it lists that a language of the set claims: one whose size, times and inode are as the last
   snapshot saw them, and which was last written more than two seconds before that snapshot was
   taken — a file saved within the same tick as it looks the same — is taken as it was, without
@@ -1174,7 +1185,8 @@ help says too and `tests/cli.rs` holds.
   it is kept; `decisions` lists every record on a part and under it, the operator's own before those that
   may be someone else's and each group newest first, a time still to come read as now, each with
   who added it (`origin.rs`: by the email of the commit that added it against the one git would
-  author the operator's next commit with), each part it
+  author the operator's next commit with; in a folder that is in no repository nothing says, so
+  each shared one may be someone else's and hides none), each part it
   holds with how it stands now, those on code changed since counted, the superseded hidden and
   counted — but by a record that may be someone else's, which hides none of the operator's and is
   named under the one it claims — a part that moved counted where it stands now, each part below counted by the step under the one asked about, a part since
@@ -1548,7 +1560,9 @@ help says too and `tests/cli.rs` holds.
   named by a relative path refused, the one the clone holds there never run.
   `tests/added_graph.rs` reads the `luacalls` fixture in that language and holds each use of
   either of its indexes joined to the part its README says, by name and by place.
-  `tests/cli.rs` runs the binary; `tests/index.rs` indexes scratch repositories with the
+  `tests/cli.rs` runs the binary; `tests/folder.rs` asks every question of a folder that is in no
+  git repository, once with no `git` on `PATH`, and holds what only git can say to being said not
+  read rather than given as zero; `tests/index.rs` indexes scratch repositories with the
   real `git` — built twice, from nothing and in a shuffled order answering the same, one file
   saved parsed alone, a file saved a moment before indexing read again, a file put back taken from
   its store, two runs at once, and nothing written inside the repository; `tests/index_budget.rs`

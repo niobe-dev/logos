@@ -191,7 +191,7 @@ fn a_decision_on_a_part_of_the_language_reads_it_changed_when_its_body_changes()
     let anchor = Parts::new(loaded.files())
         .named(
             &Asked::Symbol(greet(&scratch)),
-            &head(&scratch, "HEAD"),
+            Some(&head(&scratch, "HEAD")),
             |_| OnDisk::Nothing,
         )
         .expect("greet is anchored to");

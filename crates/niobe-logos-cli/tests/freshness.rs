@@ -933,7 +933,7 @@ fn held(model: &Model, random: &mut Seeded) -> Vec<Held> {
     let anchor = |node: &str| {
         let asked = Asked::parse(node).expect("a symbol or a path");
         parts
-            .named(&asked, &commit(), |_| OnDisk::Nothing)
+            .named(&asked, Some(&commit()), |_| OnDisk::Nothing)
             .unwrap_or_else(|error| {
                 let texts: Vec<&str> = files.iter().map(|(_, _, text)| text.as_str()).collect();
                 panic!("{node} is anchored: {error}\n{}", texts.join("\n----\n"))

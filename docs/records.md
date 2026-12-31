@@ -54,7 +54,7 @@ Why it was decided, in markdown.
 | `logos` | The format's version: `1`. | Required. |
 | `kind` | What the record is: `"decision"`. | Required. |
 | `at` | When, as a TOML date-time in UTC, ending `Z`. | Required. |
-| `commit` | The commit checked out, 40 or 64 lowercase hex digits. | Required. |
+| `commit` | The commit checked out, 40 or 64 lowercase hex digits. | Absent in a repository with no commit yet and in a folder that is in no git repository. |
 | `what` | What was decided, one line. | Required, at most 300 characters. |
 | `turned_down` | The options turned down, each one line. | At most 8, each at most 300 characters. |
 | `supersedes` | The record this one replaces, `sha256:` and its file's hex name. | Optional. |
@@ -71,7 +71,8 @@ No text holds a control character but the body's line breaks and tabs.
 - `"named"`: the decider named the part. The table holds that part's keys, below.
 - `"diff"`: nothing was named, so the parts the uncommitted change touched, one `[[about.parts]]`
   table each, at least one.
-- `"root"`: nothing was named and nothing was changed, so the whole repository. No other key.
+- `"root"`: nothing was named and nothing was changed, or there is no git repository to say what
+  changed, so everything under the root. No other key.
 
 A part is written with these keys:
 
@@ -87,7 +88,7 @@ A token is normalised by leaving out comments and spacing, and a comma directly 
 which a formatter adds or takes away; a comma before `)` is kept, since `(x,)` is a tuple. A key
 another kind of part has is refused.
 
-The part's commit is the record's `commit`.
+The part's commit is the record's `commit`, and it has none where the record has none.
 
 A symbol is SCIP's symbol grammar without its scheme and with the package version written `.`:
 `<manager> <package> . <descriptors>`, such as `cargo example . header/Header#read().`.
@@ -131,7 +132,8 @@ The same decision is written as the same bytes, and so under the same name, on e
   and every other character as it is.
 - `at` is written to the millisecond, `2026-12-19T14:02:00.123Z`; the reader takes a time to the
   second as well, and refuses one finer than a millisecond or with another offset than `Z`.
-- Every part is held at the record's commit; a part held at another cannot be written.
+- Every part is held at the record's commit, or at none where it has none; a part held at another
+  cannot be written.
 
 ## Where records live
 
@@ -152,7 +154,9 @@ The same decision is written as the same bytes, and so under the same name, on e
   hides none of the operator's: the operator's stays listed, saying which record claims to
   supersede it. Each listed record says who added it — `added by you in <commit>`, `added by
   someone else, <email>, in <commit>`, `not committed yet`, or private — and the operator's are
-  listed before the others.
+  listed before the others. In a folder that is in no git repository nothing says who added a
+  shared record, so each is read as one that may be someone else's and hides none: the one it
+  supersedes stays listed, saying so. A private record, which is the operator's, still hides one.
   What a record's words say of its author, its freshness or its confirmation gains it nothing: the
   author is the `[author]` table alone, which `logos decide` writes as a person, model and session
   unknown.

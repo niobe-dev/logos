@@ -86,7 +86,7 @@ fn written(level: &NodeId, reports: &Reports, shown: &[&Proven<'_>]) -> String {
             match &one.origin {
                 Origin::Private | Origin::Uncommitted =>
                     "not committed: on this machine only".to_owned(),
-                committed @ Origin::Committed { .. } => committed.short(),
+                said @ (Origin::Unsaid | Origin::Committed { .. }) => said.short(),
             }
         );
         if let Some(rule) = &report.rule {

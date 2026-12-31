@@ -128,7 +128,7 @@ fn median_command(scratch: &Scratch, id: &NodeId) -> Duration {
         .map(|_| {
             let started = Instant::now();
             let mut index = Index::open(&cache).expect("the index opens");
-            let listed = indexing::ask(&git(), &root).expect("git answers");
+            let listed = indexing::ask(Some(&git()), &root).expect("git answers");
             indexing::index(&root, &listed, &mut index, now(), &languages)
                 .expect("the repository indexes");
             let (files, graph) = graph::warm(&index, &root, &languages)

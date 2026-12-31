@@ -14,7 +14,7 @@ use std::time::Instant;
 
 use niobe_logos_cli::freshness::Now;
 use niobe_logos_cli::graph;
-use niobe_logos_cli::history;
+use niobe_logos_cli::history::{self, History};
 use niobe_logos_cli::store;
 use niobe_logos_cli::worked::{Touched, Worked};
 use niobe_logos_core::printable::{Shape, defuse};
@@ -25,7 +25,7 @@ use niobe_logos_repo::Root;
 
 use crate::answering::{seconds, work_name};
 use crate::deciding::{self, Listed};
-use crate::{Failure, PATH_SHOWN, failed, index_syntax, place, sessioning};
+use crate::{Failure, NO_REPOSITORY, PATH_SHOWN, failed, index_syntax, place, sessioning};
 
 /// The most of a subject or an author's name shown on a line.
 const SUBJECT_SHOWN: usize = 100;
@@ -46,14 +46,17 @@ pub(crate) fn run_history(asked: Option<&OsStr>) -> Result<String, Failure> {
             defuse(&level.to_string(), Shape::Line, PATH_SHOWN)
         )));
     }
-    let history = history::read(
-        &here.git,
-        &mut here.index,
-        &here.root,
-        history::MOST,
-        &here.languages,
-    )
-    .map_err(failed)?;
+    let history = match &here.git {
+        Some(git) => history::read(
+            git,
+            &mut here.index,
+            &here.root,
+            history::MOST,
+            &here.languages,
+        )
+        .map_err(failed)?,
+        None => History::none(),
+    };
     let worked = Worked::new(tree, &history);
     let shared = store::read_all(
         &Root::open(&here.root).map_err(failed)?,
@@ -66,7 +69,7 @@ pub(crate) fn run_history(asked: Option<&OsStr>) -> Result<String, Failure> {
     let stand = |anchor: &Anchor| {
         anchor.freshness(&now.seen(anchor, |path| deciding::on_disk(&root, path)))
     };
-    let origins = deciding::origins(&here.git, &here.root, &shared)?;
+    let origins = deciding::origins(here.git.as_ref(), &here.root, &shared)?;
     let kept = deciding::Sources {
         shared: &shared,
         private: &private,
@@ -78,23 +81,14 @@ pub(crate) fn run_history(asked: Option<&OsStr>) -> Result<String, Failure> {
         &here.root,
         touched.iter().map(|one| one.done.commit.id.as_str()),
     );
-    Ok(written(&level, &worked, &touched, &decisions, &sessions))
+    let worked = here.git.is_some().then_some(&worked);
+    Ok(written(&level, worked, &touched, &decisions, &sessions))
 }
 
-/// The history of `level` as `logos history` prints it.
-fn written(
-    level: &NodeId,
-    worked: &Worked,
-    touched: &[Touched<'_>],
-    decisions: &[Listed<'_>],
-    sessions: &BTreeMap<String, String>,
-) -> String {
-    let shown_level = match level {
-        NodeId::Path(path) if path.is_root() => "the repository's root".to_owned(),
-        other => defuse(&other.to_string(), Shape::Line, PATH_SHOWN),
-    };
+/// How many of the commits read touched `level`, and what they did to it.
+fn commits_said(shown: &str, level: &NodeId, worked: &Worked, touched: &[Touched<'_>]) -> String {
     let mut out = format!(
-        "history of {shown_level}: {} of the {} commits read changed it or a part under it",
+        "history of {shown}: {} of the {} commits read changed it or a part under it",
         touched.len(),
         worked.read()
     );
@@ -112,6 +106,26 @@ fn written(
     }
     out.push('\n');
     out.push_str(&summed(&worked.all(level)));
+    out
+}
+
+/// The history of `level` as `logos history` prints it; `worked` is none in a
+/// folder in no repository, which has no commit to count.
+fn written(
+    level: &NodeId,
+    worked: Option<&Worked>,
+    touched: &[Touched<'_>],
+    decisions: &[Listed<'_>],
+    sessions: &BTreeMap<String, String>,
+) -> String {
+    let shown_level = match level {
+        NodeId::Path(path) if path.is_root() => "the repository's root".to_owned(),
+        other => defuse(&other.to_string(), Shape::Line, PATH_SHOWN),
+    };
+    let mut out = match worked {
+        Some(worked) => commits_said(&shown_level, level, worked, touched),
+        None => format!("history of {shown_level}: {NO_REPOSITORY}, so no commit to read\n"),
+    };
     let mut events: Vec<(i64, String)> = touched
         .iter()
         .map(|one| {

@@ -165,7 +165,7 @@ pub fn now() -> i64 {
 }
 
 pub fn listed(root: &Path) -> Listed {
-    indexing::ask(&git(), root).expect("git answers")
+    indexing::ask(Some(&git()), root).expect("git answers")
 }
 
 pub fn index_into(cache: &Path, root: &Path, listed: &Listed) -> Report {

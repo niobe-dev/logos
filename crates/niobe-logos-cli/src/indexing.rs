@@ -21,7 +21,7 @@ use niobe_logos_index::{
     Generated, GeneratedFile, Index, IndexError, Indexed, PackageFile, Skipped, Snapshot, Stat,
     Store, Unread,
 };
-use niobe_logos_repo::{Git, GitError, Limits, Root};
+use niobe_logos_repo::{FolderError, Git, GitError, Limits, Root, files_under};
 use niobe_logos_syntax::{
     FileItems, Language, Languages, Place, Reading, Surroundings, SyntaxError,
 };
@@ -36,21 +36,37 @@ const GRACE: i64 = 2_000_000_000;
 /// is a few kilobytes, and one larger than this names no package read.
 const MANIFEST_MOST: u64 = 1 << 20;
 
-/// What git said of the repository: its files, those lying over the
-/// commit, and the commit.
+/// What there is to read: the files, those lying over the commit, and the
+/// commit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Listed {
-    /// Every file git lists, sorted.
+    /// Every file git lists, or the folder holds where it is in no
+    /// repository, sorted.
     pub paths: Vec<RepoPath>,
     /// The files whose content differs from the commit, sorted.
     pub changed: Vec<RepoPath>,
-    /// The commit checked out, or `None` before the first.
+    /// The commit checked out, or `None` before the first and where there
+    /// is no repository.
     pub head: Option<CommitId>,
+    /// How many folders could not be opened where there is no repository;
+    /// git does not count those it passes over.
+    pub unopened: usize,
 }
 
-/// Asks git, three questions at once, what [`Listed`] holds.
-pub fn ask(git: &Git, root: &Path) -> Result<Listed, IndexingError> {
+/// What [`Listed`] holds of `root`: asked of `git`, three questions at once,
+/// or, where it is a folder in no repository, walked on the disk, with no
+/// commit for a file to lie over.
+pub fn ask(git: Option<&Git>, root: &Path) -> Result<Listed, IndexingError> {
     let limits = Limits::default();
+    let Some(git) = git else {
+        let walked = files_under(root, limits).map_err(IndexingError::Folder)?;
+        return Ok(Listed {
+            paths: walked.files,
+            changed: Vec::new(),
+            head: None,
+            unopened: walked.unopened,
+        });
+    };
     let (paths, changed, head) = thread::scope(|scope| {
         let changed = thread::Builder::new().spawn_scoped(scope, || git.changed(root, limits));
         let head = thread::Builder::new().spawn_scoped(scope, || git.head(root, limits));
@@ -79,6 +95,7 @@ pub fn ask(git: &Git, root: &Path) -> Result<Listed, IndexingError> {
         head: head
             .ok_or_else(|| panicked("git rev-parse"))?
             .map_err(IndexingError::Git)?,
+        unopened: 0,
     })
 }
 
@@ -637,6 +654,8 @@ pub(crate) fn parallel<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + S
 pub enum IndexingError {
     /// Git could not say what the repository holds.
     Git(GitError),
+    /// The folder, which is in no repository, was not walked.
+    Folder(FolderError),
     /// The repository's root could not be opened.
     Root(std::io::ErrorKind),
     /// The index could not be read or saved.
@@ -647,6 +666,7 @@ impl fmt::Display for IndexingError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Git(error) => error.fmt(f),
+            Self::Folder(error) => error.fmt(f),
             Self::Root(kind) => write!(f, "the repository's root could not be opened: {kind}"),
             Self::Index(error) => error.fmt(f),
         }

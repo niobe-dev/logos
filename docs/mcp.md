@@ -7,7 +7,9 @@ Copyright (c) Viacheslav Shynkarenko
 
 `logos mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server an agent's
 harness starts on standard input and output. `logos serve` gives the same answers to a program
-that drives an agent, as JSON-RPC 2.0 lines. Both answer for the repository they are started in.
+that drives an agent, as JSON-RPC 2.0 lines. Both answer for the repository they are started in, or,
+where there is none, for the folder they are started in ([Without a git
+repository](#without-a-git-repository)).
 Both bring the index up to date before each answer, as `logos decide` and `logos decisions` do.
 
 ## Registering it
@@ -170,6 +172,28 @@ its line starts at, turns at and ends at, whether it rises against the order tha
 the parts it uses, and the links left out because a path of lines drawn going down already joins
 their parts. A level of more than 40 parts, or one that cannot be drawn with no line along another
 or through a box, is given instead as the matrix of its uses, in the order a drawing would keep.
+
+## Without a git repository
+
+Git is not needed. In a folder that is in no repository, or on a machine with no `git`, the folder
+Logos is started in is the root, and its files are found by walking it: what its `.gitignore`
+files name is left out, and so are links, folders whose name opens with a dot, `node_modules`,
+`__pycache__`, and any folder holding a `CACHEDIR.TAG` or a `pyvenv.cfg`, which a build tool and a
+Python environment leave in theirs. A folder of more than 500,000 entries is refused, and
+`logos index` counts the folders it could not open.
+
+What only git can say is left out rather than given as zero:
+
+- `work` has `read` false and neither `commits_read` nor `commits_in_all`, and `said` says why; the
+  agents' edits are still given;
+- `totals` and a component of `structure` have no `lines`, and `totals` no `fixes`;
+- a shared record's `introduced` is `whose` `not_known`, so it hides none it supersedes, and a
+  decision on changed code has no `changed_since`;
+- `decide` with no `about` lands on everything (`repository`).
+
+`logos hooks` needs a repository, since it writes git's hooks. A repository git refuses to read —
+one owned by another user, a bare one, or one `GIT_DIR` names that is not there — is an error, never
+read as a folder.
 
 ## What an answer holds
 

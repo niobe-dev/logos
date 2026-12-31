@@ -236,23 +236,31 @@ fn decision(out: &mut String, decision: &Decision) {
 }
 
 fn work(out: &mut String, work: &Work) {
+    let counted = |commits: Option<u64>| commits.map_or_else(|| "—".to_owned(), grouped);
     let since = work
         .oldest_read
         .as_ref()
         .map(|at| format!(", back to {}", at.chars().take(10).collect::<String>()))
         .unwrap_or_default();
-    let _ = writeln!(
-        out,
-        "code changes in git: {} of {} commits read{since}",
-        grouped(work.commits_read),
-        grouped(work.commits_in_all)
-    );
-    let _ = writeln!(
-        out,
-        "  with the parts under it: {}",
-        work_rows(&work.with_parts_under)
-    );
-    let _ = writeln!(out, "  itself: {}", work_rows(&work.own));
+    match work.read {
+        true => {
+            let _ = writeln!(
+                out,
+                "code changes in git: {} of {} commits read{since}",
+                counted(work.commits_read),
+                counted(work.commits_in_all)
+            );
+            let _ = writeln!(
+                out,
+                "  with the parts under it: {}",
+                work_rows(&work.with_parts_under)
+            );
+            let _ = writeln!(out, "  itself: {}", work_rows(&work.own));
+        }
+        false => {
+            let _ = writeln!(out, "code changes in git: not read, {}", shown(&work.said));
+        }
+    }
     out.push_str("code changes by the agents, as their sessions recorded each edit\n");
     let _ = writeln!(
         out,

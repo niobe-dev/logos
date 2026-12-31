@@ -54,7 +54,7 @@ fn link(through: bool) -> Link {
     }
 }
 
-fn part() -> Part {
+fn part(full: bool) -> Part {
     Part {
         part: "src/a.rs".to_owned(),
         kind: "file".to_owned(),
@@ -63,8 +63,8 @@ fn part() -> Part {
         totals: Totals {
             tokens: 1_200,
             cache_read: 48_000,
-            lines: 31,
-            fixes: 2,
+            lines: full.then_some(31),
+            fixes: full.then_some(2),
             decisions: 1,
         },
     }
@@ -182,9 +182,9 @@ fn work(full: bool) -> Work {
         removed: 4,
     };
     Work {
-        read: true,
-        commits_read: 2,
-        commits_in_all: 3,
+        read: full,
+        commits_read: full.then_some(2),
+        commits_in_all: full.then_some(3),
         oldest_read: full.then(|| "2026-12-01T09:00:00.000Z".to_owned()),
         said: "lines add up the tree".to_owned(),
         own: if full { vec![row.clone()] } else { Vec::new() },
@@ -283,7 +283,7 @@ fn node(full: bool) -> NodeRead {
         name: "a.rs".to_owned(),
         parent: full.then(|| "src".to_owned()),
         code: Code {
-            children: vec![part()],
+            children: vec![part(full)],
             links: vec![link(full)],
             tier: tier(full),
             left_out: LeftOut { parts: 1, links: 0 },
@@ -306,7 +306,7 @@ fn node(full: bool) -> NodeRead {
 fn graph(full: bool) -> GraphRead {
     GraphRead {
         at: ".".to_owned(),
-        parts: vec![part()],
+        parts: vec![part(full)],
         links: vec![link(full)],
         tier: tier(full),
         left_out: LeftOut::default(),
@@ -346,7 +346,7 @@ fn drawn_structure(full: bool) -> DrawnStructure {
                 label: vec!["editor".to_owned(), "Files edited".to_owned()],
                 tokens: 10,
                 cache_read: 20,
-                lines: 30,
+                lines: full.then_some(30),
             }],
             links: vec![Link {
                 from: "editor".to_owned(),
@@ -625,7 +625,7 @@ fn an_answer_with_a_field_its_schema_does_not_name_breaks_it() {
     tokens["attention"]["measured"][0]["cache_read"] = json!(-1);
     fails(ANSWERS_SCHEMA, &tokens);
     let mut work = written(&node(false));
-    work["work"]["read"] = json!(false);
+    work["work"]["read"] = json!("no");
     fails(ANSWERS_SCHEMA, &work);
     let mut row = written(&node(false));
     row["work"]["with_parts_under"][0]["work"] = json!("chores");

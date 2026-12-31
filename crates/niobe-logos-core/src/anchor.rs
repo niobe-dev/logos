@@ -50,19 +50,21 @@ impl Part {
     }
 }
 
-/// A part of a node, as it stood at a commit.
+/// A part of a node, as it stood when it was held, and the commit then
+/// checked out where there was one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Anchor {
     node: NodeId,
     part: Part,
-    commit: CommitId,
+    commit: Option<CommitId>,
 }
 
 impl Anchor {
-    /// An anchor on `part` of `node` at `commit`, where the part is one the
+    /// An anchor on `part` of `node` at `commit`, none before the first and
+    /// where there is no repository, where the part is one the
     /// node has: a surface or a path for a file or folder, a surface for a
     /// namespace, the item itself for a type or function.
-    pub fn new(node: NodeId, part: Part, commit: CommitId) -> Result<Self, AnchorError> {
+    pub fn new(node: NodeId, part: Part, commit: Option<CommitId>) -> Result<Self, AnchorError> {
         if !fits(&node, &part) {
             return Err(AnchorError::Unfit { part: part.name() });
         }
@@ -81,10 +83,10 @@ impl Anchor {
         &self.part
     }
 
-    /// The commit checked out when it was held.
+    /// The commit checked out when it was held, where one was.
     #[must_use]
-    pub const fn commit(&self) -> &CommitId {
-        &self.commit
+    pub const fn commit(&self) -> Option<&CommitId> {
+        self.commit.as_ref()
     }
 
     /// How the part stands now, by what an index sees of it.
@@ -231,7 +233,7 @@ mod tests {
     }
 
     fn anchor(node: &NodeId, part: Part) -> Anchor {
-        Anchor::new(node.clone(), part, commit()).expect("the part fits the node")
+        Anchor::new(node.clone(), part, Some(commit())).expect("the part fits the node")
     }
 
     #[test]
@@ -259,7 +261,7 @@ mod tests {
             ),
         ];
         for (node, part, fit) in fits {
-            let made = Anchor::new(node.clone(), part, commit());
+            let made = Anchor::new(node.clone(), part, Some(commit()));
             let expected = if fit {
                 Ok(())
             } else {

@@ -11,18 +11,23 @@
 //! refusal is a [`ReadError`] that says what was found, never a panic or a
 //! hang. [`Root::add`] adds a file the same way, never over one already
 //! there and never through a link, and [`Root::replace`] writes over one
-//! only where it still holds what it was read as. [`Git`] is how the files to read are found: git's own list of
-//! them, tracked and untracked but not ignored, from a `git` found on the
-//! absolute entries of `PATH`, read to a bound and waited for to a
-//! deadline, every failure a [`GitError`] naming what was run.
+//! only where it still holds what it was read as. [`Git`] is how the files to
+//! read are found in a git repository: git's own list of them, tracked and
+//! untracked but not ignored, from a `git` found on the absolute entries of
+//! `PATH`, read to a bound and waited for to a deadline, every failure a
+//! [`GitError`] naming what was run. [`files_under`] is how they are found in
+//! a folder that is in none.
 
 mod add;
+mod folder;
 mod git;
 mod history;
+mod ignore;
 mod program;
 mod read;
 
 pub use add::{Access, Added, Listed, Replaced, Unwritable, WriteError};
+pub use folder::{ENTRIES, FolderError, Walked, files_under};
 pub use git::{Brought, Change, Git, GitError, Listing, Unlistable, Unlisted};
 pub use history::{BlobId, Commit, FileChange, Hunk, Version};
 pub use program::{DEADLINE, Limits, OUTPUT, Program, Ran, RunError};
