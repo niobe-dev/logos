@@ -20,7 +20,7 @@ use niobe_logos_core::{Decision, Sha256, Timestamp};
 
 pub use extensions::{EXTENSION_TEXT, Extensions};
 pub use read::{Read, ReadError, read, read_named};
-pub use write::{WriteError, Written, write};
+pub use write::{WriteError, Written, write, write_withdrawal};
 
 /// The format's version this crate writes and reads.
 pub const VERSION: u64 = 1;

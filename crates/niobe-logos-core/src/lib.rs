@@ -27,6 +27,7 @@ pub mod sha256;
 pub mod symbol;
 pub mod text;
 pub mod time;
+pub mod withdrawal;
 pub mod work;
 
 pub use anchor::{Anchor, Freshness, Part, Seen};
@@ -43,4 +44,5 @@ pub use provenance::Provenance;
 pub use symbol::Symbol;
 pub use text::{Bound, Text};
 pub use time::Timestamp;
+pub use withdrawal::Withdrawal;
 pub use work::{Changes, CodeChanges, WorkType};

@@ -27,12 +27,13 @@ use niobe_logos_repo::{Access, Added, Limits, Root};
 use niobe_logos_syntax::Item;
 
 use crate::attention_command::grouped;
+use crate::claims::{Claimed, Claims, Hidden, Sources, Taken};
 use crate::origin::{Origin, Origins};
 use crate::registering::{self, Scope};
 use crate::{Failure, NO_REPOSITORY, PATH_SHOWN, failed, index_syntax, now, place};
 
 /// The most characters of what was decided shown on one line.
-const WHAT_SHOWN: usize = 300;
+pub(crate) const WHAT_SHOWN: usize = 300;
 
 /// What `logos decide` was asked to record.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -48,13 +49,15 @@ pub(crate) struct Decide {
     private: bool,
 }
 
-/// Why the arguments of `logos decide` could not be read.
+/// Why the arguments of `logos decide` or `logos withdraw` could not be
+/// read.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Refused {
     /// An argument it does not take, or one given twice, as it was given.
     Argument(OsString),
-    /// What was decided was not given.
-    NoWhat,
+    /// What the command is about, a decision's words or a record, was not
+    /// given.
+    Missing,
 }
 
 impl Decide {
@@ -113,12 +116,15 @@ pub(crate) fn parse(args: impl Iterator<Item = OsString>) -> Result<Decide, Refu
     }
     match asked.what {
         Some(_) => Ok(asked),
-        None => Err(Refused::NoWhat),
+        None => Err(Refused::Missing),
     }
 }
 
 /// The argument after the option `option`, as text.
-fn value(args: &mut impl Iterator<Item = OsString>, option: &OsString) -> Result<String, Refused> {
+pub(crate) fn value(
+    args: &mut impl Iterator<Item = OsString>,
+    option: &OsString,
+) -> Result<String, Refused> {
     let value = args
         .next()
         .ok_or_else(|| Refused::Argument(option.clone()))?;
@@ -227,7 +233,7 @@ fn superseded(asked: &Decide) -> Result<Option<Sha256>, Failure> {
         .supersedes
         .as_deref()
         .map(|written| {
-            store::superseded_named(written).ok_or_else(|| {
+            store::record_named(written).ok_or_else(|| {
                 failed(format!(
                     "`{}` names no record: give its file's name, or its hash",
                     defuse(written, Shape::Line, PATH_SHOWN)
@@ -256,7 +262,8 @@ pub(crate) struct Kept {
     pub(crate) path: String,
 }
 
-fn keep_shared(root: &Path, written: &Written) -> Result<Kept, Failure> {
+/// Keeps `written` among the shared records of the repository at `root`.
+pub(crate) fn keep_shared(root: &Path, written: &Written) -> Result<Kept, Failure> {
     let path = shared_dir().child(&written.name()).map_err(failed)?;
     let added = Root::open(root)
         .map_err(failed)?
@@ -484,14 +491,6 @@ pub(crate) fn private_records(root: &Path) -> Result<Records, Failure> {
     }
 }
 
-/// The records of both kinds, and where each shared one came from.
-#[derive(Clone, Copy)]
-pub(crate) struct Sources<'a> {
-    pub(crate) shared: &'a Records,
-    pub(crate) private: &'a Records,
-    pub(crate) origins: &'a Origins,
-}
-
 /// Where the shared records of `shared` came from; git asked nothing where
 /// there are none.
 pub(crate) fn origins(
@@ -499,7 +498,7 @@ pub(crate) fn origins(
     root: &Path,
     shared: &Records,
 ) -> Result<Origins, Failure> {
-    match shared.decisions.is_empty() {
+    match shared.decisions.is_empty() && shared.withdrawals.is_empty() {
         true => Ok(Origins::default()),
         false => Origins::read(git, root, &shared_dir()),
     }
@@ -512,79 +511,17 @@ pub(crate) struct Listed<'a> {
     pub(crate) origin: Origin,
     /// The records that say they supersede this one but may be someone
     /// else's, which hide nothing of the operator's.
-    pub(crate) superseded_by_foreign: Vec<&'a str>,
+    pub(crate) superseded_by_foreign: Claimed<'a>,
+    /// The same of the records that say they withdraw this one.
+    pub(crate) withdrawn_by_foreign: Claimed<'a>,
 }
 
-/// The decisions on a level and under it that no other supersedes, the
-/// newest first, and how many others supersede.
+/// The decisions on a level and under it that stand, the newest first, how
+/// many another supersedes, and each one withdrawn with what took it back.
 pub(crate) struct Gathered<'a> {
     pub(crate) shown: Vec<Listed<'a>>,
-    pub(crate) hidden: usize,
-}
-
-/// Every decision of either kind, with where it came from.
-fn every<'a>(kept: &Sources<'a>) -> impl Iterator<Item = (&'a str, &'a Recorded, Origin)> {
-    let origins = kept.origins;
-    let shared = kept.shared.decisions.iter().map(move |(name, recorded)| {
-        let origin = shared_dir()
-            .child(name)
-            .map_or(Origin::Uncommitted, |path| origins.of(&path));
-        (name.as_str(), recorded, origin)
-    });
-    let private = kept
-        .private
-        .decisions
-        .iter()
-        .map(|(name, recorded)| (name.as_str(), recorded, Origin::Private));
-    shared.chain(private)
-}
-
-/// The records each decision names as superseded, apart by whether the
-/// one that names it may be someone else's.
-struct Supersession<'a> {
-    by_own: BTreeSet<Sha256>,
-    by_foreign: BTreeMap<Sha256, Vec<&'a str>>,
-}
-
-impl<'a> Supersession<'a> {
-    fn of(kept: &Sources<'a>) -> Self {
-        let mut found = Self {
-            by_own: BTreeSet::new(),
-            by_foreign: BTreeMap::new(),
-        };
-        for (name, recorded, origin) in every(kept) {
-            let Some(hash) = recorded.decision().supersedes() else {
-                continue;
-            };
-            match origin.foreign() {
-                true => found.by_foreign.entry(*hash).or_default().push(name),
-                false => {
-                    found.by_own.insert(*hash);
-                }
-            }
-        }
-        found
-    }
-
-    /// Whether the record `name` is hidden: superseded by one of the
-    /// operator's, or itself possibly someone else's and superseded by any.
-    /// A record that may be someone else's never hides the operator's, so
-    /// where nothing says whose either is, it hides none.
-    fn hides(&self, name: &str, origin: &Origin) -> bool {
-        store::superseded_named(name).is_some_and(|hash| {
-            self.by_own.contains(&hash)
-                || (origin.foreign()
-                    && *origin != Origin::Unsaid
-                    && self.by_foreign.contains_key(&hash))
-        })
-    }
-
-    /// The records possibly someone else's that say they supersede `name`.
-    fn foreign_over(&self, name: &str) -> Vec<&'a str> {
-        store::superseded_named(name)
-            .and_then(|hash| self.by_foreign.get(&hash).cloned())
-            .unwrap_or_default()
-    }
+    pub(crate) superseded: usize,
+    pub(crate) withdrawn: Vec<(&'a Recorded, Taken<'a>)>,
 }
 
 /// The decisions under `level`: the operator's own first, then those that
@@ -597,21 +534,23 @@ pub(crate) fn gathered<'a>(
     kept: &Sources<'a>,
     stand: &Stand<'_>,
 ) -> Gathered<'a> {
-    let supersession = Supersession::of(kept);
-    let (mut shown, mut hidden) = (Vec::new(), 0_usize);
-    for (name, recorded, origin) in every(kept) {
+    let claims = Claims::of(kept);
+    let (mut shown, mut superseded, mut withdrawn) = (Vec::new(), 0_usize, Vec::new());
+    for (name, recorded, origin) in kept.decisions() {
         let on = places(recorded, stand)
             .iter()
             .any(|at| step(tree, at, level) != Step::Outside);
         if !on {
             continue;
         }
-        match supersession.hides(name, &origin) {
-            true => hidden = hidden.saturating_add(1),
-            false => shown.push(Listed {
+        match claims.hides(name) {
+            Some(Hidden::Superseded(_)) => superseded = superseded.saturating_add(1),
+            Some(Hidden::Withdrawn(taken)) => withdrawn.push((recorded, taken)),
+            None => shown.push(Listed {
                 name,
                 recorded,
-                superseded_by_foreign: supersession.foreign_over(name),
+                superseded_by_foreign: claims.supersessions_claimed(name),
+                withdrawn_by_foreign: claims.withdrawals_claimed(name),
                 origin,
             }),
         }
@@ -625,10 +564,14 @@ pub(crate) fn gathered<'a>(
             .then_with(|| at(b).cmp(&at(a)))
             .then_with(|| a.name.cmp(b.name))
     });
-    Gathered { shown, hidden }
+    Gathered {
+        shown,
+        superseded,
+        withdrawn,
+    }
 }
 
-/// How many decisions no other supersedes lie on each of `parts` or under
+/// How many decisions that stand lie on each of `parts` or under
 /// it, as [`gathered`] lists them for one, each record's places worked out
 /// once however many parts it is counted against.
 pub(crate) fn standing_under(
@@ -637,10 +580,10 @@ pub(crate) fn standing_under(
     kept: &Sources<'_>,
     stand: &Stand<'_>,
 ) -> Vec<u64> {
-    let supersession = Supersession::of(kept);
+    let claims = Claims::of(kept);
     let mut counts = vec![0_u64; parts.len()];
-    for (name, recorded, origin) in every(kept) {
-        if supersession.hides(name, &origin) {
+    for (name, recorded, _) in kept.decisions() {
+        if claims.hides(name).is_some() {
             continue;
         }
         let at = places(recorded, stand);
@@ -659,7 +602,7 @@ pub(crate) fn standing_under(
 /// The most parts of a file a `marks` answer lists, the rest counted.
 const MARKS_MOST: usize = 10_000;
 
-/// The decisions no other supersedes standing on the file at `path` and on
+/// The decisions standing on the file at `path` and on
 /// each of its `items` by the lines it spans, as [`gathered`] lists them for
 /// the file, each counted once on each part it holds there. A decision on
 /// a part the code no longer holds is on none of them, since nothing says
@@ -737,7 +680,11 @@ pub(crate) fn on_changed_code(recorded: &Recorded, stand: &Stand<'_>) -> bool {
 
 /// The decisions under `level`, counted and listed.
 fn listed(tree: &Tree, level: &NodeId, kept: &Sources<'_>, stand: &Stand<'_>) -> String {
-    let Gathered { shown, hidden } = gathered(tree, level, kept, stand);
+    let Gathered {
+        shown,
+        superseded,
+        withdrawn,
+    } = gathered(tree, level, kept, stand);
     let shown_level = match level {
         NodeId::Path(path) if path.is_root() => "the repository's root".to_owned(),
         other => defuse(&other.to_string(), Shape::Line, PATH_SHOWN),
@@ -749,7 +696,8 @@ fn listed(tree: &Tree, level: &NodeId, kept: &Sources<'_>, stand: &Stand<'_>) ->
     let mut out = format!("decisions on {shown_level}: {}", shown.len());
     let notes: Vec<String> = [
         (changed > 0).then(|| format!("{changed} on code changed since")),
-        (hidden > 0).then(|| format!("{hidden} superseded, hidden")),
+        (superseded > 0).then(|| format!("{superseded} superseded, hidden")),
+        (!withdrawn.is_empty()).then(|| format!("{} withdrawn, hidden", withdrawn.len())),
     ]
     .into_iter()
     .flatten()
@@ -830,14 +778,22 @@ fn entry(one: &Listed<'_>, stand: &Stand<'_>) -> String {
 }
 
 /// Where a listed decision came from, and the records possibly someone
-/// else's that say they supersede it, which hide nothing.
+/// else's that say they supersede or withdraw it, which hide nothing.
 pub(crate) fn provenance(one: &Listed<'_>) -> String {
     let mut out = format!("    {}\n", one.origin.short());
-    for over in &one.superseded_by_foreign {
-        out.push_str(&format!(
-            "    {} says it supersedes this, but may be someone else's, so this stays shown\n",
-            short(over)
-        ));
+    for (says, over) in [
+        ("supersedes", &one.superseded_by_foreign),
+        ("withdraws", &one.withdrawn_by_foreign),
+    ] {
+        for name in &over.named {
+            out.push_str(&format!(
+                "    {} says it {says} this, but may be someone else's, so this stays shown\n",
+                short(name)
+            ));
+        }
+        if over.more > 0 {
+            out.push_str(&format!("    and {} more say the same\n", over.more));
+        }
     }
     out
 }
@@ -1073,7 +1029,7 @@ mod tests {
             parsed(&["a", "--about"]),
             Err(Refused::Argument(OsString::from("--about")))
         );
-        assert_eq!(parsed(&["--private"]), Err(Refused::NoWhat));
+        assert_eq!(parsed(&["--private"]), Err(Refused::Missing));
         assert_eq!(
             parsed(&["a", "--private", "--private"]),
             Err(Refused::Argument(OsString::from("--private")))

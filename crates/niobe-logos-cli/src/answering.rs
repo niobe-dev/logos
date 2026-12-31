@@ -37,6 +37,7 @@ use niobe_logos_proto::budget::{Measure, Spend};
 use niobe_logos_records::written_time;
 use niobe_logos_repo::{Added, Limits, Refusal, Root};
 
+use crate::claims::{self, Claimed};
 use crate::deciding::{self, Decide, Listed, Outcome, Stand};
 use crate::naming;
 use crate::origin::{Origin, Origins};
@@ -68,7 +69,7 @@ pub(crate) fn decide(asked: ask::Decide, by: Option<By>) -> Result<Decided, Fail
 }
 
 /// The author `by` names, checked as a record holds one.
-fn author(by: Option<By>) -> Result<Author, Failure> {
+pub(crate) fn author(by: Option<By>) -> Result<Author, Failure> {
     match by {
         Some(By::Person) => Ok(Author::Person),
         Some(By::Agent { model, session }) => Ok(Author::Agent {
@@ -151,7 +152,7 @@ fn by(author: &Author) -> By {
     }
 }
 
-const fn place_of(private: bool) -> Place {
+pub(crate) const fn place_of(private: bool) -> Place {
     match private {
         true => Place::Private,
         false => Place::Shared,
@@ -421,8 +422,8 @@ struct Sources<'k> {
 
 impl Sources<'_> {
     /// The decisions of both kinds, and where each shared one came from.
-    const fn records(&self) -> deciding::Sources<'_> {
-        deciding::Sources {
+    const fn records(&self) -> claims::Sources<'_> {
+        claims::Sources {
             shared: &self.shared,
             private: &self.private,
             origins: &self.origins,
@@ -546,7 +547,8 @@ pub(crate) fn node<M: Measure>(
                 .iter()
                 .filter(|one| deciding::on_changed_code(one.recorded, &stand))
                 .count(),
-            superseded: gathered.hidden,
+            superseded: gathered.superseded,
+            withdrawn: gathered.withdrawn.len(),
             unreadable: unreadable(&sources.shared, &sources.private),
             left_out: left.len(),
             shown,
@@ -595,7 +597,7 @@ pub(crate) fn marks(serving: &mut Serving, asked: &ask::Marks) -> Result<Marked,
     let origins = deciding::origins(read.here.git.as_ref(), &read.here.root, &shared)?;
     let now = Now::new(read.loaded.files());
     let stand = standing(&now, &read.here.root);
-    let kept = deciding::Sources {
+    let kept = claims::Sources {
         shared: &shared,
         private: &private,
         origins: &origins,
@@ -643,11 +645,10 @@ fn decision(one: &Listed<'_>, stand: &Stand<'_>, proven: &[Proven<'_>]) -> Decis
         by: by(decision.author()),
         at: written_time(decision.at()).unwrap_or_default(),
         introduced: one.origin.introduced(),
-        superseded_by_someone_else: one
-            .superseded_by_foreign
-            .iter()
-            .map(|name| (*name).to_owned())
-            .collect(),
+        superseded_by_someone_else: named(&one.superseded_by_foreign),
+        superseded_by_more: more(&one.superseded_by_foreign),
+        withdrawn_by_someone_else: named(&one.withdrawn_by_foreign),
+        withdrawn_by_more: more(&one.withdrawn_by_foreign),
         parts: deciding::anchors(one.recorded)
             .into_iter()
             .map(|anchor| held(anchor, Some(stand)))
@@ -656,6 +657,15 @@ fn decision(one: &Listed<'_>, stand: &Stand<'_>, proven: &[Proven<'_>]) -> Decis
         rule_held: rule.map(|rule| rule_held(rule.held_by(), proven)),
         changed_since: None,
     }
+}
+
+fn named(claimed: &Claimed<'_>) -> Vec<String> {
+    let names = claimed.named.iter();
+    names.map(|name| (*name).to_owned()).collect()
+}
+
+fn more(claimed: &Claimed<'_>) -> Option<usize> {
+    (claimed.more > 0).then_some(claimed.more)
 }
 
 /// What holds a rule, and, where a proof does, its report as it stands.

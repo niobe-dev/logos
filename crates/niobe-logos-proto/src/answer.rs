@@ -28,6 +28,46 @@ pub struct Decided {
     pub kept: Kept,
 }
 
+/// What taking a decision back did.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Withdrawn {
+    /// The decision's record, by its file's name.
+    pub record: String,
+    /// What was done to each file it was kept in: one, or two where it was
+    /// kept both with the code and on this machine.
+    pub done: Vec<TakenBack>,
+    /// The record of the decision it had superseded, where that stands
+    /// again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stands_again: Option<String>,
+}
+
+/// What was done to one file a withdrawn decision was kept in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TakenBack {
+    /// Whether the file is gone or a withdrawal was recorded beside it.
+    pub how: Undone,
+    /// Where the decision was kept.
+    pub place: Place,
+    /// The file deleted, or the withdrawal's, as shown: from the
+    /// repository's root where it is shared.
+    pub path: String,
+    /// What was done and why, in words.
+    pub said: String,
+}
+
+/// How a decision was taken back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Undone {
+    /// No commit held its file, which was deleted.
+    Deleted,
+    /// Its file stays as it is, and a record withdraws it.
+    Recorded,
+}
+
 /// What telling Logos of a commit made in a session did.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -426,6 +466,8 @@ pub struct Decisions {
     pub on_changed_code: usize,
     /// Decisions another supersedes, not counted or listed.
     pub superseded: usize,
+    /// Decisions a withdrawal takes back, not counted or listed.
+    pub withdrawn: usize,
     /// Record files that could not be read as decisions, a directory of
     /// them that could not be listed, and those left unread past the most a
     /// directory is read to.
@@ -450,9 +492,19 @@ pub struct Decision {
     pub introduced: Introduced,
     /// The records that say they supersede this one but were committed by
     /// someone else, or by an author not known to be the operator, which
-    /// hide none of the operator's records; none where there are none.
+    /// hide none of the operator's records; the first few of them, and none
+    /// where there are none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub superseded_by_someone_else: Vec<String>,
+    /// How many more such records there are than are named, where there are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub superseded_by_more: Option<usize>,
+    /// The same of the records that say they withdraw this one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub withdrawn_by_someone_else: Vec<String>,
+    /// How many more of those there are than are named, where there are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub withdrawn_by_more: Option<usize>,
     /// The parts it is on and how each stands; none where it is on the
     /// whole repository.
     pub parts: Vec<Held>,

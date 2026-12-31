@@ -9,6 +9,7 @@
 
 mod answering;
 mod attention_command;
+mod claims;
 mod deciding;
 mod drawing;
 mod driving;
@@ -26,6 +27,7 @@ mod serving;
 mod sessioning;
 mod shown;
 mod structure_command;
+mod withdrawing;
 
 use std::ffi::{OsStr, OsString};
 use std::fmt;
@@ -115,6 +117,15 @@ commands:
              It is kept under .logos/records/, committed with the code, or with
              --private on this machine alone. A record is never changed: a
              correction is a new decision that --supersedes the old one
+  withdraw <record> [--why <text>]
+             take a decision back with nothing decided in its place: <record>
+             is the digits `logos decisions` shows, its hash or its file's
+             name. Where no commit holds the record nor is about to, its file
+             is deleted; where one does, or it is staged for one, the file
+             stays as it is and a withdrawal is recorded beside it, committed
+             with the code. Either way the decision is listed and counted no
+             more, and one it had superseded stands again, unless another
+             superseded this one since. No agent is given a tool that does this
   node [<part>] [--json]
              one part read through each facet: the parts under it and its
              links, its decisions, the code changes git and the agents made,
@@ -166,7 +177,8 @@ commands:
              the commits that changed <part> and the parts under it, newest
              first: when, the type of work, the lines added and removed there,
              who and the subject, with the decisions on them among the commits
-             by when they were recorded. The newest 5,000 commits are read,
+             by when they were recorded and those withdrawn by when they were.
+             The newest 5,000 commits are read,
              merges left out, a rename or a moved item followed to its place now
   attention [<part>]
              the tokens each model spent on <part>, the repository's root
@@ -207,7 +219,8 @@ commands:
              an agent's harness to start: the tools decide, node and graph
   serve      the same answers as JSON-RPC 2.0 lines on standard input and
              output, for a program driving an agent; its decide also takes who
-             decided, and its marks name the lines of a file's parts each
+             decided, its withdraw takes a decision back as the command does,
+             and its marks name the lines of a file's parts each
              decision stands on, for an editor (schema/serve.schema.json)
   --version  print the version
   --help     print this
@@ -266,6 +279,8 @@ enum Request {
     Links(Option<OsString>),
     /// A decision to record.
     Decide(Box<deciding::Decide>),
+    /// A decision to take back.
+    Withdraw(Box<niobe_logos_proto::ask::Withdraw>),
     /// The decisions on a part and under it, the root where none is given.
     Decisions(Option<OsString>),
     /// The commits on a part and under it, the root where none is given.
@@ -365,7 +380,16 @@ fn request(mut args: impl Iterator<Item = OsString>) -> Request {
         return match deciding::parse(args) {
             Ok(asked) => Request::Decide(Box::new(asked)),
             Err(deciding::Refused::Argument(argument)) => Request::Unknown(argument),
-            Err(deciding::Refused::NoWhat) => Request::Needs("decide needs what was decided"),
+            Err(deciding::Refused::Missing) => Request::Needs("decide needs what was decided"),
+        };
+    }
+    if first == "withdraw" {
+        return match withdrawing::parse(args) {
+            Ok(asked) => Request::Withdraw(Box::new(asked)),
+            Err(deciding::Refused::Argument(argument)) => Request::Unknown(argument),
+            Err(deciding::Refused::Missing) => {
+                Request::Needs("withdraw needs the record it takes back")
+            }
         };
     }
     let second = args.next();
@@ -458,6 +482,7 @@ fn main() -> ExitCode {
         Request::Languages => answered(Ok(run_languages())),
         Request::Links(path) => answered(run_links(path.as_deref())),
         Request::Decide(asked) => answered(deciding::run_decide(&asked)),
+        Request::Withdraw(asked) => answered(withdrawing::run_withdraw(&asked)),
         Request::Decisions(part) => answered(deciding::run_decisions(part.as_deref())),
         Request::History(part) => answered(history_command::run_history(part.as_deref())),
         Request::Attention(part) => answered(attention_command::run_attention(part.as_deref())),

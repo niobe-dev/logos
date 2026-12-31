@@ -8,7 +8,10 @@
 use std::fmt::{self, Write as _};
 
 use niobe_logos_core::fact::{Scalar, Value};
-use niobe_logos_core::{About, Anchor, Author, Decision, HeldBy, Label, NodeId, Part, Sha256};
+use niobe_logos_core::{
+    About, Anchor, Author, CommitId, Decision, HeldBy, Label, NodeId, Part, Sha256, Text,
+    Timestamp, Withdrawal,
+};
 
 use crate::{FILE, Recorded, VERSION, name_of, written_time};
 
@@ -75,15 +78,39 @@ impl std::error::Error for WriteError {}
 /// `recorded` in the one form records are written in, or why it cannot be.
 pub fn write(recorded: &Recorded) -> Result<Written, WriteError> {
     let decision = recorded.decision();
-    let at = written_time(decision.at()).ok_or(WriteError::Time)?;
-    let mut out = String::from("+++\n");
-    head(&mut out, decision, &at);
+    let mut out = opened("decision", decision.at(), decision.commit())?;
+    decided(&mut out, decision);
     about(&mut out, decision)?;
     author(&mut out, decision.author());
     rule(&mut out, decision);
     extensions(&mut out, recorded);
+    closed(out, decision.why())
+}
+
+/// `withdrawal` in the one form records are written in, or why it cannot
+/// be.
+pub fn write_withdrawal(withdrawal: &Withdrawal) -> Result<Written, WriteError> {
+    let mut out = opened("withdrawal", withdrawal.at(), withdrawal.commit())?;
+    key_string(&mut out, "withdraws", &withdrawal.withdraws().to_string());
+    author(&mut out, withdrawal.author());
+    closed(out, withdrawal.why())
+}
+
+/// A record of `kind` as far as every kind opens alike: the version, the
+/// kind, when, and the commit checked out.
+fn opened(kind: &str, at: Timestamp, commit: Option<&CommitId>) -> Result<String, WriteError> {
+    let at = written_time(at).ok_or(WriteError::Time)?;
+    let mut out = format!("+++\nlogos = {VERSION}\nkind = \"{kind}\"\nat = {at}\n");
+    if let Some(commit) = commit {
+        key_string(&mut out, "commit", commit.as_str());
+    }
+    Ok(out)
+}
+
+/// The record `out` is the header of, closed, with its reason under it.
+fn closed(mut out: String, why: Option<&Text>) -> Result<Written, WriteError> {
     out.push_str("+++\n");
-    if let Some(why) = decision.why() {
+    if let Some(why) = why {
         out.push_str(why.as_str());
         out.push('\n');
     }
@@ -95,14 +122,8 @@ pub fn write(recorded: &Recorded) -> Result<Written, WriteError> {
     Ok(Written { bytes, hash })
 }
 
-/// The keys at the top of the header.
-fn head(out: &mut String, decision: &Decision, at: &str) {
-    let _ = writeln!(out, "logos = {VERSION}");
-    out.push_str("kind = \"decision\"\n");
-    let _ = writeln!(out, "at = {at}");
-    if let Some(commit) = decision.commit() {
-        key_string(out, "commit", commit.as_str());
-    }
+/// The keys at the top of the header that are a decision's own.
+fn decided(out: &mut String, decision: &Decision) {
     key_string(out, "what", decision.what().as_str());
     if !decision.turned_down().is_empty() {
         out.push_str("turned_down = [");

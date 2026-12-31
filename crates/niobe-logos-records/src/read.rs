@@ -18,7 +18,7 @@ use niobe_logos_core::symbol::SymbolError;
 use niobe_logos_core::text::{Text, TextError};
 use niobe_logos_core::{
     About, Anchor, Author, CommitId, Decision, Draft, HeldBy, Label, ModelId, NodeId, NonEmpty,
-    Part, RepoPath, Rule, SessionId, Sha256, Symbol, Timestamp,
+    Part, RepoPath, Rule, SessionId, Sha256, Symbol, Timestamp, Withdrawal,
 };
 use toml::de::{DeTable, DeValue};
 use toml_datetime::{Datetime, Offset};
@@ -35,6 +35,8 @@ const FENCE: &str = "+++";
 pub enum Read {
     /// A decision, with what others keep beside it.
     Decision(Box<Recorded>),
+    /// A decision taken back with nothing decided in its place.
+    Withdrawal(Box<Withdrawal>),
     /// A record of a kind this reader does not know, kept and listed as
     /// such rather than refused; nothing else in it is read.
     OtherKind {
@@ -209,12 +211,13 @@ pub fn read(bytes: &[u8]) -> Result<Read, ReadError> {
         return Ok(Read::Newer { version });
     }
     let kind = kind(top.take("kind"))?;
-    if kind.as_str() != "decision" {
-        return Ok(Read::OtherKind { kind });
-    }
-    let recorded = decision(&mut top, body)?;
+    let read = match kind.as_str() {
+        "decision" => Read::Decision(Box::new(decision(&mut top, body)?)),
+        "withdrawal" => Read::Withdrawal(Box::new(withdrawal(&mut top, body)?)),
+        _ => return Ok(Read::OtherKind { kind }),
+    };
     top.finish()?;
-    Ok(Read::Decision(Box::new(recorded)))
+    Ok(read)
 }
 
 fn bounded(bytes: &[u8]) -> Result<(), ReadError> {
@@ -245,22 +248,12 @@ fn split(text: &str) -> Result<(&str, &str), ReadError> {
 /// The decision a version 1 record's keys hold, and its body.
 fn decision(top: &mut Fields<'_>, body: &str) -> Result<Recorded, ReadError> {
     let at = at(top.take("at"))?;
-    let commit = optional_str(top.take("commit"), "commit")?
-        .map(CommitId::new)
-        .transpose()
-        .map_err(|error| ReadError::Id {
-            key: "commit".to_owned(),
-            error,
-        })?;
+    let commit = commit(top.take("commit"))?;
     let what = need_str(top.take("what"), "what")?.to_owned();
     let turned_down = turned_down(top.take("turned_down"))?;
     let supersedes = optional_str(top.take("supersedes"), "supersedes")?
-        .map(Sha256::parse)
-        .transpose()
-        .map_err(|error| ReadError::Id {
-            key: "supersedes".to_owned(),
-            error,
-        })?;
+        .map(|written| record_named(written, "supersedes"))
+        .transpose()?;
     let about = about(top.take("about"), commit.as_ref())?;
     let author = author(top.take("author"))?;
     let rule = rule(top.take("rule"))?;
@@ -278,6 +271,37 @@ fn decision(top: &mut Fields<'_>, body: &str) -> Result<Recorded, ReadError> {
     };
     let decision = Decision::new(draft).map_err(ReadError::Decision)?;
     Ok(Recorded::new(decision, extensions))
+}
+
+/// The withdrawal a version 1 record's keys hold, and its body.
+fn withdrawal(top: &mut Fields<'_>, body: &str) -> Result<Withdrawal, ReadError> {
+    let at = at(top.take("at"))?;
+    let commit = commit(top.take("commit"))?;
+    let withdraws = record_named(need_str(top.take("withdraws"), "withdraws")?, "withdraws")?;
+    let author = author(top.take("author"))?;
+    Withdrawal::new(withdraws, why(body), author, at, commit).map_err(|error| ReadError::Text {
+        key: "why".to_owned(),
+        error,
+    })
+}
+
+/// The commit checked out, where the record names one.
+fn commit(value: Option<&DeValue<'_>>) -> Result<Option<CommitId>, ReadError> {
+    optional_str(value, "commit")?
+        .map(CommitId::new)
+        .transpose()
+        .map_err(|error| ReadError::Id {
+            key: "commit".to_owned(),
+            error,
+        })
+}
+
+/// The record `written` names by its hash, under the key `key`.
+fn record_named(written: &str, key: &'static str) -> Result<Sha256, ReadError> {
+    Sha256::parse(written).map_err(|error| ReadError::Id {
+        key: key.to_owned(),
+        error,
+    })
 }
 
 /// Why, from the body: what the writer wrote, the line break it ends with

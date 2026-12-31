@@ -96,6 +96,22 @@ impl ServeDecide {
     }
 }
 
+/// A decision to take back with nothing decided in its place: what `logos
+/// serve`'s `withdraw` takes. No tool an agent is given takes it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Withdraw {
+    /// The decision's record: its file's name, its hash, or its first
+    /// digits where no other record's name begins with them.
+    pub record: String,
+    /// Why it is taken back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+    /// Who takes it back; an agent of no model or session said where none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<By>,
+}
+
 /// A commit made in a session, as the program driving the agent saw it
 /// appear: what `logos serve`'s `committed` takes.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

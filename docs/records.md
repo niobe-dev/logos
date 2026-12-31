@@ -6,9 +6,9 @@ Copyright (c) Viacheslav Shynkarenko
 # Records
 
 A record is one file holding one thing Logos keeps that no analysis of the code can derive again:
-for now, a decision. It is a TOML header between two `+++` lines, then a markdown body. This page is
-the format; `niobe-logos-core`'s `decision.rs` and `anchor.rs` are the values it holds and the
-bounds they are checked against, and `niobe-logos-records` writes and reads it.
+a decision, or the withdrawal of one. It is a TOML header between two `+++` lines, then a markdown
+body. This page is the format; `niobe-logos-core`'s `decision.rs`, `withdrawal.rs` and `anchor.rs`
+are the values it holds and the bounds they are checked against, and `niobe-logos-records` writes and reads it.
 
 ```toml
 +++
@@ -43,7 +43,8 @@ Why it was decided, in markdown.
 
 - The whole file is at most 32 KiB of UTF-8.
 - It is named by the SHA-256 of its bytes, in lowercase hex, with `.md` after it, so a record is
-  never changed in place: a decision changed is a new record that `supersedes` the old one.
+  never changed in place: a decision changed is a new record that `supersedes` the old one, and a
+  decision taken back is one a [withdrawal](#a-withdrawal) names.
 - The first line is `+++`, and the header ends at the next line that is `+++`. Everything after
   that line is the body.
 
@@ -52,7 +53,7 @@ Why it was decided, in markdown.
 | Key | Holds | Bound |
 | --- | --- | --- |
 | `logos` | The format's version: `1`. | Required. |
-| `kind` | What the record is: `"decision"`. | Required. |
+| `kind` | What the record is: `"decision"`, whose keys these are, or `"withdrawal"`, [below](#a-withdrawal). | Required. |
 | `at` | When, as a TOML date-time in UTC, ending `Z`. | Required. |
 | `commit` | The commit checked out, 40 or 64 lowercase hex digits. | Absent in a repository with no commit yet and in a folder that is in no git repository. |
 | `what` | What was decided, one line. | Required, at most 300 characters. |
@@ -112,6 +113,30 @@ The body is why the decision was made, in markdown, at most 8 KiB. An empty body
 but blank lines, means the decider gave no reason. The writer ends the body with a line break, and
 the reader takes one line break off its end.
 
+## A withdrawal
+
+A decision taken back with nothing decided in its place is another record, which names it:
+
+```toml
++++
+logos = 1
+kind = "withdrawal"
+at = 2026-12-31T20:14:00.000Z
+commit = "<40 or 64 lowercase hex digits>"
+withdraws = "sha256:<64 lowercase hex digits>"
+
+[author]
+kind = "person"
++++
+Why it was taken back, in markdown.
+```
+
+`withdraws` is the decision's record, `sha256:` and its file's hex name, and is required. `at`,
+`commit`, `[author]` and the body are a decision's, by the same bounds. Any other key is refused, an
+`[x.<namespace>]` table among them. A withdrawal is about no part of its own, and is never listed or
+counted as a decision. A version of Logos from before withdrawals keeps one as a record of a kind it
+does not know, and goes on listing the decision.
+
 ## Tables of one's own
 
 A table under `[x.<namespace>]` holds keys of one's own, each a label — a lowercase ASCII letter,
@@ -152,7 +177,10 @@ The same decision is written as the same bytes, and so under the same name, on e
 - A record another `supersedes` is not listed by `logos decisions`, which counts it as hidden —
   but a record committed by someone else, by its commit's author's email against the operator's,
   hides none of the operator's: the operator's stays listed, saying which record claims to
-  supersede it. Each listed record says who added it — `added by you in <commit>`, `added by
+  supersede it. A record a withdrawal names is hidden by the same rule and counted apart, as
+  withdrawn. A decision that is itself withdrawn supersedes nothing, so the one it had replaced
+  stands again — unless the withdrawn one was itself replaced: the last decision of that chain, where
+  it still stands, stands for every one before it, however many replaced each other. Each listed record says who added it — `added by you in <commit>`, `added by
   someone else, <email>, in <commit>`, `not committed yet`, or private — and the operator's are
   listed before the others. In a folder that is in no git repository nothing says who added a
   shared record, so each is read as one that may be someone else's and hides none: the one it
@@ -160,6 +188,23 @@ The same decision is written as the same bytes, and so under the same name, on e
   What a record's words say of its author, its freshness or its confirmation gains it nothing: the
   author is the `[author]` table alone, which `logos decide` writes as a person, model and session
   unknown.
+
+## Taking a decision back
+
+`logos withdraw <record>` takes back a decision that stands, by the digits `logos decisions` shows,
+its hash or its file's name. What it does turns on whether anyone else may already hold the record:
+
+- **In no commit**: its file is deleted, and nothing is left of it. So is a private record's, and
+  any record's in a folder that is in no git repository, where nothing says it was ever handed on.
+- **Committed**: its file stays as it is, byte for byte, and a withdrawal is recorded beside it, to
+  be committed with the code. Two branches that each withdraw one decision merge with no conflict.
+- **Staged for a commit, or brought by a merge not yet concluded**: as a committed one, since the
+  next commit would hold the record whatever became of its file.
+
+It says which it did, where, and which older decision stands again. It refuses, writing nothing, a
+record that is not there, one that is a link, one already withdrawn, and one already superseded,
+naming the record that superseded it. A withdrawal is not itself withdrawn: the decision is recorded
+anew. `logos history` shows a decision withdrawn among the commits, by when it was and with why.
 
 ## How a record's part reads now
 

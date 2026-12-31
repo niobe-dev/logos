@@ -96,8 +96,8 @@ picked.
   parent, each with its uses, how many of them the compiler resolved, and the part they were
   written through.
 - **`decisions`**: the decisions on it and under it, newest first, with every part each one holds
-  and how that part stands now. Superseded decisions are counted but not listed. A decision whose
-  code changed since it was recorded names the commits that changed that code after the commit
+  and how that part stands now. Superseded decisions are counted but not listed, and so,
+  apart, are those withdrawn. A decision whose code changed since it was recorded names the commits that changed that code after the commit
   that brought the record in (`changed_since`), newest first, five at most, the rest counted.
 - **`work`**: the commits that changed it, read from git, per type of work — `own` for the part
   alone and `with_parts_under` for it and everything under it — each row with its commits and
@@ -159,8 +159,8 @@ own `node` answer sums it, so a level can be coloured from one answer: `tokens`,
 out to it of every model, read fresh, written and written to the cache, an estimate by the rule
 the attention facet names; `cache_read`, the tokens read from the cache shared out to it, apart;
 `lines`, the lines the commits read added and removed in it; `fixes`, the bug-fix commits read that
-changed it; and `decisions`, the decisions recorded on it that no other supersedes. A part of a
-`node` answer's code carries the same. Reading them reads the history and the sessions as `node`
+changed it; and `decisions`, the decisions recorded on it that stand, none superseded or withdrawn. A part
+of a `node` answer's code carries the same. Reading them reads the history and the sessions as `node`
 does, so a level's first answer after many commits waits on git as `node`'s does.
 
 `logos structure --json` gives a level of what the repository is made of with its drawing beside
@@ -187,8 +187,8 @@ What only git can say is left out rather than given as zero:
 - `work` has `read` false and neither `commits_read` nor `commits_in_all`, and `said` says why; the
   agents' edits are still given;
 - `totals` and a component of `structure` have no `lines`, and `totals` no `fixes`;
-- a shared record's `introduced` is `whose` `not_known`, so it hides none it supersedes, and a
-  decision on changed code has no `changed_since`;
+- a shared record's `introduced` is `whose` `not_known`, so it hides none it supersedes or
+  withdraws, and a decision on changed code has no `changed_since`;
 - `decide` with no `about` lands on everything (`repository`).
 
 `logos hooks` needs a repository, since it writes git's hooks. A repository git refuses to read —
@@ -210,7 +210,9 @@ read as a folder.
   table says; anyone can write any email into a commit, so `whose` tells what arrived with a clone
   from what the operator committed, not who wrote it. The email itself is never in the answer.
 - the records committed by someone else, or by an author not known to be the operator, that say
-  they supersede it (`superseded_by_someone_else`). Such a record hides none of the operator's,
+  they supersede it (`superseded_by_someone_else`) or withdraw it (`withdrawn_by_someone_else`), the
+  first four of each by name and how many more there are (`superseded_by_more`,
+  `withdrawn_by_more`). Such a record hides none of the operator's,
   which stays listed; the operator's own records, and any record over another's, hide as before.
   The operator's records are listed before the others, each group newest first, a time still to
   come read as now.
@@ -235,11 +237,19 @@ panics, that request fails and the next one is answered.
 
 Each line is a JSON-RPC 2.0 request ([`schema/serve.schema.json`](../schema/serve.schema.json)),
 with the method `decide`, `node` or `graph` and the tool's arguments as its parameters, or
-`drawn`, `committed` or `marks`. Its result
+`drawn`, `structure`, `withdraw`, `committed` or `marks`. Its result
 is the answer itself. `drawn` takes `graph`'s arguments and answers the level drawn, as `logos
 graph --json` prints it, for a program that paints the level itself. `decide` also takes `by`, who decided: `{"kind": "person"}`, or
 `{"kind": "agent", "model": …, "session": …}`. Without it, the decision is recorded as an
 unknown agent's.
+
+`withdraw` takes a decision back, as `logos withdraw` does
+([`records.md`](records.md#taking-a-decision-back)): `{"record": <its file's name, its hash or its
+first digits>}`, with `why`, and `by` as `decide` takes it. Its result (`withdrawn` in the schema)
+says what was done to each file the record was kept in (`done`): `how`, `deleted` or `recorded`, the
+file deleted or the withdrawal's own, and why in words; and the older decision that stands again
+(`stands_again`). It is for a person, through the program that asks: `logos mcp` has no tool for it,
+so an agent that would undo a decision records one that supersedes it, which says why.
 
 `committed` links a commit to the session it was made in, which a program driving an agent knows
 when it sees a commit appear: `{"commit": <the commit's full name>, "session": <the session's
@@ -254,7 +264,7 @@ this machine's harness knows. `logos history` names the session beside each comm
 decisions on the file itself, then lists each part of the file a decision stands on by the lines it
 spans, in the order of its first line: how many decisions, how many of them set a rule, and how many
 may be someone else's (`theirs`), committed under an email that is not the operator's. A superseded
-decision is left out, as `decisions` leaves it out. A decision on a part the code no longer holds is
+or withdrawn decision is left out, as `decisions` leaves it out. A decision on a part the code no longer holds is
 in no file's marks, since nothing says which file held it; `logos decisions` lists it at the root.
 Only the records are read, not the history or the turns, so it answers as fast as an index refresh
 and a lookup. A path that is not a file Logos reads is refused.

@@ -287,6 +287,27 @@ fn a_shared_decision_in_a_folder_hides_none_and_a_private_one_does() {
     assert_eq!(decisions["superseded"], json!(1), "{decisions}");
 }
 
+/// Nothing says a record was ever handed on from a folder, so taking one
+/// back leaves nothing of it, and says that is what was done.
+#[test]
+fn a_decision_in_a_folder_is_withdrawn_by_deleting_its_file_and_says_so() {
+    let scratch = folder();
+    printed(&run(&scratch, &["decide", "One arena."]));
+    let kept = || common::files_under(&scratch.repo().join(".logos/records"));
+    let [record] = kept().try_into().expect("one record is written");
+    let name = record.file_name().expect("a name").to_string_lossy();
+
+    let said = printed(&run(&scratch, &["withdraw", &name]));
+
+    assert!(kept().is_empty(), "no file is left");
+    assert!(
+        said.contains("no git repository here, so its file is deleted"),
+        "{said}"
+    );
+    let decisions = answer(&scratch, &["node", "--json"])["decisions"].clone();
+    assert_eq!(decisions["total"], json!(0), "{decisions}");
+}
+
 #[test]
 fn a_folder_made_a_repository_later_is_read_from_git_from_then_on() {
     let scratch = folder();

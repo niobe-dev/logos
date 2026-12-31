@@ -62,7 +62,7 @@ index covers, the code no language reads among it and the code generated from a 
 after a checkout, a merge or a commit too where `logos hooks install` was asked for, the one
 command that writes under `.git` — and the
 links between the parts under a path (`logos links`), and keeps decisions as records on the part
-they are about (`logos decide`, `logos decisions`, `logos init`; the format is in
+they are about (`logos decide`, `logos withdraw`, `logos decisions`, `logos init`; the format is in
 [`docs/records.md`](docs/records.md)). It reads from git what kind of work changed each part, and
 how many lines, following renames and moved functions, and the session a harness such as Niobe
 saw each commit made in (`logos history`), and the lines the agents'

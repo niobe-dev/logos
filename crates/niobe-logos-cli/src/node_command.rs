@@ -169,6 +169,9 @@ fn decisions(out: &mut String, decisions: &Decisions) {
     if decisions.superseded > 0 {
         said.push(format!("{} superseded, not counted", decisions.superseded));
     }
+    if decisions.withdrawn > 0 {
+        said.push(format!("{} withdrawn, not counted", decisions.withdrawn));
+    }
     if decisions.unreadable > 0 {
         said.push(format!("{} records unreadable", decisions.unreadable));
     }

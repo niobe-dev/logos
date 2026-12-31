@@ -16,6 +16,18 @@
       "additionalProperties": false
     },
     {
+      "description": "A decision taken back, by a person through the program that asks: answered with answers.schema.json's `withdrawn`. No tool `logos mcp` lists does this.",
+      "type": "object",
+      "properties": {
+        "jsonrpc": { "const": "2.0" },
+        "id": { "$ref": "#/$defs/id" },
+        "method": { "const": "withdraw" },
+        "params": { "$ref": "#/$defs/withdraw" }
+      },
+      "required": ["jsonrpc", "id", "method", "params"],
+      "additionalProperties": false
+    },
+    {
       "type": "object",
       "properties": {
         "jsonrpc": { "const": "2.0" },
@@ -109,28 +121,40 @@
         "proof": { "type": "string" },
         "supersedes": { "type": "string" },
         "private": { "type": "boolean" },
-        "by": {
-          "oneOf": [
-            {
-              "type": "object",
-              "properties": { "kind": { "const": "person" } },
-              "required": ["kind"],
-              "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "properties": {
-                "kind": { "const": "agent" },
-                "model": { "type": "string" },
-                "session": { "type": "string" }
-              },
-              "required": ["kind"],
-              "additionalProperties": false
-            }
-          ]
-        }
+        "by": { "$ref": "#/$defs/by" }
       },
       "required": ["what"],
+      "additionalProperties": false
+    },
+    "by": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": { "kind": { "const": "person" } },
+          "required": ["kind"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": { "const": "agent" },
+            "model": { "type": "string" },
+            "session": { "type": "string" }
+          },
+          "required": ["kind"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "withdraw": {
+      "description": "A decision to take back with nothing decided in its place: its record by its file's name, its hash or its first digits, why, and who takes it back, an agent of no model or session said where none.",
+      "type": "object",
+      "properties": {
+        "record": { "type": "string" },
+        "why": { "type": "string" },
+        "by": { "$ref": "#/$defs/by" }
+      },
+      "required": ["record"],
       "additionalProperties": false
     },
     "marks": {

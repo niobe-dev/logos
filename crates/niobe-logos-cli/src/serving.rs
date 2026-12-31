@@ -18,7 +18,9 @@ use serde_json::{Map, Value, json};
 
 use crate::answering::Serving;
 use crate::shown::{self, Shown};
-use crate::{Failure, answering, driving, failed, graph_command, sessioning, structure_command};
+use crate::{
+    Failure, answering, driving, failed, graph_command, sessioning, structure_command, withdrawing,
+};
 
 /// The protocol versions this server speaks, the newest first: the one a
 /// client asks for where it is among them, else the newest.
@@ -75,8 +77,7 @@ pub(crate) fn run_mcp() -> Result<String, Failure> {
     Ok(String::new())
 }
 
-/// Serves `decide`, `committed`, `node` and `graph` on standard input and
-/// output until the client closes its end.
+/// Serves the methods of [`serve`] on standard input and output until the client closes its end.
 pub(crate) fn run_serve() -> Result<String, Failure> {
     let mut serving = Serving::default();
     lines::serve(io::stdin().lock(), io::stdout().lock(), |method, params| {
@@ -211,6 +212,7 @@ fn serve(serving: &mut Serving, method: &str, params: Value) -> Result<Value, Re
             let (asked, by) = parameters::<ServeDecide>(params)?.split();
             answering::decide(asked, by).map(as_value)
         }
+        "withdraw" => withdrawing::withdraw(&parameters(params)?).map(as_value),
         "committed" => sessioning::link(&parameters(params)?).map(as_value),
         "node" => answering::node::<Json>(serving, &parameters(params)?).map(as_value),
         "graph" => answering::graph::<Json>(serving, &parameters(params)?).map(as_value),

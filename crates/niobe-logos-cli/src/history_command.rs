@@ -4,8 +4,8 @@
 //! `logos history [<part>]`: the commits that changed a part and the parts
 //! under it, newest first, each with its type of work and the lines it
 //! changed there and the session it was made in where one was told, and the
-//! decisions recorded on them placed among the commits by when they were
-//! recorded.
+//! decisions recorded on them, and those withdrawn, placed among the commits
+//! by when they were recorded or withdrawn.
 
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
@@ -19,12 +19,14 @@ use niobe_logos_cli::store;
 use niobe_logos_cli::worked::{Touched, Worked};
 use niobe_logos_core::printable::{Shape, defuse};
 use niobe_logos_core::work::CodeChanges;
-use niobe_logos_core::{Anchor, NodeId};
-use niobe_logos_records::written_time;
+use niobe_logos_core::{Anchor, NodeId, Timestamp};
+use niobe_logos_records::{Recorded, written_time};
 use niobe_logos_repo::Root;
 
 use crate::answering::{seconds, work_name};
-use crate::deciding::{self, Listed};
+use crate::claims::{Sources, Taken};
+use crate::deciding::{self, Gathered, Listed};
+use crate::origin::Origin;
 use crate::{Failure, NO_REPOSITORY, PATH_SHOWN, failed, index_syntax, place, sessioning};
 
 /// The most of a subject or an author's name shown on a line.
@@ -70,12 +72,12 @@ pub(crate) fn run_history(asked: Option<&OsStr>) -> Result<String, Failure> {
         anchor.freshness(&now.seen(anchor, |path| deciding::on_disk(&root, path)))
     };
     let origins = deciding::origins(here.git.as_ref(), &here.root, &shared)?;
-    let kept = deciding::Sources {
+    let kept = Sources {
         shared: &shared,
         private: &private,
         origins: &origins,
     };
-    let decisions = deciding::gathered(tree, &level, &kept, &stand).shown;
+    let decisions = deciding::gathered(tree, &level, &kept, &stand);
     let touched = worked.touching(tree, &level);
     let sessions = sessioning::sessions_of(
         &here.root,
@@ -115,7 +117,7 @@ fn written(
     level: &NodeId,
     worked: Option<&Worked>,
     touched: &[Touched<'_>],
-    decisions: &[Listed<'_>],
+    decisions: &Gathered<'_>,
     sessions: &BTreeMap<String, String>,
 ) -> String {
     let shown_level = match level {
@@ -136,30 +138,46 @@ fn written(
             )
         })
         .collect();
-    let now = crate::now() / 1_000_000;
-    events.extend(decisions.iter().map(|one| {
-        let decision = one.recorded.decision();
-        let whose = match one.origin.foreign() {
-            true => format!(" · {}", one.origin.short()),
-            false => String::new(),
-        };
-        (
-            decision.at().millis().min(now),
-            format!(
-                "  {}  {:<12} {}{whose}\n",
-                written_time(decision.at())
-                    .map(|at| day(&at))
-                    .unwrap_or_default(),
-                "decision",
-                defuse(decision.what().as_str(), Shape::Line, SUBJECT_SHOWN)
-            ),
-        )
-    }));
+    events.extend(decisions.shown.iter().map(decision_event));
+    let withdrawn = decisions.withdrawn.iter();
+    events.extend(withdrawn.map(|(recorded, taken)| withdrawal_event(recorded, taken)));
     events.sort_by_key(|event| std::cmp::Reverse(event.0));
     for (_, line) in events {
         out.push_str(&line);
     }
     out
+}
+
+/// A decision among the commits, by when it was recorded.
+fn decision_event(one: &Listed<'_>) -> (i64, String) {
+    let decision = one.recorded.decision();
+    let what = defuse(decision.what().as_str(), Shape::Line, SUBJECT_SHOWN);
+    record_event("decision", decision.at(), &what, &one.origin)
+}
+
+/// A decision withdrawn, among the commits by when it was, with why.
+fn withdrawal_event(recorded: &Recorded, taken: &Taken<'_>) -> (i64, String) {
+    let what = recorded.decision().what().as_str();
+    let why = taken.withdrawal.why().map_or_else(
+        || "no reason given".to_owned(),
+        |why| defuse(why.as_str(), Shape::Line, SUBJECT_SHOWN),
+    );
+    let said = format!("{} ({why})", defuse(what, Shape::Line, SUBJECT_SHOWN));
+    record_event("withdrawal", taken.withdrawal.at(), &said, &taken.origin)
+}
+
+/// A record's line, `what` as `kind`, and the moment it is placed at: a time
+/// still to come read as now.
+fn record_event(kind: &str, at: Timestamp, what: &str, origin: &Origin) -> (i64, String) {
+    let whose = match origin.foreign() {
+        true => format!(" · {}", origin.short()),
+        false => String::new(),
+    };
+    let on = written_time(at).map(|at| day(&at)).unwrap_or_default();
+    (
+        at.millis().min(crate::now() / 1_000_000),
+        format!("  {on}  {kind:<12} {what}{whose}\n"),
+    )
 }
 
 /// One line for each type of work, its commits and lines.

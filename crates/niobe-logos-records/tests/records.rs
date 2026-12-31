@@ -16,10 +16,11 @@ use niobe_logos_core::fact::{Namespace, Scalar, Value};
 use niobe_logos_core::text::{Bound, Text};
 use niobe_logos_core::{
     About, Anchor, Author, CommitId, Decision, Draft, HeldBy, Label, ModelId, NodeId, NonEmpty,
-    Part, RepoPath, Rule, SessionId, Sha256, Symbol, Timestamp,
+    Part, RepoPath, Rule, SessionId, Sha256, Symbol, Timestamp, Withdrawal,
 };
 use niobe_logos_records::{
     Extensions, FILE, Read, ReadError, Recorded, WriteError, name_of, read, read_named, write,
+    write_withdrawal,
 };
 
 /// A small generator, so a failing seed can be run again on its own.
@@ -223,7 +224,9 @@ fn recorded(random: &mut Seeded) -> Recorded {
 fn decision_of(read: Read) -> Recorded {
     match read {
         Read::Decision(recorded) => *recorded,
-        Read::OtherKind { .. } | Read::Newer { .. } => panic!("not read as a decision: {read:?}"),
+        Read::Withdrawal(_) | Read::OtherKind { .. } | Read::Newer { .. } => {
+            panic!("not read as a decision: {read:?}")
+        }
     }
 }
 
@@ -696,4 +699,85 @@ fn a_diff_holds_at_least_one_part() {
         .replacen(SIGNATURE_LINE, "", 1)
         .replacen(BODY_LINE, "", 1);
     assert!(matches!(refused(&empty), ReadError::Wrong { ref key, .. } if key == "about.parts"));
+}
+
+fn withdrawal(random: &mut Seeded) -> Withdrawal {
+    let why = random.chance().then(|| random.words(40, true));
+    Withdrawal::new(
+        random.hash(),
+        why,
+        author(random),
+        Timestamp::from_millis(1_797_689_520_123),
+        random.chance().then(commit),
+    )
+    .expect("a reason within its bounds")
+}
+
+#[test]
+fn every_withdrawal_written_reads_back_as_itself_under_its_own_name() {
+    for seed in 0..500 {
+        let withdrawal = withdrawal(&mut Seeded(seed));
+        let written = write_withdrawal(&withdrawal).expect("written");
+        assert_eq!(
+            read_named(&written.name(), written.bytes()),
+            Ok(Read::Withdrawal(Box::new(withdrawal))),
+            "seed {seed}\n{}",
+            String::from_utf8_lossy(written.bytes())
+        );
+    }
+}
+
+/// The withdrawal `docs/records.md` gives.
+const WITHDRAWN: &str = "+++
+logos = 1
+kind = \"withdrawal\"
+at = 2026-12-31T20:14:00.000Z
+commit = \"0123456789abcdef0123456789abcdef01234567\"
+withdraws = \"sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\"
+
+[author]
+kind = \"person\"
++++
+The reason no longer holds.
+";
+
+#[test]
+fn a_withdrawal_is_written_in_one_plain_form_naming_the_record_it_takes_back() {
+    let read = read(WITHDRAWN.as_bytes()).expect("the example reads");
+    let Read::Withdrawal(withdrawal) = read else {
+        panic!("not read as a withdrawal: {read:?}");
+    };
+    assert_eq!(
+        withdrawal.withdraws().to_string(),
+        "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+    );
+    assert_eq!(
+        withdrawal.why().map(Text::as_str),
+        Some("The reason no longer holds.")
+    );
+    let written = write_withdrawal(&withdrawal).expect("written");
+    assert_eq!(std::str::from_utf8(written.bytes()), Ok(WITHDRAWN));
+}
+
+#[test]
+fn a_withdrawal_that_names_no_record_or_holds_a_key_of_a_decision_is_refused() {
+    let without = WITHDRAWN
+        .lines()
+        .filter(|line| !line.starts_with("withdraws"))
+        .map(|line| format!("{line}\n"))
+        .collect::<String>();
+    assert_eq!(refused(&without), ReadError::Missing { key: "withdraws" });
+    let not_a_hash = WITHDRAWN.replace("sha256:9f", "sha256:zz");
+    assert!(
+        matches!(refused(&not_a_hash), ReadError::Id { ref key, .. } if key == "withdraws"),
+        "{:?}",
+        refused(&not_a_hash)
+    );
+    let deciding = WITHDRAWN.replace("\nwithdraws", "\nwhat = \"Something.\"\nwithdraws");
+    assert_eq!(
+        refused(&deciding),
+        ReadError::Unknown {
+            key: "what".to_owned()
+        }
+    );
 }

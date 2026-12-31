@@ -9,6 +9,8 @@
     reason = "each test binary uses the helpers it needs and not the others"
 )]
 
+pub mod deciding;
+
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};

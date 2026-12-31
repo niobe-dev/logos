@@ -5,12 +5,11 @@
 //! repository's `.logos/records/`, committed with the code, and private ones
 //! under the user's data directory, readable by the user alone.
 
-use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use niobe_logos_core::{Label, RepoPath, Sha256};
+use niobe_logos_core::{Label, RepoPath, Sha256, Withdrawal};
 use niobe_logos_records::{FILE, Read, Recorded, read_named};
 use niobe_logos_repo::{Refusal, Root, Unwritable};
 
@@ -32,7 +31,8 @@ pub const README: &str = "\
 Each file here is a record Logos keeps: a decision about the code, what was
 decided, why, and the part of the code it is about. A record is named by the
 SHA-256 of its bytes and is never changed: a correction is a new record that
-supersedes the old one, so two branches that add records merge with no
+supersedes the old one, and `logos withdraw` takes a decision back with a
+record that withdraws it, so two branches that add records merge with no
 conflict. Everything here is committed with the code; `logos decide --private`
 keeps a record on this machine instead.
 ";
@@ -112,6 +112,8 @@ pub fn is_record_name(name: &str) -> bool {
 pub struct Records {
     /// Each decision, by its file's name.
     pub decisions: Vec<(String, Recorded)>,
+    /// Each withdrawal of a decision, by its file's name.
+    pub withdrawals: Vec<(String, Withdrawal)>,
     /// Each record of a kind this version does not know, by name.
     pub other_kinds: Vec<(String, Label)>,
     /// Each record of a newer version, by name.
@@ -125,18 +127,10 @@ pub struct Records {
 }
 
 impl Records {
-    /// The hashes the decisions name as superseded.
-    #[must_use]
-    pub fn superseded(&self) -> BTreeSet<Sha256> {
-        self.decisions
-            .iter()
-            .filter_map(|(_, recorded)| recorded.decision().supersedes().copied())
-            .collect()
-    }
-
     /// Adds `other`'s records to these.
     pub fn extend(&mut self, other: Self) {
         self.decisions.extend(other.decisions);
+        self.withdrawals.extend(other.withdrawals);
         self.other_kinds.extend(other.other_kinds);
         self.newer.extend(other.newer);
         self.unreadable.extend(other.unreadable);
@@ -215,6 +209,7 @@ fn read_to(root: &Root, dir: &RepoPath, bounds: Bounds) -> Result<Records, Store
         read = read.saturating_add(u64::try_from(bytes.len()).unwrap_or(u64::MAX));
         match read_named(name, &bytes) {
             Ok(Read::Decision(recorded)) => records.decisions.push(((*name).clone(), *recorded)),
+            Ok(Read::Withdrawal(taken)) => records.withdrawals.push(((*name).clone(), *taken)),
             Ok(Read::OtherKind { kind }) => records.other_kinds.push(((*name).clone(), kind)),
             Ok(Read::Newer { version }) => records.newer.push(((*name).clone(), version)),
             Err(error) => records
@@ -225,14 +220,19 @@ fn read_to(root: &Root, dir: &RepoPath, bounds: Bounds) -> Result<Records, Store
     Ok(records)
 }
 
-/// A record named by a `logos decide --supersedes`: its hash as a record
-/// names it (`sha256:` and the hex), its file's name, or the hex alone.
-pub fn superseded_named(written: &str) -> Option<Sha256> {
-    let hex = written
+/// A record named whole: its hash as a record names it (`sha256:` and the
+/// hex), its file's name, or the hex alone.
+pub fn record_named(written: &str) -> Option<Sha256> {
+    Sha256::parse(&format!("{}{}", Sha256::PREFIX, hex_of(written))).ok()
+}
+
+/// The hex of a record named in any of the forms [`record_named`] reads.
+#[must_use]
+pub fn hex_of(written: &str) -> &str {
+    written
         .strip_prefix(Sha256::PREFIX)
         .or_else(|| written.strip_suffix(".md"))
-        .unwrap_or(written);
-    Sha256::parse(&format!("{}{hex}", Sha256::PREFIX)).ok()
+        .unwrap_or(written)
 }
 
 /// The hosts that serve public repositories, where a remote's URL on one
@@ -457,10 +457,10 @@ mod tests {
         let hex = "ab".repeat(32);
         let hash = Sha256::parse(&format!("sha256:{hex}")).ok();
         assert!(hash.is_some());
-        assert_eq!(superseded_named(&format!("sha256:{hex}")), hash);
-        assert_eq!(superseded_named(&format!("{hex}.md")), hash);
-        assert_eq!(superseded_named(&hex), hash);
-        assert_eq!(superseded_named("abc"), None);
+        assert_eq!(record_named(&format!("sha256:{hex}")), hash);
+        assert_eq!(record_named(&format!("{hex}.md")), hash);
+        assert_eq!(record_named(&hex), hash);
+        assert_eq!(record_named("abc"), None);
     }
 
     #[test]

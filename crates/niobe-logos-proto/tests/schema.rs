@@ -19,10 +19,10 @@ use niobe_logos_proto::answer::{
     DrawnLine, DrawnStructure, Edits, FindRead, Found, Generated, GraphRead, Held, How, Introduced,
     Kept, Known, Landed, LeftOut, Lines, Link, LinkEnds, Linked, Mark, Marked, Matrix, NodeRead,
     Part, Place, Proof, ProofQuoted, ProofStands, Proofs, Provenance, Quoted, QuotedText, Ref,
-    RefsRead, RuleHeld, Standing, StructureFrom, StructureRead, Tier, TokenRow, Totals, Unread,
-    UsedBy, User, Whose, Work, WorkRow,
+    RefsRead, RuleHeld, Standing, StructureFrom, StructureRead, TakenBack, Tier, TokenRow, Totals,
+    Undone, Unread, UsedBy, User, Whose, Withdrawn, Work, WorkRow,
 };
-use niobe_logos_proto::ask::{By, Committed, Decide, Graph, Node, ServeDecide};
+use niobe_logos_proto::ask::{By, Committed, Decide, Graph, Node, ServeDecide, Withdraw};
 use niobe_logos_proto::budget::Spend;
 use niobe_logos_proto::{ANSWERS_SCHEMA, DECIDE_SCHEMA, GRAPH_SCHEMA, NODE_SCHEMA, SERVE_SCHEMA};
 use serde_json::{Value, json};
@@ -147,6 +147,13 @@ fn decision(full: bool) -> Decision {
         } else {
             Vec::new()
         },
+        superseded_by_more: full.then_some(3),
+        withdrawn_by_someone_else: if full {
+            vec![format!("{}.md", "d".repeat(64))]
+        } else {
+            Vec::new()
+        },
+        withdrawn_by_more: full.then_some(1),
         parts: vec![held(full)],
         place: if full { Place::Shared } else { Place::Private },
         rule_held: full.then(|| RuleHeld {
@@ -293,6 +300,7 @@ fn node(full: bool) -> NodeRead {
             total: 2,
             on_changed_code: 1,
             superseded: 0,
+            withdrawn: 0,
             unreadable: 0,
             left_out: 1,
         },
@@ -758,6 +766,18 @@ fn a_serve_line_holds_to_its_schema_and_its_decision_says_who_decided() {
         SERVE_SCHEMA,
         &json!({ "jsonrpc": "2.0", "id": 1, "method": "forget" }),
     );
+    let withdraw =
+        json!({ "record": "3fa1b2c4d5e6", "why": "Not so.", "by": { "kind": "person" } });
+    holds(
+        SERVE_SCHEMA,
+        &json!({ "jsonrpc": "2.0", "id": 4, "method": "withdraw", "params": withdraw }),
+    );
+    let read: Withdraw = serde_json::from_value(withdraw.clone()).expect("read");
+    assert_eq!(written(&read), withdraw);
+    fails(
+        SERVE_SCHEMA,
+        &json!({ "jsonrpc": "2.0", "id": 4, "method": "withdraw", "params": { "why": "x" } }),
+    );
     fails(
         SERVE_SCHEMA,
         &json!({ "jsonrpc": "2.0", "id": 1, "method": "decide", "params": { "what": "x", "by": { "kind": "robot" } } }),
@@ -794,5 +814,25 @@ fn a_commit_told_with_its_session_holds_to_the_schemas_both_ways() {
                 already_there,
             }),
         );
+    }
+}
+
+#[test]
+fn a_decision_taken_back_holds_to_its_schema_however_it_was_done() {
+    for (how, stands_again) in [
+        (Undone::Deleted, None),
+        (Undone::Recorded, Some(format!("{}.md", "b".repeat(64)))),
+    ] {
+        let withdrawn = Withdrawn {
+            record: format!("{}.md", "a".repeat(64)),
+            done: vec![TakenBack {
+                how,
+                place: Place::Shared,
+                path: ".logos/records/a.md".to_owned(),
+                said: "in no commit, so its file is deleted".to_owned(),
+            }],
+            stands_again,
+        };
+        holds(ANSWERS_SCHEMA, &written(&withdrawn));
     }
 }

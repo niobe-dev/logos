@@ -75,7 +75,9 @@ of the code is indistinguishable from one, which is the whole product gone (`AGE
   is read, from the code, by a rule that needs no judgement. It is never stored as a flag that a
   later edit could leave wrong.
 - A fact that no longer matches its code is still served, marked, with the reason. It is never
-  dropped and never edited: a correction is a new record that supersedes the old.
+  dropped and never edited: a correction is a new record that supersedes the old, and one the
+  operator takes back is named by a record that withdraws it. Only a record no commit holds nor
+  is about to, which nothing says was ever handed on, is deleted when the operator takes it back.
 
 ### 2.3 Self-check
 
@@ -279,7 +281,7 @@ A finding that cannot be reproduced at a cited `file:line` is not a finding.
 | A fact with no provenance, or one set far from where it is made | The reader cannot tell a claim from a reading.             | Set it at construction; make the type require it.          |
 | `unwrap_or_default()` on something that may be unknown         | A made-up value reads as known.                            | Carry the `Option`; say it is not known.                   |
 | A stored "fresh" or "valid" flag                               | The next edit to the code leaves it wrong.                 | Work it out at read time from the code.                    |
-| A record edited or removed                                     | History that others already read is rewritten.             | A new record that supersedes it.                           |
+| A committed record edited or removed                           | History that others already read is rewritten.             | A new record that supersedes or withdraws it.              |
 | A tool's type or field name outside the crate that reads it    | The vocabulary now speaks that tool.                       | Read the meaning there; cross with a core type.            |
 | A reader with no size limit or regular-file check              | A FIFO or a vast file hangs or fills the process.          | Regular file, bounded read, a notice.                      |
 | A repository's text printed or handed on as it came            | It can act on a terminal or instruct an agent.             | The one place that defuses it; a test with a payload.      |

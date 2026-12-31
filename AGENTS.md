@@ -129,7 +129,8 @@ help says too and `tests/cli.rs` holds.
   passed or a person never named, since git says who added a record — when, the commit checked
   out, a rule it set held by nothing, a test or a proof, and the record it replaces; built from a
   `Draft` whose words are checked against those bounds. A decision is the decider's own account,
-  never a fact Logos checked. `fact.rs` is the shape every facet is stored in, so data of a kind
+  never a fact Logos checked. `withdrawal.rs` is one taken back with nothing decided in its place:
+  the record withdrawn, who withdrew it and when, and why within a decision's bound. `fact.rs` is the shape every facet is stored in, so data of a kind
   Logos does not know can be stored beside its own: a part, a namespace, a key, a value — a text
   of at most 4 KiB, a whole number, a flag, or a list of at most 64 of them — how it is known and
   when; a namespace from outside may be any label but `logos`, whose keys Logos alone writes, and
@@ -856,12 +857,13 @@ help says too and `tests/cli.rs` holds.
   names a directory's regular files and its directories, a link to one none of them, and counts
   everything else, refused past the entries asked for, and `Root::list_first` the first of each by
   name to the entries asked for, every entry looked at and those past them counted (`past`). `Root::replace` writes over a regular file only where it still holds the bytes it was read
-  as, by a staged file renamed over it, a link or nothing under the name refused as reading it is.
-  `tests/add.rs` holds all three to a link on the way and under the name, and eight writers adding
+  as, by a staged file renamed over it, a link or nothing under the name refused as reading it is, and
+  `Root::remove` removes one on the same terms.
+  `tests/add.rs` holds all four to a link on the way and under the name, and eight writers adding
   one name at once.
   `git.rs` is `Git`, which finds the files to read — `git ls-files` of what is tracked and what is
   untracked but not ignored — the commit checked out (`head`, none before the first), the root of
-  the work tree a directory is in (`toplevel`), the directory git runs its hooks from (`hooks`, `core.hooksPath` where it is set), and the files whose content differs from it, edited, staged or untracked (`changed`, from `git status`), each with how — edited, untracked or removed (`changes`) — and the lines of one that differ, from `git diff HEAD -U0` with no external diff, converter or driver the repository names and the path read literally (`changed_lines`), and the remotes by name and URL (`remotes`, from `git config`), and the first commit on the way to the one checked out that added each file under a directory, with the email it was authored under (`added`, from `git log --diff-filter=A` with no signature checked, since that runs the program the configuration names, each commit's header opened by a byte no path holds, so a file named like one is read as a file), and the email git would author the next commit with (`author`, from `git var GIT_AUTHOR_IDENT`), every
+  the work tree a directory is in (`toplevel`), the directory git runs its hooks from (`hooks`, `core.hooksPath` where it is set), and the files whose content differs from it, edited, staged or untracked (`changed`, from `git status`), each with how — edited, untracked or removed (`changes`) — and the lines of one that differ, from `git diff HEAD -U0` with no external diff, converter or driver the repository names and the path read literally (`changed_lines`), and the remotes by name and URL (`remotes`, from `git config`), and the first commit on the way to the one checked out that added each file under a directory, with the email it was authored under (`added`, from `git log --diff-filter=A` with no signature checked, since that runs the program the configuration names, each commit's header opened by a byte no path holds, so a file named like one is read as a file), and whether the index holds a file, so the next commit would (`in_index`), and the email git would author the next commit with (`author`, from `git var GIT_AUTHOR_IDENT`), every
   command with `core.fsmonitor` off, since it names a program a clone's `.git/config` can set, and
   optional locks off, so that `status` refreshes no `.git/index` — run as `program.rs` runs any
   program; each failure a `GitError` naming what was run, with the first line git said, defused;
@@ -999,7 +1001,8 @@ help says too and `tests/cli.rs` holds.
   each declaration wherever the name is written.
 - **`crates/niobe-logos-records/`** — records, in the format `docs/records.md` lays out, as bytes:
   it touches no file. Depends on `niobe-logos-core` and on `toml`'s parser alone, without serde.
-  `write.rs` is `write`, the one form a decision is written in — its keys in a fixed order, one
+  `write.rs` is `write`, the one form a decision is written in, and `write_withdrawal`, a
+  withdrawal's — its keys in a fixed order, one
   escaping, its time to the millisecond in UTC — so the same decision is the same bytes, named by
   their SHA-256 (`name_of`), and refuses a part held at another commit than its record and a time
   outside the years 0 to 9999. `read.rs` is `read` and `read_named`: a file past 32 KiB refused
@@ -1027,7 +1030,7 @@ help says too and `tests/cli.rs` holds.
   `tests/checker/`, which fails on a keyword it does not read and which the CLI's tests include too.
 - **`crates/niobe-logos-cli/`** — the `logos` binary. `main.rs` reads what a run was asked for off
   its first argument: `--version`, `--help`, `index` (with `--precise`), `status`, `languages`, `links` (with
-  a path), `decide`, `decisions` (with a path or a symbol), `history` (with a path or a symbol), `node` and `graph` (each with a part and `--json`), `init` (with `--user`), `hooks` (with `install` or `remove`), `mcp`, `serve`, and a refusal of everything else,
+  a path), `decide`, `withdraw`, `decisions` (with a path or a symbol), `history` (with a path or a symbol), `node` and `graph` (each with a part and `--json`), `init` (with `--user`), `hooks` (with `install` or `remove`), `mcp`, `serve`, and a refusal of everything else,
   an unknown argument shown through `printable.rs`, since a terminal acts on what it is sent.
   `index` builds the index of the repository the working directory is in, and `status` brings it
   up to date, as `links` and every command that answers from the index do, and says what it
@@ -1204,6 +1207,18 @@ help says too and `tests/cli.rs` holds.
   anchored when nothing is named, the counts at the root, a folder and a file, a correction that
   rewrites nothing, words claiming an author that gain nothing, two branches merged, a private
   record, `init`'s warning, records a clone planted, and a records directory that is a link.
+  `claims.rs` is which decisions no longer stand (`Claims`), read off what the records say of each
+  other: superseded or withdrawn, by a record of the operator's or, for one that may be someone
+  else's, by any; what a record possibly someone else's claims of the operator's is only named, the first few and the rest
+  counted, so that no number of them pushes a decision out of an answer; and
+  one withdrawn supersedes nothing unless it was replaced and the last to replace it, however many
+  later, still stands, the chain walked and never
+  followed by recursion. Everything that lists or counts decisions asks it. `withdrawing.rs` is
+  `withdraw`, for the command and for `logos serve`, and no tool of `logos mcp`: a decision's file
+  deleted where no commit holds it and the index does not either, a private one's too and any in a
+  folder in no repository, and a withdrawal recorded beside it otherwise, saying which, and which
+  older decision stands again. `tests/withdraw.rs` runs it on that scratch repository, whose helpers
+  both share in `tests/common/deciding.rs`.
   `decide` records through `deciding::record`, which takes who decided, so `logos mcp` and
   `logos serve` record by the same path. `lines.rs` is JSON-RPC 2.0 a line at a time: a line past
   a mebibyte passed over to its end unheld and refused, one that is not UTF-8, JSON or a request
@@ -1234,7 +1249,7 @@ help says too and `tests/cli.rs` holds.
   proof holds with that report's outcome and how each part it is on stands (`rule_held`); and
   `graph`, a level's parts and links, each part — and each of a `node` answer's children — with
   its `totals` under it, the tokens shared out to it with its cache reads apart, the lines the
-  commits read changed, the bug-fix commits and the decisions no other supersedes, read from the
+  commits read changed, the bug-fix commits and the decisions that stand, read from the
   same history, sessions and records as the part's own answer and summed as its facets sum them,
   the decisions counted by `deciding::standing_under`, each record's places worked out once for
   every part; `node` and `graph` each with the tier its uses were read
@@ -1254,7 +1269,8 @@ help says too and `tests/cli.rs` holds.
   since deleted put on the narrowest part around it still there, and sums it up the tree, a
   commit counted once on each part. `history_command.rs` is `logos history`: the commits that
   changed a part and the parts under it, newest first, each with the session it was made in where
-  one was told, with the decisions on them by when they were recorded. `sessioning.rs` is
+  one was told, with the decisions on them by when they were recorded, and those withdrawn by when
+  they were, with why. `sessioning.rs` is
   `logos serve`'s `committed`: a commit linked to the session the program driving the agent saw it
   appear in, kept on this machine alone in the data directory beside the private records, a file
   a commit holding the session's id, the first session told standing as a record does, and read
@@ -1416,7 +1432,8 @@ help says too and `tests/cli.rs` holds.
   each string's controls, direction marks and invisible characters — every key's too — as the
   terminal output shows them, a line break and a tab kept, and measures each entry against its
   budget so — and `logos serve`, which hands text on as it was, for a program that names a part
-  back by it and shows it through a text layer of its own, whose `decide` also takes who decided and
+  back by it and shows it through a text layer of its own, whose `decide` also takes who decided, whose
+  `withdraw` takes one back, and
   whose `drawn` and `structure` answer a level with its drawing, for a program that paints it, and whose
   `marks` answers the decisions standing on one file and on each part of it by the lines the part
   spans (`answering::marks`, `deciding::marked`), the records alone read, for an editor's gutter.
@@ -1639,7 +1656,9 @@ speak of things this build does not do yet; they bind the change that adds them.
 2. **Nothing that may be out of date is served as current.** A fact someone asserted is held
    against the code it was made about each time it is read, and where that code has changed the
    answer says so and says how. A fact is never dropped silently because it went stale, and never
-   rewritten: a correction is a new record that supersedes the old one.
+   rewritten: a correction is a new record that supersedes the old one, and a decision the operator
+   takes back is named by a record that withdraws it — but a record no commit holds nor is about to,
+   which nothing says was ever handed on, is deleted.
 3. **No network, no telemetry, no model.** Logos opens no connection, reads no coding agent's
    credentials and calls no LLM: what it knows of a repository stays on the machine it was read
    on, and the same bytes give the same facts. `cargo xtask layering` reads the dependency tree
