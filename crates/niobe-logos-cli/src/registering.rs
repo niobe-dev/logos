@@ -252,7 +252,7 @@ fn replaced(
     said: &str,
 ) -> Result<String, Failure> {
     match root
-        .replace(path, was.as_bytes(), text.as_bytes(), Access::Shared)
+        .replace(path, was.as_bytes(), text.as_bytes())
         .map_err(failed)?
     {
         Replaced::Written => Ok(said.to_owned()),

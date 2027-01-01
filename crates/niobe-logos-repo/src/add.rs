@@ -179,8 +179,8 @@ impl Root {
             })
     }
 
-    /// Replaces the regular file at `path` with one holding `bytes`, with
-    /// `access`'s mode, where it still holds `was`: the new bytes are
+    /// Replaces the regular file at `path` with one holding `bytes`, where
+    /// it still holds `was`, its permissions kept: the new bytes are
     /// written to a file of a name nobody else is using, flushed, and
     /// renamed over it, so a crash leaves the old file or the new one
     /// whole. A link under the name, or nothing, is refused, as reading it
@@ -193,9 +193,8 @@ impl Root {
         path: &RepoPath,
         was: &[u8],
         bytes: &[u8],
-        access: Access,
     ) -> Result<Replaced, WriteError> {
-        self.replace_file(path, was, bytes, access)
+        self.replace_file(path, was, bytes)
             .map_err(|why| WriteError {
                 path: path.clone(),
                 why,
@@ -273,7 +272,6 @@ impl Root {
         path: &RepoPath,
         was: &[u8],
         bytes: &[u8],
-        access: Access,
     ) -> Result<Replaced, Unwritable> {
         if !self.holds(path, was)? {
             return Ok(Replaced::Changed);
@@ -284,8 +282,14 @@ impl Root {
         };
         let dir = self.directories(path, &parts, directories, None)?;
         let dir = dir.as_ref().unwrap_or(self.held());
-        let (staged, file) = stage(dir, name, access)?;
-        let renamed = write_staged(file, bytes)
+        let found = rustix::fs::statat(dir, *name, AtFlags::SYMLINK_NOFOLLOW).map_err(failed)?;
+        // Its owner's alone until it has the mode of the file it replaces,
+        // so that one nobody else may read is never readable on the way.
+        let (staged, file) = stage(dir, name, Access::Owner)?;
+        let kept = Mode::from_raw_mode(found.st_mode) & Mode::from_raw_mode(0o777);
+        let renamed = rustix::fs::fchmod(&file, kept)
+            .map_err(failed)
+            .and_then(|()| write_staged(file, bytes))
             .and_then(|()| rustix::fs::renameat(dir, &staged, dir, *name).map_err(failed));
         if renamed.is_err() {
             let _ = rustix::fs::unlinkat(dir, &staged, AtFlags::empty());

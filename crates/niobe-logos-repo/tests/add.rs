@@ -318,7 +318,7 @@ fn a_file_replaced_holds_the_new_bytes_where_it_still_held_the_old() {
     fs::write(scratch.repo().join("a.json"), b"old").expect("written");
     let replaced = scratch
         .root()
-        .replace(&path("a.json"), b"old", b"new", Access::Shared)
+        .replace(&path("a.json"), b"old", b"new")
         .expect("replaced");
     assert_eq!(replaced, Replaced::Written);
     assert_eq!(
@@ -329,12 +329,29 @@ fn a_file_replaced_holds_the_new_bytes_where_it_still_held_the_old() {
 }
 
 #[test]
+fn a_file_replaced_keeps_who_may_read_it() {
+    use std::os::unix::fs::PermissionsExt;
+    for mode in [0o600, 0o644, 0o664] {
+        let scratch = Scratch::new();
+        let file = scratch.repo().join("a.json");
+        fs::write(&file, b"old").expect("written");
+        fs::set_permissions(&file, fs::Permissions::from_mode(mode)).expect("set");
+        scratch
+            .root()
+            .replace(&path("a.json"), b"old", b"new")
+            .expect("replaced");
+        let now = fs::metadata(&file).expect("there").permissions().mode();
+        assert_eq!(now & 0o7777, mode, "{now:o}");
+    }
+}
+
+#[test]
 fn a_file_that_changed_since_it_was_read_is_left_as_it_is() {
     let scratch = Scratch::new();
     fs::write(scratch.repo().join("a.json"), b"changed").expect("written");
     let replaced = scratch
         .root()
-        .replace(&path("a.json"), b"old", b"new", Access::Shared)
+        .replace(&path("a.json"), b"old", b"new")
         .expect("asked");
     assert_eq!(replaced, Replaced::Changed);
     assert_eq!(
@@ -351,11 +368,11 @@ fn a_link_or_nothing_under_the_name_is_not_replaced() {
     symlink(&target, scratch.repo().join("a.json")).expect("a link is planted");
     let linked = scratch
         .root()
-        .replace(&path("a.json"), b"old", b"new", Access::Shared)
+        .replace(&path("a.json"), b"old", b"new")
         .expect_err("a link is refused");
     let missing = scratch
         .root()
-        .replace(&path("b.json"), b"", b"new", Access::Shared)
+        .replace(&path("b.json"), b"", b"new")
         .expect_err("nothing is there");
     assert!(
         matches!(refusal(&linked), Unwritable::Unread(_)),
