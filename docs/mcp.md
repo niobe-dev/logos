@@ -62,6 +62,9 @@ A decision made over MCP is recorded as an agent's. An MCP client does not say w
 session that is, so they are recorded as unknown, unless the program driving the agent says them
 (see below). The arguments have no key for who decided, and one that names somebody is refused.
 
+An agent has to ask for what these tools hold. Claude Code can hand it the decisions on a file as
+it opens one instead: [`hook.md`](hook.md).
+
 ### A session a harness drives
 
 A harness that starts the agent's CLI, such as Niobe, can tell `logos mcp` what the MCP client

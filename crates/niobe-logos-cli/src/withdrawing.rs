@@ -123,7 +123,7 @@ impl Read {
 }
 
 fn take_back(asked: &ask::Withdraw, author: Author) -> Result<Outcome, Failure> {
-    let place = place()?;
+    let mut place = place()?;
     let read = Read::new(&place)?;
     let origins = deciding::origins(place.git.as_ref(), &place.root, &read.shared)?;
     let kept = read.from(&origins);
@@ -165,6 +165,7 @@ fn take_back(asked: &ask::Withdraw, author: Author) -> Result<Outcome, Failure> 
         }
         None => None,
     };
+    crate::telling::again(&mut place);
     Ok(Outcome {
         recorded: (*recorded).clone(),
         name,

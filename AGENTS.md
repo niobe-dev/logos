@@ -1030,7 +1030,7 @@ help says too and `tests/cli.rs` holds.
   `tests/checker/`, which fails on a keyword it does not read and which the CLI's tests include too.
 - **`crates/niobe-logos-cli/`** — the `logos` binary. `main.rs` reads what a run was asked for off
   its first argument: `--version`, `--help`, `index` (with `--precise`), `status`, `languages`, `links` (with
-  a path), `decide`, `withdraw`, `decisions` (with a path or a symbol), `history` (with a path or a symbol), `node` and `graph` (each with a part and `--json`), `init` (with `--user`), `hooks` (with `install` or `remove`), `mcp`, `serve`, and a refusal of everything else,
+  a path), `decide`, `withdraw`, `decisions` (with a path or a symbol), `history` (with a path or a symbol), `node` and `graph` (each with a part and `--json`), `init` (with `--user`), `hooks` (with `install` or `remove`, and `--agent`), `hook` (with an event), `mcp`, `serve`, and a refusal of everything else,
   an unknown argument shown through `printable.rs`, since a terminal acts on what it is sent.
   `index` builds the index of the repository the working directory is in, and `status` brings it
   up to date, as `links` and every command that answers from the index do, and says what it
@@ -1455,6 +1455,41 @@ help says too and `tests/cli.rs` holds.
   and the run failed, `remove` renames the kept hook back over Logos' and leaves any other as it
   is, and each says what it did with every hook. `tests/hooks.rs` runs them against the real
   `git` with a stand-in `logos` first on `PATH`.
+  `telling.rs` is `logos hook <event>`, which Claude Code runs as an agent works: before a call
+  that opens a file (`pre-tool-use`), the decisions on that file's parts, on the file and on what
+  holds it, as the text the CLI puts in front of the model beside the call's result — so what is
+  said as a file is read is there before an edit of it is written, and what is said as an edit is
+  made comes once it is. It answers with text or nothing, never refuses a call, and ends
+  with no status of 2, which would. The text is its own words and then the records as JSON under
+  `quoted`, at most 6,000 bytes, the user's own before those that may be someone else's and the
+  nearest to the code first, the rest counted and told by the next call — of those that may be
+  someone else's no more than 32 to one reader — with no `<` in it, since the CLI closes it with a
+  tag. `telling/touched.rs` is which files a call opens: a file tool's
+  own, or each word of a shell command that is a file, `cd` followed, or that only one file with a
+  decision on it ends with, sixteen at most. `telling/prepared.rs` is the decisions that stand, prepared in one
+  file a repository under `hook/` in the cache — at a session's start and each prompt, which the
+  CLI runs behind the agent's work, and as Logos records a decision or takes one back — since a
+  call cannot wait on git, the index or the graph — in the project the CLI says the session was
+  started in, wherever its shell has moved to, all of the user's own and the newest 2,000 that may
+  be someone else's, the rest counted. It holds the names of the records and the content of each
+  file it was read from, the one the parts were read from and never the file read again, so a call
+  tells what moved since: a decision whose record is gone, or that a record not prepared yet
+  supersedes or withdraws, whoever wrote it, is not said, none is where more than 64 such records
+  arrived or one is not read, which the reader is told once, and a part in a file changed since is compared with the
+  file as it is, by its name there before its hashes so that it is not taken for a twin that did
+  not change, to 32 KiB of every file the call opens together, and said not compared past it. A
+  part the code no longer holds is said, as not found, with the file it was prepared on before or
+  the files of the deepest module on the way to it that there still is, and with none where neither
+  is known; a file Logos reads no parts of is said not compared, its path being all a decision
+  holds. `telling/told.rs` is which records each session, and each of its
+  sub-agents, was told, a file each under a lock, each file compared before the lock is taken so
+  that calls made at once wait on no parse, forgotten in every repository at a compaction or a
+  clear and taken away after fourteen days. `telling/installing.rs` is `logos hooks install --agent` and `remove
+  --agent`: the three hooks written into the repository's `.claude/settings.local.json`, beside
+  whatever it holds and never over it, its permissions kept, each command ending `|| exit 0` so a
+  `logos` gone or too old to know the event stops nothing, and known as Logos' own only where it is
+  a quoted path to a `logos` and nothing else. `tests/hook.rs` runs each event as the CLI does;
+  `docs/hook.md` says it for a user.
   `registering.rs` is `init` registering `logos mcp`: in `.mcp.json` for Claude Code, in
   `.codex/config.toml` for Codex, and the request to record decisions in `AGENTS.md` under its own
   heading, since Codex shows the model no server's instructions — each file made where missing,
@@ -1871,7 +1906,10 @@ Where tests live:
   100 ms, each the median of 31, `tests/graph_budget.rs` the graph built after a file changed
   and the graph kept read back to theirs, and
   `tests/serve_budget.rs`, `tests/history_budget.rs` and `tests/attention_budget.rs` what
-  `logos serve` answers, the history after a commit and attention over Niobe's store to theirs;
+  `logos serve` answers, the history after a commit and attention over Niobe's store to theirs,
+  and `tests/hook_budget.rs` what an agent's call waits on `logos hook` to 30 ms from the process's
+  start, the median of 31, with two thousand decisions recorded, every file it opens changed since,
+  and 2,500 more a clone brought;
   `tests/index_linear.rs` holds a million-line index to a ratio of 8 against a quarter of it.
   `cargo xtask ci`
   runs every timed binary from one list (`TIMED` in `xtask/src/main.rs`), each a second time where
@@ -1896,6 +1934,7 @@ cargo test --release -p niobe-logos-cli --test graph_budget
 cargo test --release -p niobe-logos-cli --test serve_budget
 cargo test --release -p niobe-logos-cli --test history_budget
 cargo test --release -p niobe-logos-cli --test attention_budget
+cargo test --release -p niobe-logos-cli --test hook_budget
 cargo xtask layering
 cargo xtask headers
 cargo xtask audit

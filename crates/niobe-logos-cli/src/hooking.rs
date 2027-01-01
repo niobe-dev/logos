@@ -139,7 +139,7 @@ fn shown(path: &Path) -> String {
 /// The `logos` a hook runs: the one the absolute entries of `PATH` find,
 /// as a command typed in a terminal would, so that a binary installed again
 /// under the same name is the one run; this one where `PATH` finds none.
-fn logos_run(path: Option<&std::ffi::OsStr>) -> Result<String, Failure> {
+pub(crate) fn logos_run(path: Option<&std::ffi::OsStr>) -> Result<String, Failure> {
     let program = match Program::find("logos", path) {
         Some(found) => found.program().to_path_buf(),
         None => std::env::current_exe().map_err(failed)?,
@@ -181,7 +181,7 @@ fn script(logos: &str) -> Result<String, Failure> {
 }
 
 /// `text` as one word of `sh`, in single quotes.
-fn quoted(text: &str) -> String {
+pub(crate) fn quoted(text: &str) -> String {
     format!("'{}'", text.replace('\'', r"'\''"))
 }
 

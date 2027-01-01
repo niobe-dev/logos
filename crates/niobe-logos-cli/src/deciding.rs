@@ -201,6 +201,7 @@ pub(crate) fn record(asked: &Decide, author: Author) -> Result<Outcome, Failure>
         true => keep_private(&place.root, &written)?,
         false => keep_shared(&place.root, &written)?,
     };
+    crate::telling::again(&mut place);
     Ok(Outcome {
         recorded,
         written,

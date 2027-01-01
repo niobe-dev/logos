@@ -200,6 +200,11 @@ const TIMED: &[Timed] = &[
         binary: "attention_budget",
         held: Held::Budget,
     },
+    Timed {
+        package: "niobe-logos-cli",
+        binary: "hook_budget",
+        held: Held::Budget,
+    },
 ];
 
 /// Runs each timed test binary in an optimised build, the budgets left out

@@ -27,6 +27,7 @@ mod serving;
 mod sessioning;
 mod shown;
 mod structure_command;
+mod telling;
 mod withdrawing;
 
 use std::ffi::{OsStr, OsString};
@@ -215,6 +216,20 @@ commands:
   hooks remove
              take out the hooks logos wrote, putting back the ones they ran
              first byte for byte, and leave any other hook as it is
+  hooks install --agent
+             have Claude Code hand its agent the decisions on a file here, and
+             on what holds it, with the result of a call that opens that file:
+             each once a session, quoted, with whose it is and whether its
+             code changed since. No call is refused, each waits five seconds
+             at most, and a file with no decision on it adds nothing. The
+             hooks are written in
+             .claude/settings.local.json, which is yours alone: keep it out of
+             commits
+  hooks remove --agent
+             take those hooks out, and leave any other as it is
+  hook <event>
+             what those hooks run: pre-tool-use, session-start or
+             user-prompt-submit, its event read as JSON on standard input
   mcp        serve the Model Context Protocol on standard input and output, for
              an agent's harness to start: the tools decide, node and graph
   serve      the same answers as JSON-RPC 2.0 lines on standard input and
@@ -329,6 +344,11 @@ enum Request {
     },
     /// The git hooks that keep the index current written, or taken out.
     Hooks(hooking::Asked),
+    /// The hooks Claude Code runs `logos hook` by written, or taken out.
+    AgentHooks(hooking::Asked),
+    /// What Claude Code runs at an event; none where it names one there is
+    /// not.
+    Hook(Option<telling::Event>),
     /// The Model Context Protocol served on standard input and output.
     Mcp,
     /// The same answers served as JSON-RPC lines, for a program driving an
@@ -376,6 +396,15 @@ fn request(mut args: impl Iterator<Item = OsString>) -> Request {
     if first == "card" || first == "find" || first == "refs" {
         return reading_request(&first, args);
     }
+    if first == "hook" {
+        // Never a usage error, whose exit status is the one that has Claude
+        // Code hold the call it ran the hook for.
+        let event = args.next().and_then(|event| telling::Event::named(&event));
+        return Request::Hook(event.filter(|_| args.next().is_none()));
+    }
+    if first == "hooks" {
+        return hooks_request(args);
+    }
     if first == "decide" {
         return match deciding::parse(args) {
             Ok(asked) => Request::Decide(Box::new(asked)),
@@ -411,21 +440,32 @@ fn request(mut args: impl Iterator<Item = OsString>) -> Request {
         (Some("proofs"), path) => Request::Proofs(path),
         (Some("init"), None) => Request::Init { user: false },
         (Some("init"), Some(flag)) if flag == "--user" => Request::Init { user: true },
-        (Some("hooks"), None) => Request::Needs("hooks needs install or remove"),
-        (Some("hooks"), Some(asked)) if asked == "install" => {
-            Request::Hooks(hooking::Asked::Install)
-        }
-        (Some("hooks"), Some(asked)) if asked == "remove" => Request::Hooks(hooking::Asked::Remove),
         (Some("mcp"), None) => Request::Mcp,
         (Some("serve"), None) => Request::Serve,
         (
             Some(
                 "--version" | "-V" | "--help" | "-h" | "index" | "status" | "languages" | "init"
-                | "hooks" | "mcp" | "serve",
+                | "mcp" | "serve",
             ),
             Some(extra),
         ) => Request::Unknown(extra),
         _ => Request::Unknown(first),
+    }
+}
+
+/// `hooks`'s arguments: what is asked, and whose hooks are meant.
+fn hooks_request(mut args: impl Iterator<Item = OsString>) -> Request {
+    let asked = match args.next() {
+        None => return Request::Needs("hooks needs install or remove"),
+        Some(asked) if asked == "install" => hooking::Asked::Install,
+        Some(asked) if asked == "remove" => hooking::Asked::Remove,
+        Some(other) => return Request::Unknown(other),
+    };
+    match (args.next(), args.next()) {
+        (None, _) => Request::Hooks(asked),
+        (Some(flag), None) if flag == "--agent" => Request::AgentHooks(asked),
+        (Some(flag), Some(extra)) if flag == "--agent" => Request::Unknown(extra),
+        (Some(extra), _) => Request::Unknown(extra),
     }
 }
 
@@ -498,6 +538,11 @@ fn main() -> ExitCode {
             false => registering::Scope::Project,
         })),
         Request::Hooks(asked) => answered(hooking::run_hooks(asked)),
+        Request::AgentHooks(asked) => answered(telling::run_agent_hooks(asked)),
+        Request::Hook(Some(event)) => answered(telling::run_hook(event)),
+        Request::Hook(None) => answered(Err(failed(
+            "hook needs pre-tool-use, session-start or user-prompt-submit",
+        ))),
         Request::Mcp => answered(serving::run_mcp()),
         Request::Serve => answered(serving::run_serve()),
         Request::Needs(what) => (
