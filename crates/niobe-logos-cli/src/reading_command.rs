@@ -29,6 +29,7 @@ use crate::answering;
 use crate::attention_command::grouped;
 use crate::deciding::{claimed, short};
 use crate::node_command::who;
+use crate::shown::printed;
 use crate::{Failure, PATH_SHOWN, failed, finding, naming};
 
 /// The most characters of a signature shown.
@@ -111,9 +112,7 @@ fn utf8(asked: &OsStr) -> Result<&str, Failure> {
 }
 
 fn as_json(answer: &impl Serialize) -> Result<String, Failure> {
-    let mut text = serde_json::to_string_pretty(answer).map_err(failed)?;
-    text.push('\n');
-    Ok(text)
+    printed(answer).map_err(failed)
 }
 
 /// A card as text.

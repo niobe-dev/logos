@@ -1441,7 +1441,8 @@ help says too and `tests/cli.rs` holds.
   error result the agent reads, every answer and failure written through `shown.rs`, which shows
   each string's controls, direction marks and invisible characters — every key's too — as the
   terminal output shows them, a line break and a tab kept, and measures each entry against its
-  budget so — and `logos serve`, which hands text on as it was, for a program that names a part
+  budget so; `--json` at the command line writes each as its JSON escape instead
+  (`shown::printed`), so a terminal acts on none and a program reads back what was recorded — and `logos serve`, which hands text on as it was, for a program that names a part
   back by it and shows it through a text layer of its own, whose `decide` also takes who decided, whose
   `withdraw` takes one back, and
   whose `drawn` and `structure` answer a level with its drawing, for a program that paints it, and whose

@@ -20,6 +20,7 @@ use niobe_logos_proto::budget::{Json, MOST};
 use crate::attention_command::grouped;
 use crate::drawing::{self, Drawn};
 use crate::node_command::{left_out, link_line, part_shown, shown, tier_lines};
+use crate::shown::printed;
 use crate::{Failure, answering, failed};
 
 /// The level under `asked`, the root's where none is named, drawn, as JSON
@@ -38,11 +39,8 @@ pub(crate) fn run_graph(asked: Option<&OsStr>, json: bool) -> Result<String, Fai
         budget: Some(MOST),
     };
     if json {
-        let mut text =
-            serde_json::to_string_pretty(&drawn(&mut answering::Serving::default(), &asked)?)
-                .map_err(failed)?;
-        text.push('\n');
-        return Ok(text);
+        let drawn = drawn(&mut answering::Serving::default(), &asked)?;
+        return printed(&drawn).map_err(failed);
     }
     let graph = answering::graph::<Json>(&mut answering::Serving::default(), &asked)?;
     Ok(written(&graph, &drawing::drawn(&graph)))

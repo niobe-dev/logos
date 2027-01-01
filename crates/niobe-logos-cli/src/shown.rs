@@ -90,6 +90,29 @@ pub(crate) fn to_string<T: Serialize + ?Sized>(answer: &T) -> serde_json::Result
     String::from_utf8(bytes).map_err(|why| serde::ser::Error::custom(why.to_string()))
 }
 
+/// `answer` as a command prints it for `--json`: indented, a line break
+/// after it, and each character that would act on a terminal written as its
+/// JSON escape. A program reads back the very text recorded, where
+/// [`to_string`] hands an agent its mark, and a terminal shows neither
+/// reordered nor hidden what a clone brought.
+pub(crate) fn printed<T: Serialize + ?Sized>(answer: &T) -> serde_json::Result<String> {
+    let written = serde_json::to_string_pretty(answer)?;
+    let mut out = String::with_capacity(written.len().saturating_add(1));
+    for character in written.chars() {
+        // Outside a string JSON is ASCII, which no character here but the
+        // line breaks of its indenting acts as, and those are kept.
+        if acts(character, Shape::Lines) {
+            for unit in character.encode_utf16(&mut [0; 2]) {
+                out.push_str(&format!("\\u{unit:04x}"));
+            }
+        } else {
+            out.push(character);
+        }
+    }
+    out.push('\n');
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -126,6 +149,21 @@ mod tests {
                 .all(|character| !acts(character, Shape::Lines)),
             "the JSON itself carries none raw"
         );
+    }
+
+    #[test]
+    fn what_a_command_prints_reads_back_whole_and_carries_nothing_that_acts() {
+        let every: String = (0..=0x10_ffff_u32).filter_map(char::from_u32).collect();
+        let answer = json!({ "text": every, "src/a\u{202e}b.rs": ["café 字"] });
+
+        let text = printed(&answer).expect("written");
+
+        assert!(text.chars().all(|character| !acts(character, Shape::Lines)));
+        let read: Value = serde_json::from_str(&text).expect("the JSON reads back");
+        assert!(read == answer, "decoded, it is what was recorded");
+        let plain = json!({ "what": "café 字 \"quoted\"", "lines": ["a\n\tb"] });
+        let pretty = serde_json::to_string_pretty(&plain).expect("written");
+        assert_eq!(printed(&plain).expect("written"), format!("{pretty}\n"));
     }
 
     #[test]

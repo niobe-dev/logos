@@ -21,6 +21,7 @@ use crate::drawing::order::Weighed;
 use crate::drawing::{self, Drawn};
 use crate::graph_command::matrix_written;
 use crate::node_command::{left_out, link_line, shown, tier_lines};
+use crate::shown::printed;
 use crate::{Failure, answering, failed};
 
 /// The narrowest what a component is for is wrapped at, in characters: a
@@ -47,10 +48,7 @@ pub(crate) fn run_structure(at: &[OsString], json: bool) -> Result<String, Failu
     };
     let mut serving = answering::Serving::default();
     if json {
-        let mut text =
-            serde_json::to_string_pretty(&drawn(&mut serving, &asked)?).map_err(failed)?;
-        text.push('\n');
-        return Ok(text);
+        return printed(&drawn(&mut serving, &asked)?).map_err(failed);
     }
     let read = answering::structure::<Json>(&mut serving, &asked)?;
     Ok(written(&read, &laid_out(&read)))

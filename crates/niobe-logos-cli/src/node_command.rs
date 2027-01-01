@@ -24,6 +24,7 @@ use niobe_logos_proto::ask;
 use niobe_logos_proto::budget::{Json, MOST};
 
 use crate::attention_command::grouped;
+use crate::shown::printed;
 use crate::{Failure, PATH_SHOWN, answering, failed};
 
 /// The most characters of a recorded text shown on its line.
@@ -51,9 +52,7 @@ pub(crate) fn run_node(asked: Option<&OsStr>, json: bool) -> Result<String, Fail
         },
     )?;
     if json {
-        let mut text = serde_json::to_string_pretty(&read).map_err(failed)?;
-        text.push('\n');
-        return Ok(text);
+        return printed(&read).map_err(failed);
     }
     Ok(written(&read))
 }
