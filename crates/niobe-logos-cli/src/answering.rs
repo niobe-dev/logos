@@ -28,17 +28,19 @@ use niobe_logos_core::{
 };
 use niobe_logos_proto::answer::{
     AgentEdits, AttentionRead, ChangedSince, Code, CommitSeen, Compiler, Component, ComponentIs,
-    Decided, Decision, Decisions, Edits, Generated, GraphRead, Held, Kept, Landed, LeftOut, Link,
-    Marked, NodeRead, Part, Place, Proof, ProofQuoted, ProofStands, Proofs, Quoted, QuotedText,
-    RuleHeld, StructureFrom, StructureRead, Tier, TokenRow, Totals, Unread, Work, WorkRow,
+    Decided, Decision, Decisions, Edits, FindRead, Generated, GraphRead, Held, Kept, Landed,
+    LeftOut, Link, Marked, NodeRead, Part, Place, Proof, ProofQuoted, ProofStands, Proofs, Quoted,
+    QuotedText, RuleHeld, StructureFrom, StructureRead, Tier, TokenRow, Totals, Unread, Work,
+    WorkRow,
 };
 use niobe_logos_proto::ask::{self, By};
 use niobe_logos_proto::budget::{Measure, Spend};
 use niobe_logos_records::written_time;
 use niobe_logos_repo::{Added, Limits, Refusal, Root};
 
-use crate::claims::{self, Claimed};
+use crate::claims::{self, Claimed, Kept as KeptRecords};
 use crate::deciding::{self, Decide, Listed, Outcome, Stand};
+use crate::finding;
 use crate::naming;
 use crate::origin::{Origin, Origins};
 use crate::proving::{self, Proven};
@@ -433,7 +435,7 @@ impl Sources<'_> {
 
 /// How each part a record holds stands now, by the index and, for a path
 /// it does not read, by the disk under `root`.
-fn standing<'a>(now: &'a Now, root: &'a Path) -> impl Fn(&Anchor) -> Freshness + 'a {
+pub(crate) fn standing<'a>(now: &'a Now, root: &'a Path) -> impl Fn(&Anchor) -> Freshness + 'a {
     move |anchor: &Anchor| anchor.freshness(&now.seen(anchor, |path| deciding::on_disk(root, path)))
 }
 
@@ -588,26 +590,33 @@ pub(crate) fn marks(serving: &mut Serving, asked: &ask::Marks) -> Result<Marked,
             asked.path
         )));
     };
-    let shared = store::read_all(
-        &Root::open(&read.here.root).map_err(failed)?,
-        &deciding::shared_dir(),
-    )
-    .map_err(failed)?;
-    let private = deciding::private_records(&read.here.root)?;
-    let origins = deciding::origins(read.here.git.as_ref(), &read.here.root, &shared)?;
+    let kept = KeptRecords::read(read.here)?;
     let now = Now::new(read.loaded.files());
     let stand = standing(&now, &read.here.root);
-    let kept = claims::Sources {
-        shared: &shared,
-        private: &private,
-        origins: &origins,
-    };
-    Ok(deciding::marked(tree, items, &path, &kept, &stand))
+    Ok(deciding::marked(
+        tree,
+        items,
+        &path,
+        &kept.sources(),
+        &stand,
+    ))
+}
+
+/// The parts and the decisions the text `asked` holds finds. Neither the
+/// history nor the turns are read for it.
+pub(crate) fn find<M: Measure>(
+    serving: &mut Serving,
+    asked: &ask::Find,
+) -> Result<FindRead, Failure> {
+    let read = serving.read()?;
+    finding::find::<M>(asked, read.loaded, read.graph, read.here, || {
+        Ok(Now::new(read.loaded.files()))
+    })
 }
 
 /// The record files that could not be read as decisions, of any kind,
 /// and those left unread past the most a directory is read to.
-fn unreadable(shared: &Records, private: &Records) -> usize {
+pub(crate) fn unreadable(shared: &Records, private: &Records) -> usize {
     [shared, private]
         .iter()
         .map(|records| {
@@ -622,7 +631,7 @@ fn unreadable(shared: &Records, private: &Records) -> usize {
 }
 
 /// One decision as an answer lists it.
-fn decision(one: &Listed<'_>, stand: &Stand<'_>, proven: &[Proven<'_>]) -> Decision {
+pub(crate) fn decision(one: &Listed<'_>, stand: &Stand<'_>, proven: &[Proven<'_>]) -> Decision {
     let decision = one.recorded.decision();
     let rule = decision.rule();
     Decision {

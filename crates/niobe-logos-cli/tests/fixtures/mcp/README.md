@@ -27,8 +27,8 @@ edit, for the same reason as `attention`. Its one child, `kibibytes()`, carries 
 has carried since: no token and no decision for the same reasons, and the 4 lines the first commit
 added to it, the function's four, and one part under it, its parameter `bytes`, which the server
 reads as a part since; its `budget.used` counts the answer with them. Its `decisions.withdrawn`,
-added since, is none, as its `superseded` is. Every other byte
-is as recorded.
+added since, is none, as its `superseded` is. The `tools/list` answer ends in `find`, a tool added
+since, which the agent of this session was not shown. Every other byte is as recorded.
 
 ## The repository
 

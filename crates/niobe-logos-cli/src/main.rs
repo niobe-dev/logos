@@ -13,6 +13,7 @@ mod claims;
 mod deciding;
 mod drawing;
 mod driving;
+mod finding;
 mod graph_command;
 mod history_command;
 mod hooking;
@@ -164,7 +165,11 @@ commands:
   find <text> [--json]
              the parts whose names hold <text>, case ignored, a name that is
              <text> first, then one that opens with it; the first fifty listed
-             and the rest counted
+             and the rest counted. Then the decisions in force that hold it in
+             what was decided, why, what was turned down or the rule set,
+             yours first, twenty listed and the rest counted: each with the
+             words around it, the part it is on, how that part stands now and
+             whose the decision is
   refs <part> [--json]
              every use of <part> and the parts under it from outside it,
              where each is written, by path and line: who uses it, how, and

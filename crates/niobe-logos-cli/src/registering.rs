@@ -178,7 +178,7 @@ fn entry<'a>(table: &'a DeTable<'_>, key: &str) -> Option<&'a DeValue<'a>> {
 /// The decision request, as `AGENTS.md` holds it.
 fn agents_section() -> String {
     format!(
-        "{HEADING}\n\nThe MCP server `logos` (`logos mcp`) has the tools `decide`, `node` and `graph`.\n\n{}\n",
+        "{HEADING}\n\nThe MCP server `logos` (`logos mcp`) has the tools `decide`, `node`, `graph` and `find`.\n\n{}\n",
         instructions(true)
     )
 }

@@ -24,8 +24,7 @@ use niobe_logos_core::link::{Known as CoreKnown, LinkKind, Route, Use};
 use niobe_logos_core::node::{NodeKind, Tree};
 use niobe_logos_core::{NodeId, RepoPath};
 use niobe_logos_proto::answer::{
-    CardParameter, CardRead, FindRead, Found, How, Known, Lines, Provenance, Ref, RefsRead, UsedBy,
-    User,
+    CardParameter, CardRead, Found, How, Known, Lines, Provenance, Ref, RefsRead, UsedBy, User,
 };
 use niobe_logos_syntax::{FileItems, Item, Parameter, Span};
 
@@ -34,7 +33,7 @@ use crate::graph::{Files, Graph};
 /// The most parts a card names among those using it.
 pub const USERS_SHOWN: usize = 5;
 
-/// The most parts `find` lists.
+/// The most parts a text names that are listed.
 pub const FOUND_SHOWN: usize = 50;
 
 /// The most uses `refs` lists.
@@ -122,11 +121,20 @@ pub fn card(files: &impl Files, graph: &Graph, id: &NodeId) -> Option<CardRead> 
     })
 }
 
+/// The parts a text names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Named {
+    /// Those listed, [`FOUND_SHOWN`] at most.
+    pub found: Vec<Found>,
+    /// How many there are.
+    pub total: usize,
+}
+
 /// The parts of `graph` whose name holds `text`, its letters' case aside:
 /// a name that is the text first, then one starting with it, then the
 /// rest, each in the order the parts' ids sort.
 #[must_use]
-pub fn find(files: &impl Files, graph: &Graph, text: &str) -> FindRead {
+pub fn named(files: &impl Files, graph: &Graph, text: &str) -> Named {
     let tree = graph.tree();
     let wanted = text.to_lowercase();
     let mut matched: Vec<(u8, &NodeId)> = Vec::new();
@@ -158,13 +166,8 @@ pub fn find(files: &impl Files, graph: &Graph, text: &str) -> FindRead {
                 provenance: Provenance::Derived,
             })
         })
-        .collect::<Vec<_>>();
-    FindRead {
-        text: text.to_owned(),
-        left_out: total.saturating_sub(found.len()),
-        total,
-        found,
-    }
+        .collect();
+    Named { found, total }
 }
 
 /// Where a part named `name` ranks for the lowercased text `wanted`: 0

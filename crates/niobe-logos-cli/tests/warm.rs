@@ -91,8 +91,8 @@ fn answered_alike(index: &Index, root: &Path, files: &Warm<'_>, graph: &Graph) {
         reading::refs(&loaded, &built, &id)
     );
     assert_eq!(
-        reading::find(files, graph, "side"),
-        reading::find(&loaded, &built, "side")
+        reading::named(files, graph, "side"),
+        reading::named(&loaded, &built, "side")
     );
 }
 

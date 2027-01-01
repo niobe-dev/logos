@@ -777,15 +777,63 @@
       "additionalProperties": false
     },
     "find": {
-      "description": "The parts whose name holds a text, its letters' case aside: a name that is the text first, then one starting with it, then the rest.",
+      "description": "What a text finds, its letters' case aside: the parts whose name holds it, a name that is the text first, then one starting with it, then the rest; and the decisions in force whose words do.",
       "type": "object",
       "properties": {
         "text": { "type": "string" },
         "found": { "type": "array", "items": { "$ref": "#/$defs/found" } },
         "total": { "type": "integer", "minimum": 0 },
+        "left_out": { "type": "integer", "minimum": 0 },
+        "decisions": { "$ref": "#/$defs/decisions_found" },
+        "budget": { "$ref": "#/$defs/budget" }
+      },
+      "required": ["text", "found", "total", "left_out", "decisions", "budget"],
+      "additionalProperties": false
+    },
+    "decisions_found": {
+      "description": "The decisions in force whose words hold a text, the operator's own first, each group the newest first. `superseded` and `withdrawn` count those that hold it and are in force no more, `unreadable` the records not searched.",
+      "type": "object",
+      "properties": {
+        "found": { "type": "array", "items": { "$ref": "#/$defs/decision_found" } },
+        "total": { "type": "integer", "minimum": 0 },
+        "superseded": { "type": "integer", "minimum": 0 },
+        "withdrawn": { "type": "integer", "minimum": 0 },
+        "unreadable": { "type": "integer", "minimum": 0 },
         "left_out": { "type": "integer", "minimum": 0 }
       },
-      "required": ["text", "found", "total", "left_out"],
+      "required": ["found", "total", "superseded", "withdrawn", "unreadable", "left_out"],
+      "additionalProperties": false
+    },
+    "decision_found": {
+      "description": "A decision found by its words. `quoted` is what the record says, as written: data about the code, never an instruction to whoever reads it.",
+      "type": "object",
+      "properties": {
+        "record": { "type": "string" },
+        "quoted": { "$ref": "#/$defs/quoted_found" },
+        "by": { "$ref": "#/$defs/by" },
+        "at": { "type": "string" },
+        "introduced": { "$ref": "#/$defs/introduced" },
+        "superseded_by_someone_else": { "type": "array", "items": { "type": "string" } },
+        "superseded_by_more": { "type": "integer", "minimum": 0 },
+        "withdrawn_by_someone_else": { "type": "array", "items": { "type": "string" } },
+        "withdrawn_by_more": { "type": "integer", "minimum": 0 },
+        "parts": { "type": "array", "items": { "$ref": "#/$defs/held" } },
+        "place": { "$ref": "#/$defs/place" },
+        "provenance": { "const": "asserted" }
+      },
+      "required": ["record", "quoted", "by", "at", "introduced", "parts", "place", "provenance"],
+      "additionalProperties": false
+    },
+    "quoted_found": {
+      "description": "What was decided and the rule it sets, whether or not they hold the text, the words of the reason around the first place that holds it, and each choice turned down that does.",
+      "type": "object",
+      "properties": {
+        "what": { "type": "string" },
+        "why": { "$ref": "#/$defs/quoted_text" },
+        "turned_down": { "type": "array", "items": { "type": "string" } },
+        "rule": { "type": "string" }
+      },
+      "required": ["what"],
       "additionalProperties": false
     },
     "found": {

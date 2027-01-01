@@ -84,7 +84,7 @@ its components, each with what it is for, and the uses between the code they hol
 `.logos/structure.toml` names them or, without it, as the packages and the uses between modules
 do; the format is in [`docs/structure.md`](docs/structure.md). `logos card <part>` says what a part is — its kind, where it is
 written, its signature — and who uses it, the most first; `logos find <text>` lists the parts
-whose names hold a text; `logos refs <part>` lists every use of a part by path and line. The
+whose names hold a text, then the decisions in force whose words do; `logos refs <part>` lists every use of a part by path and line. The
 three keep the graph they built in the index and read it back while no file it was built from has
 changed, rather than read every file's parts and build it again for each question. Every
 line of the three ends in where its fact came from, and each says whether a compiler read it all

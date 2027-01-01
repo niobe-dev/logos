@@ -1016,7 +1016,8 @@ help says too and `tests/cli.rs` holds.
   their words — and reads each back as itself, and refuses what the format page refuses.
 - **`crates/niobe-logos-proto/`** — what an agent asks Logos and what Logos answers, as JSON:
   the shapes `logos mcp` and `logos serve` read (`ask.rs`) and write (`answer.rs`), and those
-  `logos card`, `logos find` and `logos refs` print as `--json`, every one
+  `logos card`, `logos find` and `logos refs` print as `--json`, `find` the one of them both read
+  and print, every one
   refusing a key it does not hold, and `budget.rs`, the tokens an answer may take — four bytes of
   its JSON a token, rounded up, said in every answer — and `Spend`, which cuts a list at the first
   entry past what is left and hands the rest back, so a list is a prefix of what was ordered and
@@ -1209,7 +1210,7 @@ help says too and `tests/cli.rs` holds.
   record, `init`'s warning, records a clone planted, and a records directory that is a link.
   `claims.rs` is which decisions no longer stand (`Claims`), read off what the records say of each
   other: superseded or withdrawn, by a record of the operator's or, for one that may be someone
-  else's, by any; what a record possibly someone else's claims of the operator's is only named, the first few and the rest
+  else's, by any (`Kept` the records of both kinds read at once, with where each came from); what a record possibly someone else's claims of the operator's is only named, the first few and the rest
   counted, so that no number of them pushes a decision out of an answer; and
   one withdrawn supersedes nothing unless it was replaced and the last to replace it, however many
   later, still stands, the chain walked and never
@@ -1219,6 +1220,15 @@ help says too and `tests/cli.rs` holds.
   folder in no repository, and a withdrawal recorded beside it otherwise, saying which, and which
   older decision stands again. `tests/withdraw.rs` runs it on that scratch repository, whose helpers
   both share in `tests/common/deciding.rs`.
+  `finding.rs` is `find`, for the command, `logos serve` and `logos mcp` alike: the parts a text
+  names, then the decisions in force that hold it in what was decided, why, what was turned down or
+  the rule — private ones too, matched as a name is, by its lowercase, with no index, no meaning and
+  no model — gathered in the order `decisions` lists them (`deciding::gathered_where`), twenty
+  listed, those superseded or withdrawn that hold it counted alone, each with the words of its
+  reason around the first place that holds the text, and how its parts stand read only where a
+  decision is listed, so a text no decision holds costs the command no file's parts.
+  `tests/find.rs` runs it on that scratch repository, each of the three ways the same, and
+  `tests/find_budget.rs` times it over ten thousand decisions.
   `decide` records through `deciding::record`, which takes who decided, so `logos mcp` and
   `logos serve` record by the same path. `lines.rs` is JSON-RPC 2.0 a line at a time: a line past
   a mebibyte passed over to its end unheld and refused, one that is not UTF-8, JSON or a request
@@ -1371,8 +1381,8 @@ help says too and `tests/cli.rs` holds.
   function's parameters as written, fifty listed and the rest counted, and, where its language's
   parameters are not read, that they are not — a function's value passed to a parameter of its
   own not counted beside the call passing it, and a parameter's card and uses the values passed
-  it; the parts a text names, a name that is the text
-  before one opening with it, fifty listed; every use of a part from outside it by path and line,
+  it; the parts a text names (`named`), a name that is the text
+  before one opening with it, fifty listed, to which `finding.rs` adds the decisions; every use of a part from outside it by path and line,
   how and through what, two hundred listed — each exact only where a compiler read the part's
   file as it is now, every use is one a compiler resolved and no file's uses are the syntax
   tier's, and a best effort otherwise with each reason said; as `--json` in the shapes
@@ -1426,7 +1436,7 @@ help says too and `tests/cli.rs` holds.
   decision's rule held by one going stale with its function, a committed report attributed to its
   commit, and a report past its bound, behind a link or carrying an escape read as it should be.
   `serving.rs` is `logos mcp` — the
-  protocol versions it speaks, the instructions the harness shows the model, the three tools with
+  protocol versions it speaks, the instructions the harness shows the model, the four tools with
   their argument schemas as published less their file's own name, and a tool's failure as an
   error result the agent reads, every answer and failure written through `shown.rs`, which shows
   each string's controls, direction marks and invisible characters — every key's too — as the
@@ -1909,7 +1919,8 @@ Where tests live:
   `logos serve` answers, the history after a commit and attention over Niobe's store to theirs,
   and `tests/hook_budget.rs` what an agent's call waits on `logos hook` to 30 ms from the process's
   start, the median of 31, with two thousand decisions recorded, every file it opens changed since,
-  and 2,500 more a clone brought;
+  and 2,500 more a clone brought, and `tests/find_budget.rs` a text found over ten thousand
+  decisions to 3 s, most of it the opening of ten thousand files;
   `tests/index_linear.rs` holds a million-line index to a ratio of 8 against a quarter of it.
   `cargo xtask ci`
   runs every timed binary from one list (`TIMED` in `xtask/src/main.rs`), each a second time where
@@ -1935,6 +1946,7 @@ cargo test --release -p niobe-logos-cli --test serve_budget
 cargo test --release -p niobe-logos-cli --test history_budget
 cargo test --release -p niobe-logos-cli --test attention_budget
 cargo test --release -p niobe-logos-cli --test hook_budget
+cargo test --release -p niobe-logos-cli --test find_budget
 cargo xtask layering
 cargo xtask headers
 cargo xtask audit

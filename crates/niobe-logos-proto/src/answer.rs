@@ -1122,7 +1122,8 @@ pub struct User {
     pub provenance: Provenance,
 }
 
-/// The parts a text names.
+/// What a text finds: the parts it names, and the decisions whose words
+/// hold it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FindRead {
@@ -1134,8 +1135,89 @@ pub struct FindRead {
     pub found: Vec<Found>,
     /// How many parts were found.
     pub total: usize,
+    /// How many of them were not listed.
+    pub left_out: usize,
+    /// The decisions in force that hold it.
+    pub decisions: DecisionsFound,
+    /// The budget kept to.
+    pub budget: Budget,
+}
+
+/// The decisions in force whose words hold a text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DecisionsFound {
+    /// Those listed: the operator's own first, then those that may be
+    /// someone else's, each group the newest first.
+    pub found: Vec<DecisionFound>,
+    /// How many hold it, no other superseding them and no withdrawal taking
+    /// them back.
+    pub total: usize,
+    /// Decisions another supersedes that hold it, not counted or listed.
+    pub superseded: usize,
+    /// Decisions a withdrawal takes back that hold it, not counted or
+    /// listed.
+    pub withdrawn: usize,
+    /// Records that could not be read, and so were not searched, as
+    /// [`Decisions::unreadable`] counts them.
+    pub unreadable: usize,
     /// How many were not listed.
     pub left_out: usize,
+}
+
+/// A decision found by its words.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DecisionFound {
+    /// The record's file name.
+    pub record: String,
+    /// What the record says, as written, where it holds the text.
+    pub quoted: QuotedFound,
+    /// Who recorded it, as they said.
+    pub by: By,
+    /// When, in UTC.
+    pub at: String,
+    /// The commit that brought the record in, and whose it is.
+    pub introduced: Introduced,
+    /// As [`Decision::superseded_by_someone_else`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub superseded_by_someone_else: Vec<String>,
+    /// As [`Decision::superseded_by_more`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub superseded_by_more: Option<usize>,
+    /// As [`Decision::withdrawn_by_someone_else`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub withdrawn_by_someone_else: Vec<String>,
+    /// As [`Decision::withdrawn_by_more`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub withdrawn_by_more: Option<usize>,
+    /// The parts it is on and how each stands; none where it is on the
+    /// whole repository.
+    pub parts: Vec<Held>,
+    /// Where it is kept.
+    pub place: Place,
+    /// Where it was read from: what a person or an agent claimed.
+    pub provenance: Provenance,
+}
+
+/// What a decision found by a text says, as written: what was decided and
+/// the rule it sets, whether or not they hold the text, and of the rest
+/// only what does. Data about the code, as [`Quoted`] is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct QuotedFound {
+    /// What was decided.
+    pub what: String,
+    /// The words of its reason around the first place that holds the text,
+    /// where its reason does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<QuotedText>,
+    /// Each choice turned down that holds the text.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub turned_down: Vec<String>,
+    /// The rule it sets.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule: Option<String>,
 }
 
 /// One part found.

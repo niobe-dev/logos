@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) Viacheslav Shynkarenko
 
-//! The questions: a decision to record, a part to read, a level of the
+//! The questions: a decision to record, a part to read, a text to find, a level of the
 //! graph or of the structure to read. A key a shape does not hold is refused, so a misspelt
 //! one is said rather than passed over.
 
@@ -149,6 +149,18 @@ pub struct Node {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub part: Option<String>,
     /// The most tokens the answer may take; see [`crate::budget`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budget: Option<u32>,
+}
+
+/// A text to find, in the names of the parts and in what the decisions
+/// say.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Find {
+    /// The text, looked for as it is written, its letters' case aside.
+    pub text: String,
+    /// The most tokens the answer may take.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub budget: Option<u32>,
 }

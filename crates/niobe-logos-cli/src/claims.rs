@@ -14,9 +14,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use niobe_logos_cli::store::{self, Records};
 use niobe_logos_core::{Sha256, Withdrawal};
 use niobe_logos_records::Recorded;
+use niobe_logos_repo::Root;
 
-use crate::deciding::shared_dir;
+use crate::deciding::{self, shared_dir};
 use crate::origin::{Origin, Origins};
+use crate::{Failure, Place, failed};
 
 /// The records of both kinds, and where each shared one came from.
 #[derive(Clone, Copy)]
@@ -53,6 +55,35 @@ impl<'a> Sources<'a> {
             .iter()
             .map(|(name, held)| (name.as_str(), held, Origin::Private));
         shared.chain(private)
+    }
+}
+
+/// The records of both kinds as they are kept now, and where each shared
+/// one came from.
+pub(crate) struct Kept {
+    pub(crate) shared: Records,
+    pub(crate) private: Records,
+    origins: Origins,
+}
+
+impl Kept {
+    /// Reads the records of the repository `place`.
+    pub(crate) fn read(place: &Place) -> Result<Self, Failure> {
+        let root = Root::open(&place.root).map_err(failed)?;
+        let shared = store::read_all(&root, &shared_dir()).map_err(failed)?;
+        Ok(Self {
+            private: deciding::private_records(&place.root)?,
+            origins: deciding::origins(place.git.as_ref(), &place.root, &shared)?,
+            shared,
+        })
+    }
+
+    pub(crate) const fn sources(&self) -> Sources<'_> {
+        Sources {
+            shared: &self.shared,
+            private: &self.private,
+            origins: &self.origins,
+        }
     }
 }
 

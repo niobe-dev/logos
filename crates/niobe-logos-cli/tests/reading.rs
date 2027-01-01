@@ -319,6 +319,7 @@ fn find_ranks_a_name_that_is_the_text_first_then_one_opening_with_it() {
             "  parameter cargo repo . report/describe().(square), at src/report.rs:14",
             "  file src/geometry/square.rs",
             "  function cargo repo . stats/of_squares()., at src/stats.rs:9-12",
+            "0 decisions in force hold `SQUARE`",
         ]
     );
 }
@@ -401,7 +402,7 @@ fn a_long_list_says_how_many_it_left_out() {
     let facts = facts(&text);
 
     assert_eq!(facts[0], "60 parts named with `f_`");
-    assert_eq!(facts.len(), 1 + 50 + 1, "{text}");
+    assert_eq!(facts.len(), 1 + 50 + 1 + 1, "{text}");
     assert_eq!(facts[51], "  and 10 more");
     let found = json(&printed(&scratch, &bin, &["find", "f_", "--json"]));
     assert_eq!(found["found"].as_array().map(Vec::len), Some(50));

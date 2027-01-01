@@ -11,7 +11,7 @@ use niobe_logos_cli::lines::{self, INVALID_PARAMS, METHOD_NOT_FOUND, Refusal};
 use niobe_logos_core::printable::{Shape, defuse};
 use niobe_logos_proto::ask::{self, ServeDecide};
 use niobe_logos_proto::budget::Json;
-use niobe_logos_proto::{DECIDE_SCHEMA, GRAPH_SCHEMA, NODE_SCHEMA};
+use niobe_logos_proto::{DECIDE_SCHEMA, FIND_SCHEMA, GRAPH_SCHEMA, NODE_SCHEMA};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
@@ -53,7 +53,7 @@ const DECIDE_WHEN: &str = " Call it whenever you choose one approach over anothe
 
 /// Each tool but `decide`: its name, what it is for, and its arguments'
 /// schema.
-const TOOLS: [(&str, &str, &str); 2] = [
+const TOOLS: [(&str, &str, &str); 3] = [
     (
         "node",
         "Read one part of the code (folder, file, module, type or function): what it holds, what it uses and is used by, and the decisions recorded on it and under it. Read it before changing a part.",
@@ -63,6 +63,11 @@ const TOOLS: [(&str, &str, &str); 2] = [
         "graph",
         "Read one level of the code graph: the parts directly under a part, and how much each uses the others.",
         GRAPH_SCHEMA,
+    ),
+    (
+        "find",
+        "Find the parts of the code whose name holds a text, and the decisions in force whose words do. Use it to learn what was decided, and why, when you do not know which part it is on.",
+        FIND_SCHEMA,
     ),
 ];
 
@@ -169,6 +174,9 @@ fn call(serving: &mut Serving, params: Value) -> Result<Value, Refusal> {
         "graph" => argued::<ask::Graph>(arguments)
             .and_then(|asked| answering::graph::<Shown>(serving, &asked).map_err(|why| why.why))
             .and_then(written),
+        "find" => argued::<ask::Find>(arguments)
+            .and_then(|asked| answering::find::<Shown>(serving, &asked).map_err(|why| why.why))
+            .and_then(written),
         _ => {
             return Err(Refusal::new(
                 INVALID_PARAMS,
@@ -216,6 +224,7 @@ fn serve(serving: &mut Serving, method: &str, params: Value) -> Result<Value, Re
         "committed" => sessioning::link(&parameters(params)?).map(as_value),
         "node" => answering::node::<Json>(serving, &parameters(params)?).map(as_value),
         "graph" => answering::graph::<Json>(serving, &parameters(params)?).map(as_value),
+        "find" => answering::find::<Json>(serving, &parameters(params)?).map(as_value),
         "drawn" => graph_command::drawn(serving, &parameters(params)?).map(as_value),
         "structure" => structure_command::drawn(serving, &parameters(params)?).map(as_value),
         "marks" => answering::marks(serving, &parameters(params)?).map(as_value),

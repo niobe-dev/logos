@@ -44,6 +44,7 @@ Each harness starts `logos` by name, so it has to be on `PATH`. `logos init` say
 | `decide` | [`schema/decide.schema.json`](../schema/decide.schema.json)  | `decided`               |
 | `node`   | [`schema/node.schema.json`](../schema/node.schema.json)      | `node`                  |
 | `graph`  | [`schema/graph.schema.json`](../schema/graph.schema.json)    | `graph`                 |
+| `find`   | [`schema/find.schema.json`](../schema/find.schema.json)      | `find`                  |
 
 Each answer's shape is in [`schema/answers.schema.json`](../schema/answers.schema.json).
 
@@ -176,6 +177,27 @@ the parts it uses, and the links left out because a path of lines drawn going do
 their parts. A level of more than 40 parts, or one that cannot be drawn with no line along another
 or through a box, is given instead as the matrix of its uses, in the order a drawing would keep.
 
+### `find`
+
+`find` looks for a text in two places: the names of the parts, and the words of the decisions in
+force. It is for a question that names no part, such as why a library was turned down. The text is
+looked for as written, the case of its letters ignored: a word or a few, not a question or a
+pattern, and a text of nothing but spaces is refused. Nothing is searched by meaning, and no model
+is asked. `logos find <text> --json` gives the same answer.
+
+- **`found`**: the parts whose name holds it: a name that is the text first, then one that opens
+  with it, then the rest, 50 at most.
+- **`decisions`**: the decisions that hold it in what was decided, why, what was turned down or the
+  rule set, the private ones among them. The operator's own come first, then those that may be
+  someone else's, each group newest first, 20 at most. Each has the parts it is on and how each
+  stands now, whose it is, and under `quoted` what was decided and its rule, each choice turned down
+  that holds the text, and the words of the reason around the first place that holds it (`why`, with
+  `cut` saying whether there was more). `superseded` and `withdrawn` count the decisions that hold
+  the text and are in force no more; none of them is listed. `unreadable` counts the records that
+  could not be read, and so were not searched.
+
+Both lists count what they left out. To read a decision whole, call `node` on its part.
+
 ## Without a git repository
 
 Git is not needed. In a folder that is in no repository, or on a machine with no `git`, the folder
@@ -231,6 +253,7 @@ A list is cut at a point, never thinned, and what was cut is counted beside it (
 
 - `node` spends up to half the budget on decisions, then on the code, then on more decisions.
 - `graph` spends up to half on parts, then on links, then on more parts.
+- `find` spends up to half on decisions, then on parts, then on more decisions.
 
 **Hostile lines.** A line past 1 MiB is passed over to its end without being held and answered
 with an error. So is a line that is not UTF-8, not JSON, or not a request. If answering a request
@@ -239,7 +262,7 @@ panics, that request fails and the next one is answered.
 ## `logos serve`
 
 Each line is a JSON-RPC 2.0 request ([`schema/serve.schema.json`](../schema/serve.schema.json)),
-with the method `decide`, `node` or `graph` and the tool's arguments as its parameters, or
+with the method `decide`, `node`, `graph` or `find` and the tool's arguments as its parameters, or
 `drawn`, `structure`, `withdraw`, `committed` or `marks`. Its result
 is the answer itself. `drawn` takes `graph`'s arguments and answers the level drawn, as `logos
 graph --json` prints it, for a program that paints the level itself. `decide` also takes `by`, who decided: `{"kind": "person"}`, or
@@ -276,14 +299,14 @@ A request Logos understood but could not carry out is answered with error `-3200
 
 ## What it costs an agent
 
-Measured with Claude Code 2.1.352 and `claude-sonnet-5-5`, one "reply OK" turn with and without
-the server, counting the first request's input tokens, cached and not:
+Measured with Claude Code 2.1.358 and `claude-sonnet-5-5` on a Max plan, one "reply OK" turn with
+and without the server, counting the first request's input tokens, cached and not:
 
 | Setup                                  | Without | With   | Cost of the server |
 | -------------------------------------- | ------- | ------ | ------------------ |
-| Every tool's schema sent up front      | 36,444  | 37,506 | 1,062              |
-| Tools behind tool search (the default) | 20,058  | 20,344 | 286                |
+| Every tool's schema sent up front      | 33,505  | 34,908 | 1,403              |
+| Tools behind tool search (the default) | 18,943  | 19,271 | 328                |
 
-The first row is the server's instructions plus the three tools' schemas. The second is the
-instructions plus the tools' names. An agent that searches for the tools then pays for their
+The first row is the server's instructions plus the four tools' schemas, `find`'s being 222 tokens of
+it. The second is the instructions plus the tools' names, `find`'s being 9. An agent that searches for the tools then pays for their
 schemas in the turn it does.

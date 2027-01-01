@@ -192,13 +192,7 @@ fn decisions(out: &mut String, decisions: &Decisions) {
 
 fn decision(out: &mut String, decision: &Decision) {
     let day: String = decision.at.chars().take(10).collect();
-    let who = match &decision.by {
-        ask::By::Person => "a person".to_owned(),
-        ask::By::Agent { model, .. } => model.as_ref().map_or_else(
-            || "an agent".to_owned(),
-            |model| format!("an agent, {}", shown(model)),
-        ),
-    };
+    let who = who(&decision.by);
     let stale = decision
         .parts
         .iter()
@@ -235,6 +229,17 @@ fn decision(out: &mut String, decision: &Decision) {
     {
         let stands = part.stands.as_deref().unwrap_or("changed");
         let _ = writeln!(out, "    {}: {}", shown(&part.part), shown(stands));
+    }
+}
+
+/// Who recorded a decision, as they said.
+pub(crate) fn who(by: &ask::By) -> String {
+    match by {
+        ask::By::Person => "a person".to_owned(),
+        ask::By::Agent { model, .. } => model.as_ref().map_or_else(
+            || "an agent".to_owned(),
+            |model| format!("an agent, {}", shown(model)),
+        ),
     }
 }
 

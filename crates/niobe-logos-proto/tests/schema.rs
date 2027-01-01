@@ -15,16 +15,19 @@
 
 use niobe_logos_proto::answer::{
     AgentEdits, AttentionRead, Boxes, CardParameter, CardRead, ChangedSince, Code, CommitSeen,
-    Compiler, Component, ComponentIs, Decided, Decision, Decisions, Drawing, DrawnBox, DrawnGraph,
-    DrawnLine, DrawnStructure, Edits, FindRead, Found, Generated, GraphRead, Held, How, Introduced,
-    Kept, Known, Landed, LeftOut, Lines, Link, LinkEnds, Linked, Mark, Marked, Matrix, NodeRead,
-    Part, Place, Proof, ProofQuoted, ProofStands, Proofs, Provenance, Quoted, QuotedText, Ref,
-    RefsRead, RuleHeld, Standing, StructureFrom, StructureRead, TakenBack, Tier, TokenRow, Totals,
-    Undone, Unread, UsedBy, User, Whose, Withdrawn, Work, WorkRow,
+    Compiler, Component, ComponentIs, Decided, Decision, DecisionFound, Decisions, DecisionsFound,
+    Drawing, DrawnBox, DrawnGraph, DrawnLine, DrawnStructure, Edits, FindRead, Found, Generated,
+    GraphRead, Held, How, Introduced, Kept, Known, Landed, LeftOut, Lines, Link, LinkEnds, Linked,
+    Mark, Marked, Matrix, NodeRead, Part, Place, Proof, ProofQuoted, ProofStands, Proofs,
+    Provenance, Quoted, QuotedFound, QuotedText, Ref, RefsRead, RuleHeld, Standing, StructureFrom,
+    StructureRead, TakenBack, Tier, TokenRow, Totals, Undone, Unread, UsedBy, User, Whose,
+    Withdrawn, Work, WorkRow,
 };
-use niobe_logos_proto::ask::{By, Committed, Decide, Graph, Node, ServeDecide, Withdraw};
+use niobe_logos_proto::ask::{By, Committed, Decide, Find, Graph, Node, ServeDecide, Withdraw};
 use niobe_logos_proto::budget::Spend;
-use niobe_logos_proto::{ANSWERS_SCHEMA, DECIDE_SCHEMA, GRAPH_SCHEMA, NODE_SCHEMA, SERVE_SCHEMA};
+use niobe_logos_proto::{
+    ANSWERS_SCHEMA, DECIDE_SCHEMA, FIND_SCHEMA, GRAPH_SCHEMA, NODE_SCHEMA, SERVE_SCHEMA,
+};
 use serde_json::{Value, json};
 
 mod checker;
@@ -500,6 +503,41 @@ fn find(full: bool) -> FindRead {
         }],
         total: 4,
         left_out: 3,
+        decisions: DecisionsFound {
+            found: vec![decision_found(full)],
+            total: 3,
+            superseded: 1,
+            withdrawn: 1,
+            unreadable: 1,
+            left_out: 2,
+        },
+        budget: Spend::<niobe_logos_proto::budget::Json>::measured(None).budget(),
+    }
+}
+
+fn decision_found(full: bool) -> DecisionFound {
+    let whole = decision(full);
+    DecisionFound {
+        record: whole.record,
+        quoted: QuotedFound {
+            what: whole.quoted.what,
+            why: full.then(|| QuotedText {
+                text: "Twice was slow.".to_owned(),
+                cut: true,
+            }),
+            turned_down: whole.quoted.turned_down,
+            rule: whole.quoted.rule,
+        },
+        by: whole.by,
+        at: whole.at,
+        introduced: whole.introduced,
+        superseded_by_someone_else: whole.superseded_by_someone_else,
+        superseded_by_more: whole.superseded_by_more,
+        withdrawn_by_someone_else: whole.withdrawn_by_someone_else,
+        withdrawn_by_more: whole.withdrawn_by_more,
+        parts: whole.parts,
+        place: whole.place,
+        provenance: Provenance::Asserted,
     }
 }
 
@@ -683,6 +721,13 @@ fn every_question_a_client_writes_holds_to_its_schema_and_reads_back() {
     let read: Node = serde_json::from_value(node.clone()).expect("read");
     assert_eq!(written(&read), node);
 
+    let find = json!({ "text": "parse", "budget": 500 });
+    holds(FIND_SCHEMA, &find);
+    fails(FIND_SCHEMA, &json!({}));
+    fails(FIND_SCHEMA, &json!({ "text": "" }));
+    let read: Find = serde_json::from_value(find.clone()).expect("read");
+    assert_eq!(written(&read), find);
+
     let graph = json!({ "at": "src", "budget": 500 });
     holds(GRAPH_SCHEMA, &graph);
     let read: Graph = serde_json::from_value(graph.clone()).expect("read");
@@ -695,12 +740,14 @@ fn a_key_no_question_holds_is_refused_by_the_schema_and_by_the_reader() {
         (DECIDE_SCHEMA, json!({ "what": "x", "becuase": "y" })),
         (NODE_SCHEMA, json!({ "node": "src" })),
         (GRAPH_SCHEMA, json!({ "part": "src" })),
+        (FIND_SCHEMA, json!({ "text": "x", "regex": true })),
     ] {
         fails(text, &value);
     }
     assert!(serde_json::from_value::<Decide>(json!({ "what": "x", "becuase": "y" })).is_err());
     assert!(serde_json::from_value::<Node>(json!({ "node": "src" })).is_err());
     assert!(serde_json::from_value::<Graph>(json!({ "part": "src" })).is_err());
+    assert!(serde_json::from_value::<Find>(json!({ "text": "x", "regex": true })).is_err());
 }
 
 #[test]
@@ -733,6 +780,14 @@ fn a_serve_line_holds_to_its_schema_and_its_decision_says_who_decided() {
     holds(
         SERVE_SCHEMA,
         &json!({ "jsonrpc": "2.0", "id": 1, "method": "graph" }),
+    );
+    holds(
+        SERVE_SCHEMA,
+        &json!({ "jsonrpc": "2.0", "id": 1, "method": "find", "params": { "text": "parse" } }),
+    );
+    fails(
+        SERVE_SCHEMA,
+        &json!({ "jsonrpc": "2.0", "id": 1, "method": "find" }),
     );
     holds(
         SERVE_SCHEMA,

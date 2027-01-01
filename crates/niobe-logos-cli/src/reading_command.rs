@@ -13,20 +13,31 @@ use std::fmt::Write as _;
 
 use niobe_logos_core::printable::{Shape, defuse};
 use niobe_logos_proto::answer::{
-    CardRead, FindRead, How, Known, Lines, Provenance, RefsRead, UsedBy,
+    CardRead, DecisionFound, DecisionsFound, FindRead, How, Known, Lines, Place, Provenance,
+    RefsRead, UsedBy,
 };
+use niobe_logos_proto::ask;
+use niobe_logos_proto::budget::{Json, MOST};
 use serde::Serialize;
 
+use niobe_logos_cli::freshness::Now;
 use niobe_logos_cli::graph::{self, Graph, Warm};
 use niobe_logos_cli::reading;
 use niobe_logos_core::NodeId;
 
 use crate::answering;
 use crate::attention_command::grouped;
-use crate::{Failure, PATH_SHOWN, Place, failed, naming};
+use crate::deciding::{claimed, short};
+use crate::node_command::who;
+use crate::{Failure, PATH_SHOWN, failed, finding, naming};
 
 /// The most characters of a signature shown.
 const SIGNATURE_SHOWN: usize = 2_000;
+
+/// The most characters of a recorded text shown on its line: past the 300 a
+/// record holds of anything but a reason, and past the words of a reason
+/// around a text a few words long.
+const RECORDED_SHOWN: usize = 600;
 
 /// `logos card <part>`, as JSON where `json` says, else as text.
 pub(crate) fn run_card(asked: &OsStr, json: bool) -> Result<String, Failure> {
@@ -46,7 +57,16 @@ pub(crate) fn run_find(asked: &OsStr, json: bool) -> Result<String, Failure> {
     let asked = utf8(asked)?;
     let here = answering::refreshed()?;
     let (files, graph) = warm(&here)?;
-    let found = reading::find(&files, &graph, asked);
+    let asked = ask::Find {
+        text: asked.to_owned(),
+        budget: Some(MOST),
+    };
+    let found = finding::find::<Json>(&asked, &files, &graph, &here, || {
+        let loaded = graph::load(&here.index, &here.root)
+            .map_err(failed)?
+            .ok_or_else(|| failed("the repository is not indexed"))?;
+        Ok(Now::new(loaded.files()))
+    })?;
     match json {
         true => as_json(&found),
         false => Ok(find_written(&found)),
@@ -68,7 +88,7 @@ pub(crate) fn run_refs(asked: &OsStr, json: bool) -> Result<String, Failure> {
 
 /// The graph of the repository `here`, read back where the index kept it
 /// for these files and built where not, and the files it was built from.
-fn warm(here: &Place) -> Result<(Warm<'_>, Graph), Failure> {
+fn warm(here: &crate::Place) -> Result<(Warm<'_>, Graph), Failure> {
     graph::warm(&here.index, &here.root, &here.languages)
         .map_err(failed)?
         .ok_or_else(|| failed("the repository is not indexed"))
@@ -198,7 +218,7 @@ fn parameters_written(out: &mut String, card: &CardRead) {
     }
 }
 
-/// The parts found, as text.
+/// The parts found and then the decisions, as text.
 pub(crate) fn find_written(found: &FindRead) -> String {
     let mut out = String::new();
     line(
@@ -230,7 +250,119 @@ pub(crate) fn find_written(found: &FindRead) -> String {
             Provenance::Derived,
         );
     }
+    decisions_written(&mut out, &found.decisions, &shown(&found.text));
     out
+}
+
+/// The decisions found by `text`, each on lines of its own.
+fn decisions_written(out: &mut String, found: &DecisionsFound, text: &str) {
+    let hidden: Vec<String> = [
+        (found.superseded, "superseded"),
+        (found.withdrawn, "withdrawn"),
+    ]
+    .into_iter()
+    .filter(|(count, _)| *count > 0)
+    .map(|(count, how)| format!("{count} {how}"))
+    .collect();
+    let hidden = match hidden.is_empty() {
+        true => String::new(),
+        false => format!(" ({}, not listed)", hidden.join(", ")),
+    };
+    let (many, hold) = match found.total {
+        1 => ("", "holds"),
+        _ => ("s", "hold"),
+    };
+    line(
+        out,
+        &format!(
+            "{} decision{many} in force {hold} `{text}`{hidden}",
+            found.total
+        ),
+        Provenance::Derived,
+    );
+    for one in &found.found {
+        decision_written(out, one);
+    }
+    if found.left_out > 0 {
+        line(
+            out,
+            &format!("  and {} more", found.left_out),
+            Provenance::Derived,
+        );
+    }
+    if found.unreadable > 0 {
+        line(
+            out,
+            &format!(
+                "{} record{} not read, so not searched",
+                found.unreadable,
+                plural(found.unreadable as u64)
+            ),
+            Provenance::Derived,
+        );
+    }
+}
+
+/// A decision found: what it says, then the part it is on and how that
+/// stands, whose it is, and who decided.
+fn decision_written(out: &mut String, one: &DecisionFound) {
+    let quoted = |text: &str| defuse(text, Shape::Line, RECORDED_SHOWN);
+    let says = one.provenance;
+    line(
+        out,
+        &format!("  {}: {}", short(&one.record), quoted(&one.quoted.what)),
+        says,
+    );
+    if let Some(why) = &one.quoted.why {
+        let cut = if why.cut { ", in part" } else { "" };
+        line(out, &format!("    why{cut}: {}", quoted(&why.text)), says);
+    }
+    for choice in &one.quoted.turned_down {
+        line(out, &format!("    turned down: {}", quoted(choice)), says);
+    }
+    if let Some(rule) = &one.quoted.rule {
+        line(out, &format!("    rule: {}", quoted(rule)), says);
+    }
+    if one.parts.is_empty() {
+        line(out, "    about the whole repository", Provenance::Derived);
+    }
+    for part in &one.parts {
+        let stands = part.stands.as_deref().unwrap_or("not compared");
+        line(
+            out,
+            &format!("    about {}: {}", shown(&part.part), shown(stands)),
+            Provenance::Derived,
+        );
+    }
+    let kept = match (one.place, &one.introduced.commit) {
+        (Place::Private, _) => "private: ".to_owned(),
+        (Place::Shared, Some(commit)) => format!("commit {}: ", short(commit)),
+        (Place::Shared, None) => String::new(),
+    };
+    line(
+        out,
+        &format!("    {kept}{}", one.introduced.said),
+        Provenance::Derived,
+    );
+    for (claims, named, more) in [
+        (
+            "supersedes",
+            &one.superseded_by_someone_else,
+            one.superseded_by_more,
+        ),
+        (
+            "withdraws",
+            &one.withdrawn_by_someone_else,
+            one.withdrawn_by_more,
+        ),
+    ] {
+        let named = named.iter().map(String::as_str);
+        for said in claimed(claims, named, more.unwrap_or_default()) {
+            line(out, &format!("    {said}"), Provenance::Derived);
+        }
+    }
+    let day: String = one.at.chars().take(10).collect();
+    line(out, &format!("    decided {day} by {}", who(&one.by)), says);
 }
 
 /// The uses of a part, as text.

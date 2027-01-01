@@ -27,7 +27,7 @@ use niobe_logos_repo::{Access, Added, Limits, Root};
 use niobe_logos_syntax::Item;
 
 use crate::attention_command::grouped;
-use crate::claims::{Claimed, Claims, Hidden, Sources, Taken};
+use crate::claims::{Claimed, Claims, Hidden, Kept as KeptRecords, Sources, Taken};
 use crate::origin::{Origin, Origins};
 use crate::registering::{self, Scope};
 use crate::{Failure, NO_REPOSITORY, PATH_SHOWN, failed, index_syntax, now, place};
@@ -441,19 +441,11 @@ pub(crate) fn run_decisions(asked: Option<&std::ffi::OsStr>) -> Result<String, F
             defuse(&level.to_string(), Shape::Line, PATH_SHOWN)
         )));
     }
-    let shared = store::read_all(&Root::open(&place.root).map_err(failed)?, &shared_dir())
-        .map_err(failed)?;
-    let private = private_records(&place.root)?;
-    let origins = origins(place.git.as_ref(), &place.root, &shared)?;
+    let kept = KeptRecords::read(&place)?;
     let now = Now::new(loaded.files());
     let stand =
         |anchor: &Anchor| anchor.freshness(&now.seen(anchor, |path| on_disk(&place.root, path)));
-    let kept = Sources {
-        shared: &shared,
-        private: &private,
-        origins: &origins,
-    };
-    Ok(listed(tree, &level, &kept, &stand))
+    Ok(listed(tree, &level, &kept.sources(), &stand))
 }
 
 /// How a part a record holds stands now.
@@ -535,13 +527,22 @@ pub(crate) fn gathered<'a>(
     kept: &Sources<'a>,
     stand: &Stand<'_>,
 ) -> Gathered<'a> {
+    gathered_where(kept, |recorded| {
+        places(recorded, stand)
+            .iter()
+            .any(|at| step(tree, at, level) != Step::Outside)
+    })
+}
+
+/// The decisions `asked_for` says are, in the order [`gathered`] lists them.
+pub(crate) fn gathered_where<'a>(
+    kept: &Sources<'a>,
+    asked_for: impl Fn(&Recorded) -> bool,
+) -> Gathered<'a> {
     let claims = Claims::of(kept);
     let (mut shown, mut superseded, mut withdrawn) = (Vec::new(), 0_usize, Vec::new());
     for (name, recorded, origin) in kept.decisions() {
-        let on = places(recorded, stand)
-            .iter()
-            .any(|at| step(tree, at, level) != Step::Outside);
-        if !on {
+        if !asked_for(recorded) {
             continue;
         }
         match claims.hides(name) {
@@ -786,17 +787,29 @@ pub(crate) fn provenance(one: &Listed<'_>) -> String {
         ("supersedes", &one.superseded_by_foreign),
         ("withdraws", &one.withdrawn_by_foreign),
     ] {
-        for name in &over.named {
-            out.push_str(&format!(
-                "    {} says it {says} this, but may be someone else's, so this stays shown\n",
-                short(name)
-            ));
-        }
-        if over.more > 0 {
-            out.push_str(&format!("    and {} more say the same\n", over.more));
+        for line in claimed(says, over.named.iter().copied(), over.more) {
+            out.push_str(&format!("    {line}\n"));
         }
     }
     out
+}
+
+/// A line for each record of `named`, possibly someone else's, that says it
+/// `says` a decision, and one for the `more` there are.
+pub(crate) fn claimed<'n>(
+    says: &str,
+    named: impl Iterator<Item = &'n str>,
+    more: usize,
+) -> Vec<String> {
+    named
+        .map(|name| {
+            format!(
+                "{} says it {says} this, but may be someone else's, so this stays shown",
+                short(name)
+            )
+        })
+        .chain((more > 0).then(|| format!("and {more} more say the same")))
+        .collect()
 }
 
 /// The record files that were not read as decisions, and why.

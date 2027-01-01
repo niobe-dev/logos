@@ -30,6 +30,9 @@ pub const DECIDE_SCHEMA: &str = include_str!("../../../schema/decide.schema.json
 /// The JSON Schema of the arguments of `node`.
 pub const NODE_SCHEMA: &str = include_str!("../../../schema/node.schema.json");
 
+/// The JSON Schema of the arguments of `find`.
+pub const FIND_SCHEMA: &str = include_str!("../../../schema/find.schema.json");
+
 /// The JSON Schema of the arguments of `graph`.
 pub const GRAPH_SCHEMA: &str = include_str!("../../../schema/graph.schema.json");
 
